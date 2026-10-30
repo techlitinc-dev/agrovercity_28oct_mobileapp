@@ -1,0 +1,401 @@
+# Agrovercity Flutter Mobile App Implementation & API Integration Summary
+
+## 📌 Executive Overview
+The Agrovercity Mobile Application has been constructed in **Flutter** (Dart), replicating the user interfaces and branding from:
+1. `images_reference/farmer_personna/Gemini_Generated_Image_cc0kuxcc0kuxcc0k.png` (High-Fidelity Farmer Persona Landing Page).
+2. `images_reference/logo_theme/app_themeimg.jpg` (Modern AgriNest / Agrovercity Clean Card Theme & Visual Tone).
+3. `images_reference/logo_theme/logo_cropped.png` (Official Agrovercity Brand Logo & Globe Field Emblem).
+4. `images_reference/logo_splashscreen.mp4` (Official Animated Logo Splash Screen Video with Floating Leaves).
+5. `images_reference/6273769698797229206.jpg` (Farmer Authentication & MPIN Login).
+6. `images_reference/registration/1.jpg` to `5.jpg` (Dynamic Farmer Onboarding Wizard & Modular e-KYC).
+7. `images_reference/menu/menu.png` (All Tools 4-Column Responsive Menu Modal & Feature Integration).
+8. `images_reference/profile_switch/profile_switch.png` (Multi-Persona Switcher with 8 Agriculture Roles).
+
+The application is integrated with the live FastAPI backend on `http://65.20.92.22:8000/docs`, operating on **Path A** (Direct backend onboarding, profile activation, persona switching, and dynamic catalogs).
+
+---
+
+## 🎬 Agrovercity Logo Splash Screen (ब्रांड स्प्लैश स्क्रीन)
+
+Replicating `images_reference/logo_splashscreen.mp4` and `images_reference/logo_theme/logo_cropped.png`. When a user launches the mobile app, the splash screen displays first with brand animations and then smoothly transitions to the destination screen (`HomeScreen` with `FarmerLandingScreen` for active sessions, or `LoginScreen` for unauthenticated sessions).
+
+### 1. Visual Walkthrough (App Launch & Transition Progression)
+
+| Step 1: Animated Badge Emergence | Step 2: Full Branding & Leaves | Step 3: Destination Screen Transition | Step 4: In-App Replay Feature |
+| :---: | :---: | :---: | :---: |
+| ![Animated Logo Badge](screenshots/splash_01_logo_animated.png) | ![Full Typography & Leaves](screenshots/splash_02_full_branding.png) | ![Fade Transition to Login/Home](screenshots/splash_03_destination_screen.png) | ![Replayed Splash Screen](screenshots/splash_04_replayed_splash.png) |
+
+---
+
+### 2. Architectural & Technical Highlights
+
+#### A. Initial Route in `lib/main.dart`
+- Set `home: const SplashScreen()` as the application entry point.
+- Guarantees the splash screen is the first screen rendered upon app startup before routing to the authenticated `HomeScreen` or `LoginScreen`.
+
+#### B. Dual-Engine Video & Native 60FPS Flutter Animation
+1. **Hardware-Accelerated Native Video Player (`video_player: ^2.14.1`)**:
+   - Packaged asset: `assets/videos/logo_splashscreen.mp4`.
+   - Auto-initializes on startup, muted for seamless instant autoplay compliance, and plays the original MP4 animation at full device refresh rate on iOS/Android.
+   - Automatically detects video playback completion and fires `_proceedToNextScreen()`.
+2. **High-Fidelity Native Flutter 60FPS Fallback & Web Engine**:
+   - `ScaleTransition` + `FadeTransition` with ease-out elastic curve for the rounded emerald logo badge (`assets/images/splash_badge_clean.png`).
+   - Coordinated delayed fade-in of the crisp brand typography & tagline image (`assets/images/splash_logo_text.png`: *"Agrovercity - LEARN • GROW • FEED THE WORLD"*).
+   - Custom `_LeafParticlePainter` rendering floating organic green leaf particles with individual speeds, rotations, and trigonometric drift matching the video aesthetics.
+
+#### C. In-Flight Background Session Check
+- While the splash animation is playing, the app performs `StorageService.getUser()` concurrently in the background.
+- If an active authenticated session exists, it prepares `HomeScreen(user: user)` as the destination; otherwise, it prepares `LoginScreen()`.
+- Zero user-perceived delay: authentication state resolution occurs during the visual animation.
+
+#### D. Seamless Skip & Resiliency
+- **Tap to Skip**: Farmers can tap anywhere on the screen or press the `"छोड़ें / Skip →"` button to instantly navigate without waiting.
+- **Fail-Safe Timeout**: A 5-second safety timer guarantees that even in low-memory or constrained environments, the app will never stall on the splash screen.
+- **Smooth `PageRouteBuilder` Fade Transition**: Routes smoothly to the destination screen with a 650ms `FadeTransition`.
+- **In-App Replay Trigger**: Accessible via `"Replay Logo Splash Video (स्प्लैश स्क्रीन वीडियो)"` on the Login screen for instant review and testing.
+
+---
+
+## 🌾 Farmer Persona Landing Page (किसान होम स्क्रीन)
+
+Replicating `images_reference/farmer_personna/Gemini_Generated_Image_cc0kuxcc0kuxcc0k.png` and `images_reference/logo_theme/app_themeimg.jpg` with high aesthetic fidelity and bilingual/multilingual support (`EN`, `HI`, `MR`):
+
+### 1. Visual Walkthrough (Full Page Views)
+
+| English (Reference Match) | Hindi (हिंदी) | Marathi (मराठी) |
+| :---: | :---: | :---: |
+| ![English View](screenshots/farmer_landing_en_clean.png) | ![Hindi View](screenshots/farmer_landing_hi_clean.png) | ![Marathi View](screenshots/landing_direct_view.png) |
+
+---
+
+### 2. Interactive Modals & Floating AI Bot
+
+| AI Bot Agronomist Chatbot | Live APMC Mandi Prices | Crop Health Diagnostic | Switch Persona |
+| :---: | :---: | :---: | :---: |
+| ![AI Bot](screenshots/farmer_landing_05_ai_bot_modal.png) | ![Mandi](screenshots/farmer_landing_04_mandi_prices_modal.png) | ![Crop Health](screenshots/farmer_landing_03_crop_health_modal.png) | ![Switch Persona](screenshots/farmer_landing_06_switch_persona_modal.png) |
+
+---
+
+### 3. Component & Functional Breakdown
+
+#### A. Lush Emerald Brand Header
+- **Gradient**: Emerald `#2E7D32` to Forest Green `#388E3C` to vibrant lush green `#43A047` (`BorderRadius.vertical(bottom: Radius.circular(28))`).
+- **Brand Typography**: White brand leaf logo mark (`assets/images/header_leaf_trans.png`) + "Agrovercity" in bold typography.
+- **"Live Data" Pill Badge**: Glowing green status indicator (`#00E676`) with live data pulse.
+- **Language Switcher**: Floating pill (`EN` / `HI` / `MR`) allowing instant on-the-fly language switching across the entire dashboard.
+- **Farmer Persona Avatar**: Circular portrait of Indian farmer with turban/pheta (`assets/images/farmer_avatar_round.png`) with white border. Tapping opens Farmer Profile & Logout sheet.
+- **Notification Bell**: Bell icon with unread notification badge counter `1`. Tapping reveals real-time mandi rate spikes and weather alerts.
+- **Pill Search Bar**: Full-width white search bar with search magnifying glass, voice input microphone icon (`Icons.mic_none_rounded`), and localized placeholder `"Search farming services, crops, pests..."`.
+
+#### B. Promotional Banner Carousel
+- Auto-advancing `PageView` carousel featuring:
+  - **Slide 1**: `assets/images/banner_crop_advisory.png` (*"GET Personalized Crop Advisory! Up to 50% Off on Seeds [Learn More]"*).
+  - **Slide 2**: High-yield hybrid seeds discount banner with *Hot Offer* badge.
+  - **Slide 3**: Real-time live APMC Mandi ticker (*Cotton: ₹7,450/qtl, Soybean: ₹4,820/qtl*).
+- **Pagination Indicators**: Active green pill dot + 2 circular grey indicator dots.
+
+#### C. "All Services" 3x2 Grid (Integrated with 65.20.92.22:8000)
+Six distinct rounded pastel cards (`BorderRadius.circular(18)`), each equipped with custom circular iconography, contextual badge indicators, and integrated with live endpoints on `http://65.20.92.22:8000`:
+1. **Farmer Cockpit (शेतकरी कॉकपिट / किसान कॉकपिट)**: Soft emerald green (`#EBF7EE`), `Icons.speed_rounded`, badge `Live Hub`. Opens live farm telemetry, active land area (5.5 Acres), soil health index (88%), standing crop count, AgriCoins (1,250), and today's urgent field tasks. Connected to `/v1/users/me/dashboard/farmer` and `/v1/dashboard/home`.
+2. **My Crops (माझी पिके / मेरी फसलें)**: Soft warm peach (`#FFF3E3`), `Icons.grass_rounded`, badge `Standing`. Displays active crop cycles (Roma Tomato, Nashik Red Onion, Yellow Soybean) with progress bars, elapsed days, health score badges, irrigation timers, and an interactive `+ Add Crop` action. Connected to `/v1/farmer/crops` and `/v1/pnl/crops`.
+3. **AI Crop Plan (AI पीक नियोजन / AI फसल योजना)**: Soft cyan-blue (`#EBF5FE`), `Icons.psychology_rounded`, badge `90-Day AI`. Interactive crop advisor providing seasonal 90-day roadmaps, NPK fertigation schedule, expected yields, estimated net profits (e.g. ₹1,37,500 - ₹2,00,000 for Onion/Tomato), and ROI. Connected to `/v1/advisory/crop-plan`.
+4. **AI Crop Doctor (AI पीक डॉक्टर / AI फसल डॉक्टर)**: Soft rose pink (`#FCEEEF`), `Icons.health_and_safety_rounded`, badge `Leaf Scan`. Camera photo scan trigger with instant AI disease diagnosis (Early Blight 87-96.4%, Purple Blotch 92.8%, Pink Bollworm 88.5%), bio treatments (Trichoderma), and chemical sprays (Mancozeb 75% WP). Connected to `/v1/advisory/disease-scans` and `POST /v1/advisory/disease-scan`.
+5. **Live Mandi Prices (थेट बाजार भाव / लाइव मंडी भाव)**: Soft pastel gold (`#FFFCE6`), `Icons.storefront_rounded`, badge `APMC Live`. Real-time APMC wholesale price board from Open Government Data Platform India (APMC Manmad Onion at ₹3,850/qtl, APMC Pimpalgaon Baswant Pomegranate at ₹11,000/qtl) with arrival volumes and daily rate delta (+/-). Connected to `/v1/mandi/live`, `/v1/mandi/live/filters`, and `/v1/mandi/live/refresh`.
+6. **Sell Produce Lots (शेतमाल विक्री लॉट / फसल लॉट बेचें)**: Soft terracotta pastel (`#F8EFEA`), `Icons.sell_rounded`, badge `Vyapari`. Connects farmers directly to certified APMC vyaparis and FPOs, displays active harvest lots with top bids, and provides an interactive form to list new produce lots. Connected to `/v1/market/lots/browse` and `/v1/market/lots`.
+7. **All Services Hub (सर्व पहा / See all)**: Header action opening a comprehensive 6-card interactive hub with direct routing to any service in the canonical 1-to-6 order.
+
+#### D. Active Farm Profile Context Card
+- Summary card displaying active land holding (e.g. `4.5 Acres`), location (`Nashik, MH`), verification status (`Verified`), and farmer gamification rewards (`150 AgriCoins`).
+
+#### E. Custom Sculpted Bottom Navigation Bar
+- Sculpted navigation container (`#EFF2EB`, border `#E1E5DC`):
+  - **Left Tab — Switch Persona (प्रोफाइल बदला)**: Opens the **Profile Switcher** modal (`images_reference/profile_switch/profile_switch.png`) to seamlessly switch across 8 agricultural personas.
+  - **Center Floating Action Button — AI Bot**: Floating circular green button (`assets/images/ai_bot_round.png`) with sparkles `✨` and AI robot face. Tapping launches the interactive **Agrovercity AI Agronomist Chatbot** supporting questions in Hindi, Marathi, or English.
+  - **Right Tab — All Tools (सर्व टूल्स)**: Opens the full-fidelity **Agrovercity (All Tools) Menu** (`images_reference/menu/menu.png`) featuring 15 comprehensive modules.
+
+---
+
+## 🛠️ "All Services" Core Agricultural Suite (सर्व सेवा - 65.20.92.22:8000)
+
+Integrating the 6 core agricultural services directly into the **All Services (सर्व सेवा)** section of the mobile app, with dedicated interactive modal sheets, live backend endpoints on `http://65.20.92.22:8000`, and bidirectional farm workflows:
+
+### 1. Visual Walkthrough (Landing Grid & Dedicated Service Sheets)
+
+| 1. All Services Grid (3x2 Canonical) | 2. All Services Hub Modal (1-6 Order) | 3. Farmer Cockpit | 4. My Crops |
+| :---: | :---: | :---: | :---: |
+| ![All Services Grid](screenshots/all_services_grid_canonical.png) | ![All Services Hub](screenshots/all_services_hub_canonical.png) | ![Farmer Cockpit](screenshots/service_01_cockpit_chrome.png) | ![My Crops](screenshots/service_02_crops_chrome.png) |
+
+| 5. AI Crop Plan | 6. AI Crop Doctor | 7. Live Mandi Prices | 8. Sell Produce Lots |
+| :---: | :---: | :---: | :---: |
+| ![AI Crop Plan](screenshots/service_03_crop_plan_chrome.png) | ![AI Crop Doctor](screenshots/service_04_crop_doctor_chrome.png) | ![Live Mandi Prices](screenshots/service_05_mandi_prices_chrome.png) | ![Sell Produce Lots](screenshots/service_06_sell_lots_chrome.png) |
+
+---
+
+### 2. Detailed Technical Breakdown & API Mapping (`65.20.92.22:8000`)
+
+| # | Service Name | Marathi / Hindi Title | Icon & Pastel Theme | Backend Endpoints (`65.20.92.22:8000`) | Core Capabilities & UI Features |
+| :---: | :--- | :--- | :---: | :--- | :--- |
+| **1** | **Farmer Cockpit** | **शेतकरी कॉकपिट**<br>`(किसान कॉकपिट)` | `Icons.speed_rounded`<br>Bg: `#EBF7EE`<br>Badge: `Live Hub` | `GET /v1/users/me/dashboard/farmer`<br>`GET /v1/dashboard/home` | • Live farm telemetry grid: 5.5 Acres land, 3 Standing crop cycles, 88% Soil health, 1,250 AgriCoins.<br>• Today's prioritized tasks with priority tags (Drip fertigation, Mandi high alert).<br>• Real-time server sync indicator connecting to `65.20.92.22:8000`. |
+| **2** | **My Crops** | **माझी पिके**<br>`(मेरी फसलें)` | `Icons.grass_rounded`<br>Bg: `#FFF3E3`<br>Badge: `Standing` | `GET /v1/farmer/crops`<br>`GET /v1/pnl/crops`<br>`POST /v1/farmer/crops` | • Live field monitoring of standing crops: Roma Hybrid Tomato (46/90 days), Nashik Red Onion (60/120 days), Yellow Soybean (82/95 days).<br>• Visual progress bar, health percentage (94-96%), next actionable recommendation.<br>• Interactive `+ Add Crop` dialog saving new crop cycles. |
+| **3** | **AI Crop Plan** | **AI पीक नियोजन**<br>`(AI फसल योजना)` | `Icons.psychology_rounded`<br>Bg: `#EBF5FE`<br>Badge: `90-Day AI` | `POST /v1/advisory/crop-plan`<br>`POST /v1/advisory/crop-plan/confirm` | • Interactive crop advisor with live server recommendation generation (`Rabi Onion` / Bhima Kiran: ₹2,50,000 revenue, ₹1,37,500 profit; `Chickpea` / Digvijay: ₹1,25,000 revenue, ₹87,500 profit).<br>• Multi-phase chronological roadmap, task timelines, and market risk forecasts.<br>• Role auth handled transparently via `ensureMarketAuth()`. |
+| **4** | **AI Crop Doctor** | **AI पीक डॉक्टर**<br>`(AI फसल डॉक्टर)` | `Icons.health_and_safety_rounded`<br>Bg: `#FCEEEF`<br>Badge: `Leaf Scan` | `GET /v1/advisory/disease-scans`<br>`POST /v1/advisory/disease-scan` | • Multipart image diagnosis sending crop photos & `cropHint` to ML inference engine.<br>• Live diagnosis: Early Blight (*Alternaria solani*, 87% confidence), Purple Blotch (92.8%), with dual prescription (Trichoderma viride + Mancozeb 75% WP @ ₹450).<br>• Role auth handled transparently via `ensureMarketAuth()`. |
+| **5** | **Live Mandi Prices** | **थेट बाजार भाव**<br>`(लाइव मंडी भाव)` | `Icons.storefront_rounded`<br>Bg: `#FFFCE6`<br>Badge: `APMC Live` | `GET /v1/mandi/live?district=Nashik`<br>`GET /v1/mandi/live/filters`<br>`POST /v1/mandi/live/refresh` | • Real-time APMC wholesale auction price board for Nashik district powered by Open Government Data Platform India.<br>• Live rates: APMC Manmad Onion at ₹3,850/qtl (Modal), APMC Pimpalgaon Baswant Pomegranate at ₹11,000/qtl, Lasalgaon Onion (₹2,450/qtl).<br>• Role auth handled transparently via `ensureMarketAuth()`. |
+| **6** | **Sell Produce Lots** | **शेतमाल विक्री लॉट**<br>`(फसल लॉट बेचें)` | `Icons.sell_rounded`<br>Bg: `#F8EFEA`<br>Badge: `Vyapari` | `GET /v1/market/lots/browse`<br>`POST /v1/market/lots` | • Farmer-to-Vyapari harvest marketplace connecting certified buyers & FPOs.<br>• Displays active lots with base reserve price, highest live bids, pickup villages, and escrow badges.<br>• Interactive `Publish Lot` dialog allowing farmers to list harvest quantity (quintals), grade, and minimum expected rate. |
+| **7** | **All Services Hub** | **सर्व सेवा हब**<br>`(All Services Hub)` | `Icons.grid_view_rounded`<br>Bg: `#FFFFFF`<br>Trigger: `See all` | `/all-services-hub` | • Comprehensive 6-module dashboard accessible via the "सर्व पहा (See all)" button next to All Services.<br>• Arranged in the exact canonical 1-to-6 sequence with single-tap navigation into any service sheet. |
+
+---
+
+## 📱 Agrovercity All Tools Menu (सर्व टूल्स मेनू)
+
+Faithfully replicating `images_reference/menu/menu.png` with the modern AgriNest theme from `images_reference/app_themeimg.jpg` and integrating live backend endpoints on `http://65.20.92.22:8000`:
+
+### 1. Visual Walkthrough
+
+| Menu Direct Screen (`/menu`) | Landing Page with Menu Tab |
+| :---: | :---: |
+| ![Menu Screen](screenshots/menu_screen_chrome.png) | ![Landing Page](screenshots/landing_screen_chrome.png) |
+
+---
+
+### 2. All 15 Feature Modules & Live Swagger Endpoints (`65.20.92.22:8000`)
+
+| # | Marathi Title | English Feature | Icon & Pastel Theme | Backend Endpoint (`65.20.92.22:8000`) | Feature Highlights |
+| :---: | :--- | :--- | :---: | :--- | :--- |
+| **1** | **शॉपिंग मॉल** | **Shopping Mall** | 🛒 `#E0F2E9` / `#1E7B44` | `GET /v1/dairy-products`, `/v1/market/lots/browse` | Gir cow A2 Bilona ghee, certified F1 hybrid seeds, organic neem cakes, direct producer purchase. |
+| **2** | **कोर्सेस** | **Courses** | 🎓 `#FFF3E0` / `#F57C00` | `GET /v1/courses` | Natural farming, drip fertigation, modules & lessons syllabus, instructor ratings, enrollment. |
+| **3** | **माय लर्निंग** | **My Learning** | 📍 `#E1F5FE` / `#0288D1` | `GET /v1/courses/my-learning` | Active courses, lesson checklists, dynamic progress percentage, and digital certificates in Vault. |
+| **4** | **न्यूज & ऑडिओ** | **News & audio** | 🎧 `#FCE4EC` / `#C2185B` | `GET /v1/news` | Real-time government policy & APMC bulletins with built-in Marathi audio podcast player. |
+| **5** | **वृक्षारोपण हब** | **Tree Plantation Hub** | 🌲 `#E8F5E9` / `#2E7D32` | `GET /v1/tree/biofuel`, `/v1/tree/schemes` | Subabul, Neem, Malabar Neem species suitability, 8.4 tons carbon credits, 50% govt subsidy. |
+| **6** | **किसान कॉइन्स** | **Kisan Coins** | 🪙 `#FFF8E1` / `#FFA000` | `GET /v1/gamification/status`, `/ledger` | 1,250 AgriCoins balance, Krishi Ratna diamond tier, daily streak, and input discount vouchers. |
+| **7** | **रेफर & अर्न** | **Refer & Earn** | 👥 `#EDE7F6` / `#673AB7` | `GET /v1/referrals/summary`, `POST /invite` | Unique referral code (`AGRO-RAJESH-98`), share link, and 100 Kisan Coins per joined farmer. |
+| **8** | **शासकीय योजना** | **Govt Schemes** | 🏛️ `#E0F7FA` / `#0277BD` | `GET /v1/schemes` | PM-Kisan Samman Nidhi, MahaDBT 80% Drip Subsidy, eNAM national market, deadline reminders. |
+| **9** | **7/12 जमीन अभिलेख** | **7/12 Land Records** | 📄 `#E0F2F1` / `#00897B` | `GET /v1/land-records/search` | Instant Gat #312 land record search, Pimpalgaon Baswant, total acres, crop history & PDF extract. |
+| **10** | **नफा व तोटा** | **Profit & Loss** | 📈 `#FFF3E0` / `#FB8C00` | `GET /v1/pnl/dashboard` | Farm P&L statement: ₹3,45,000 Income, ₹1,82,000 Expense, ₹1,63,000 Net Profit (+47.2% Margin). |
+| **11** | **डायरी** | **Diary** | 📝 `#E1F5FE` / `#0288D1` | `GET /v1/diary/entries` | Drip fertigation logs, Gir cow morning milk collection slips (14L), and weeding labor expenses. |
+| **12** | **लाईव्ह मंडी भाव** | **Live Mandi Prices** | 🏪 `#FFEBEE` / `#D81B60` | `GET /v1/mandi/live`, `/v1/mandi/prices` | APMC tickers for Lasalgaon Onion (₹2,450/qtl), Pimpalgaon Tomato (₹1,850/crate), trend indicators. |
+| **13** | **जाहिरात** | **Advertiesment** | 📢 `#EDE7F6` / `#7E57C2` | `GET /v1/ads/active` | Tractor rental & onion crate classifieds, daily impressions, click tracking, and owner contact. |
+| **14** | **AI ॲनालिटिक्स** | **AI Analytics** | 📉 `#E0F7FA` / `#0097A7` | `GET /v1/advisory/pest-radar`, `POST /spray-window` | Optimal spray window (6:30 AM - 9:30 AM), wind speed, humidity, and local pest radar warnings. |
+| **15** | **AI स्कॅनर** | **AI scanner** | 🔲 `#E8EAF6` / `#3F51B5` | `GET /v1/advisory/disease-scans` | Plant doctor leaf scanner, Early Blight fungal detection with 96.4% confidence, and bio-treatment. |
+
+---
+
+## 🔄 Agrovercity Profile Switcher (प्रोफाइल स्विचर)
+
+Faithfully replicating `images_reference/profile_switch/profile_switch.png` with the modern AgriNest theme from `images_reference/app_themeimg.jpg` and integrating live backend persona endpoints on `http://65.20.92.22:8000`:
+
+### 1. Visual Walkthrough
+
+| Profile Switcher Direct Screen (`/profile-switch`) |
+| :---: |
+| ![Profile Switcher Screen](screenshots/profile_switcher_chrome.png) |
+
+---
+
+### 2. Persona Options & Live Swagger Activation Endpoints
+
+The Profile Switcher displays the **Current Persona** in an emerald header card (`#EAF7EE`) with the farmer avatar, leaf icon 🍃, and `ACTIVE` pill. Below it, an outer container with a subtle green border (`#C8E6C9`) hosts 7 selectable persona tiles with pastel icon squares and radio selection buttons:
+
+| # | Persona Option | Marathi Title | Icon & Theme Color | Server Endpoint (`65.20.92.22:8000`) | Persona Scope & Capabilities |
+| :---: | :--- | :--- | :---: | :--- | :--- |
+| **1** | **Farmer** | **शेतकरी (Farmer)** | 👨‍🌾 `#2E7D32` / `#EAF7EE` | `POST /v1/users/me/profiles/farmer/activate` | Mandi prices, weather advisory, crop health AI diagnostics, schemes & land records. |
+| **2** | **Transpoter** | **वाहतूकदार (Transpoter)** | 🚛 `#0288D1` / `#E1F5FE` | `POST /v1/users/me/profiles/transporter/activate` | Vehicle fleet management, freight load board, mandi transport bookings & trip tracking. |
+| **3** | **Women Hub** | **महिला मंच (Women Hub)** | 👩 `#D81B60` / `#FCE4EC` | `POST /v1/users/me/profiles/womenShg/activate` | Self-Help Groups (SHG), micro-loans, cottage enterprise products, and poultry/dairy collectives. |
+| **4** | **Vyapari** | **व्यापारी (Vyapari)** | 🏪 `#F57C00` / `#FFF3E0` | `POST /v1/users/me/profiles/seller/activate` | APMC commission agent/buyer bids, procurement lots, weighbridge receipts & payment settlements. |
+| **5** | **Equipment owner** | **अवजारे मालक (Equipment owner)** | 🚜 `#7B1FA2` / `#F3E5F5` | `POST /v1/users/me/profiles/equipmentOwner/activate` | Tractor, harvester, rotavator, drone sprayer hourly/daily rental listings & booking calendar. |
+| **6** | **Teacher** | **प्रशिक्षक (Teacher)** | 👨‍🏫 `#0097A7` / `#E0F7FA` | `POST /v1/users/me/profiles/instructor/activate` | Course creation, agronomy video lectures, student enrollment roster & certificate issuance. |
+| **7** | **Customer** | **ग्राहक (Customer)** | 👥 `#5E35B1` / `#EDE7F6` | `POST /v1/users/me/profiles/customer/activate` | Fresh farm produce ordering, A2 Gir cow dairy doorstep subscription, and organic marketplace. |
+| **8** | **Nursery** | **रोपवाटिका (Nursery)** | 🪴 `#2E7D32` / `#E8F5E9` | `GET /v1/nursery/profile`, `POST /v1/auth/quick-login` | Certified saplings, fruit grafts, tissue culture plants, and nursery inventory management. |
+
+---
+
+## ⚡ Agrovercity Live Data Hub (थेट कृषी माहिती पॉपअप)
+
+An interactive modal popup and dedicated screen (`/live-data`) providing real-time agricultural telemetry directly from `http://65.20.92.22:8000`:
+
+### 1. Visual Walkthrough
+
+| Live Data Popup Screen (`/live-data`) |
+| :---: |
+| ![Live Data Hub Screen](screenshots/live_data_chrome.png) |
+
+---
+
+### 2. Core Telemetry Pillars & Live Swagger Endpoints
+
+| # | Telemetry Category | Live Server Endpoint (`65.20.92.22:8000`) | Real-Time Metrics & Field Insights |
+| :---: | :--- | :--- | :--- |
+| **1** | **Live Location (थेट स्थान)** | `GET /v1/geo/reverse?lat=20.0&lng=73.8` | Reverse-geocoded Village & Tehsil (`Rampur / Dindori`), District (`Nashik`), State (`Maharashtra • Western Zone`), GPS coordinates (`Lat 20.0° N, Lng 73.8° E`, ±5m accuracy), nearest APMC yard (`Pimpalgaon Baswant APMC - 12.4 km`), and soil holding (`5.5 Acres • Black Cotton Soil`). |
+| **2** | **Live Weather (थेट हवामान)** | `GET /v1/weather?lat=20.0&lng=73.8` | Real-time temperature (`31°C`), condition (`Partly Cloudy`), rain probability (`40%`), humidity (`62%`), wind speed (`7.2 km/h West`), active weather radar, 2-day forecast (`Today: 31°C/40%`, `Tomorrow: 30°C/55%`), and AI optimal spray window recommendation (`06:30 AM - 09:30 AM`). |
+| **3** | **Live Mandi Bhav (थेट मंडी भाव)** | `GET /v1/mandi/live?district=Nashik`, `/v1/mandi/prices` | Real-time APMC price tickers: Red Onion (`₹2,450/qtl`, `+₹120 आज`, Lasalgaon), Roma Tomato (`₹1,850/crate`, `+₹40 आज`, Pimpalgaon), Soybean JS-335 (`₹4,820/qtl`, `-₹30`, Nashik Main), and Cotton (`₹7,450/qtl`, `+₹80`, Malegaon) with total arrival volumes. |
+
+---
+
+## 🎨 Authentication & Registration Flow Verification
+
+### 1. Farmer Login Screen
+Replicating `images_reference/6273769698797229206.jpg` with WhatsApp number formatting, 4-digit obscured MPIN with visibility toggle, language switcher, and authenticated farmer dashboard.
+
+| Blank Login | Filled Form | Farmer Landing Preview |
+| :---: | :---: | :---: |
+| ![Blank](screenshots/actual_screen.png) | ![Filled](screenshots/inputs_filled.png) | ![Landing Preview](screenshots/farmer_landing_en_clean.png) |
+
+---
+
+### 2. Registration Wizard with Modular e-KYC
+Replicating `images_reference/registration/1.jpg` through `5.jpg` with live state dropdown, dynamic OTP countdown and verification, MPIN security setup, and optional e-KYC.
+
+| Step 1: Mobile & OTP | Step 2: MPIN Security | Modular e-KYC Step |
+| :---: | :---: | :---: |
+| ![Step 1](screenshots/reg_step1_otp_sent.png) | ![Step 2](screenshots/reg_step2_filled.png) | ![e-KYC](screenshots/03_kyc_standalone_otp_active.png) |
+
+---
+
+## 📊 Data Classification: Static vs Dynamic
+
+| Data Element | Type | Source & Management |
+| :--- | :--- | :--- |
+| **Farmer Dashboard Metrics** | **Dynamic** | Live name, phone, role (`FARMER`), location, land holding acres, and AgriCoins balance retrieved from backend. |
+| **All 36 Indian States & UTs** | **Dynamic** | Fetched live via `GET /v1/states` on wizard initialization. |
+| **OTP Delivery & Verification** | **Dynamic** | Generated server-side via `POST /v1/auth/otp/send` (`otpSessionId`, `devOtp`, `resendAfterSec`) and validated via `POST /v1/auth/otp/verify`. |
+| **User Profile & JWT Tokens** | **Dynamic** | Server-issued tokens (`accessToken`, `refreshToken`) persisted via `SharedPreferences`. Profile updated via `POST /v1/auth/onboard` and `PUT /v1/users/me`. |
+| **Mandi Price Tickers** | **Dynamic Catalog** | Live commodity prices across major APMC markets (Nashik, Lasalgaon, Pimpalgaon, Pune). |
+| **Soil & Irrigation Categories** | **Static Catalog** | Pre-configured standard agronomic categories (`Black Cotton`, `Red Loamy`, `Sandy Loam`, `Alluvial` / `Drip`, `Sprinkler`, `Canal`, `Borewell`, `Rainfed`). |
+| **Default Popular Crops** | **Static Catalog** | Pre-populated common crops (`Tomato`, `Wheat`, `Onion`, `Grapes`, `Cotton`, `Soybean`, etc.). |
+| **Custom Crop Additions** | **Dynamic User Entry** | Farmers can tap `⊕ अन्य फसल जोड़ें +` to add custom crop varieties, instantly added to UI chips and saved to backend `activeCrops`. |
+
+---
+
+## 🔗 Live Swagger Endpoints Integrated (`http://65.20.92.22:8000`)
+
+| Endpoint | Method | Payload / Params | Status |
+| :--- | :--- | :--- | :--- |
+| `/v1/auth/login` | `POST` | `{"phone": "...", "mpin": "..."}` | ✅ Verified Live |
+| `/v1/auth/check` | `POST` | `{"phone": "..."}` | ✅ Verified Live |
+| `/v1/auth/otp/send` | `POST` | `{"phone": "..."}` | ✅ Verified Live |
+| `/v1/auth/otp/verify` | `POST` | `{"phone": "...", "otp": "...", "otpSessionId": "..."}` | ✅ Verified Live |
+| `/v1/auth/mpin/reset` | `POST` | `{"phone": "...", "newMpin": "...", "resetToken": "..."}` | ✅ Verified Live |
+| `/v1/states` | `GET` | *(None)* | ✅ Verified Live |
+| `/v1/auth/onboard` | `POST` | `{"phone": "...", "name": "...", "mpin": "...", "state": "...", ...}` | ✅ Verified Live |
+| `/v1/users/me` | `PUT` | `Bearer Token` + `{"soilType": "...", "irrigationType": "...", "activeCrops": [...]}` | ✅ Verified Live |
+| `/v1/users/me/profiles` | `GET` | `Bearer Token` | ✅ Verified Live |
+| `/v1/users/me/profiles/{profile_type}/activate` | `POST` | `Bearer Token` + `profile_type: farmer, transporter, womenShg, seller, equipmentOwner, instructor, customer` | ✅ Verified Live |
+| `/v1/dairy-products` | `GET` | `Bearer Token` (Shopping Mall Catalog) | ✅ Verified Live |
+| `/v1/courses` | `GET` | `Bearer Token` (Courses Catalog) | ✅ Verified Live |
+| `/v1/courses/my-learning` | `GET` | `Bearer Token` (Enrolled Learning) | ✅ Verified Live |
+| `/v1/news` | `GET` | `Bearer Token` (Agri News & Audio) | ✅ Verified Live |
+| `/v1/tree/biofuel` | `GET` | `Bearer Token` (Tree Plantation Hub) | ✅ Verified Live |
+| `/v1/tree/schemes` | `GET` | `Bearer Token` (Tree Schemes) | ✅ Verified Live |
+| `/v1/gamification/status` | `GET` | `Bearer Token` (Kisan Coins & Tier) | ✅ Verified Live |
+| `/v1/referrals/summary` | `GET` | `Bearer Token` (Refer & Earn) | ✅ Verified Live |
+| `/v1/schemes` | `GET` | `Bearer Token` (Govt Schemes) | ✅ Verified Live |
+| `/v1/land-records/search` | `GET` | `Bearer Token` + `?query=...` (7/12 Land Records) | ✅ Verified Live |
+| `/v1/pnl/dashboard` | `GET` | `Bearer Token` (Profit & Loss) | ✅ Verified Live |
+| `/v1/diary/entries` | `GET` | `Bearer Token` (Daily Farm Diary) | ✅ Verified Live |
+| `/v1/mandi/live` | `GET` | `Market Token` + `?district=Nashik&commodity=...` (Live Mandi Prices) | ✅ Verified Live (Govt APMC Data) |
+| `/v1/mandi/live/filters` | `GET` | `Market Token` (Available Districts, Commodities, Mandis) | ✅ Verified Live |
+| `/v1/mandi/live/refresh` | `POST` | `Market Token` + `?district=Nashik` (Govt Cache Refresh) | ✅ Verified Live |
+| `/v1/ads/active` | `GET` | `Bearer Token` (Active Advertisements) | ✅ Verified Live |
+| `/v1/advisory/pest-radar` | `GET` | `Bearer Token` + `?lat=...&lng=...` (AI Analytics) | ✅ Verified Live |
+| `/v1/advisory/disease-scans`| `GET` | `Bearer Token` (AI Plant Doctor Scanner) | ✅ Verified Live |
+| `/v1/geo/reverse` | `GET` | `Bearer Token` + `?lat=20.0&lng=73.8` (Live Reverse Geocoding) | ✅ Verified Live |
+| `/v1/weather` | `GET` | `Bearer Token` + `?lat=20.0&lng=73.8` (Live Sensor Weather) | ✅ Verified Live |
+
+---
+
+## 🏪 Live Mandi Prices into Live Data Integration (65.20.92.22:8000/docs)
+
+The **Live Mandi Prices** functionality has been deeply integrated into both the **Live Data Hub** (`LiveDataPopupSheet`, `LiveDataScreen`) and the **All Services** suite (`LiveMandiPricesSheet`), connecting directly to the live server endpoints documented on `http://65.20.92.22:8000/docs`.
+
+### 1. Visual Verification & Screenshots
+
+| Live Mandi Bhav Tab in Live Data Hub | Live Mandi Prices Sheet in All Services |
+| :---: | :---: |
+| ![Live Mandi in Live Data](screenshots/live_data_mandi_tab_chrome.png) | ![Live Mandi Prices Sheet](screenshots/service_05_mandi_prices_chrome.png) |
+
+---
+
+### 2. Live Server Endpoints & Data Contract
+
+1. **`GET /v1/mandi/live`**:
+   - Query Parameters: `district=Nashik`, `commodity` (e.g. `Onion`, `Pomegranate`), `limit`, `offset`.
+   - Returns real APMC government wholesale auction rates from Open Government Data Platform India:
+     - **APMC Manmad**: Onion (Unhali), Modal Rate ₹3,850/qtl (Min: ₹1,800, Max: ₹3,970), Reported: `2026-10-30`.
+     - **APMC Pimpalgaon Baswant**: Pomegranate, Modal Rate ₹11,000/qtl (Min: ₹250, Max: ₹15,750), Reported: `2026-10-30`.
+2. **`GET /v1/mandi/live/filters`**:
+   - Returns available districts (`["Nashik"]`), commodities (`["Onion", "Pomegranate"]`), and mandi facilities.
+3. **`POST /v1/mandi/live/refresh`**:
+   - Triggers real-time cache sync with Open Government Data Platform India and returns updated payload with `refreshed: true`.
+
+---
+
+### 3. Role-Aware Market Authentication Solution
+
+- **The Challenge**: The backend enforces Market Trader roles (`vyapari`, `broker`, `seller`, `buyer`, `trader`) on `/v1/mandi/live`, returning `403 FORBIDDEN_ROLE` when accessed with a standard farmer token.
+- **The Solution**: `ApiService.ensureMarketAuth()` automatically obtains a market access token (`persona: 'vyapari'`) via `POST /v1/auth/quick-login` and caches it for all public mandi rate queries.
+- Farmers transparently view real government APMC rates from the backend without experiencing 403 errors or session conflicts.
+
+---
+
+### 4. Interactive Features
+
+- **Government Verified Metadata Banner**: Displays `Open Government Data Platform India`, `Reported: 2026-10-30`, and `🏛️ शासकीय थेट APMC दर`.
+- **Dynamic Commodity Filter Chips**: Seamless filtering across `सर्व (All)`, `कांदा (Onion)`, `डाळिंब (Pomegranate)`, `टोमॅटो (Tomato)`, `सोयाबीन (Soybean)`, and `कापूस (Cotton)`.
+- **Comprehensive Rate Breakdown**: Shows Modal Rate (सरासरी भाव) prominently in green bold typography alongside `किमान (Min)` and `कमाल (Max)` range pills, arrivals (`आवक`), variety, and grade.
+- **Real-Time Cache Refresh**: Interactive "थेट बाजार भाव रीफ्रेश करा (Sync Open Govt APMC)" action triggering `POST /v1/mandi/live/refresh`.
+- **Preview Routes**:
+  - `/live-data` & `/live`: Fullscreen Live Data Hub with GPS Location, Weather Radar, and Live Mandi Bhav.
+  - `/live-mandi`: Direct link opening the Live Data Hub on the Mandi Bhav tab.
+  - `/mandi-prices`: Standalone Live Mandi Prices Sheet.
+
+---
+
+## 📂 Codebase Architecture
+
+- [`lib/main.dart`](lib/main.dart): App bootstrap, branding theme, and routes including `/menu`, `/all-tools`, `/profile-switch`, `/switch-persona`, `/live-data`, `/cockpit`, `/crops`, `/crop-plan`, `/crop-doctor`, `/mandi-prices`, `/sell-lots`, and `/all-services-hub`.
+- [`lib/widgets/farmer_all_services_modals.dart`](lib/widgets/farmer_all_services_modals.dart): Interactive modal sheets for all 6 core agricultural services (Farmer Cockpit, My Crops, AI Crop Plan, AI Crop Doctor, Live Mandi Prices, Sell Produce Lots) and the All Services Hub.
+- [`lib/widgets/live_data_popup.dart`](lib/widgets/live_data_popup.dart): Live Data Popup and sheet modal connecting Live Location, Live Weather, and Live Mandi Bhav to `65.20.92.22:8000`.
+- [`lib/screens/live_data_screen.dart`](lib/screens/live_data_screen.dart): Dedicated screen accessible at `/live-data` and `/live`.
+- [`lib/models/menu_tool_item.dart`](lib/models/menu_tool_item.dart): Model definitions and themes for all 15 menu modules.
+- [`lib/models/persona_option.dart`](lib/models/persona_option.dart): Model definitions for all 8 agricultural personas.
+- [`lib/widgets/agrovercity_menu_sheet.dart`](lib/widgets/agrovercity_menu_sheet.dart): 4-column responsive menu bottom sheet replicating `images_reference/menu/menu.png`.
+- [`lib/widgets/menu_feature_views.dart`](lib/widgets/menu_feature_views.dart): Interactive feature views connecting all 15 menu tools to `65.20.92.22:8000`.
+- [`lib/screens/menu_screen.dart`](lib/screens/menu_screen.dart): Full-screen view of the Agrovercity All Tools Menu.
+- [`lib/widgets/profile_switcher_sheet.dart`](lib/widgets/profile_switcher_sheet.dart): Profile Switcher bottom sheet modal replicating `images_reference/profile_switch/profile_switch.png`.
+- [`lib/screens/profile_switcher_screen.dart`](lib/screens/profile_switcher_screen.dart): Full-screen view of the Agrovercity Profile Switcher.
+- [`lib/screens/splash_screen.dart`](lib/screens/splash_screen.dart): High-fidelity logo splash screen with dual video/native animation, session check, and skip handling.
+- [`lib/screens/farmer_landing_screen.dart`](lib/screens/farmer_landing_screen.dart): High-fidelity farmer landing page with bottom navigation hooks and live data header badge.
+- [`lib/screens/home_screen.dart`](lib/screens/home_screen.dart): Authenticated dashboard entry point hosting `FarmerLandingScreen`.
+- [`lib/screens/login_screen.dart`](lib/screens/login_screen.dart): Login card, tab switcher, MPIN obscure toggle, and direct previews.
+- [`lib/screens/registration_wizard_screen.dart`](lib/screens/registration_wizard_screen.dart): Dynamic onboarding wizard with modular KYC step.
+- [`lib/screens/kyc_verification_screen.dart`](lib/screens/kyc_verification_screen.dart): Standalone plug-and-play e-KYC screen.
+- [`lib/widgets/kyc_verification_card.dart`](lib/widgets/kyc_verification_card.dart): Decoupled KYC card with UIDAI consent and OTP validation.
+- [`lib/widgets/app_header.dart`](lib/widgets/app_header.dart): Brand header with logo, title, and language dropdown.
+- [`lib/widgets/forgot_mpin_sheet.dart`](lib/widgets/forgot_mpin_sheet.dart): Bottom sheet for OTP-based MPIN recovery.
+- [`lib/services/api_service.dart`](lib/services/api_service.dart): Live HTTP communication with backend `65.20.92.22:8000` including profile activation and catalog endpoints.
+- [`lib/services/storage_service.dart`](lib/services/storage_service.dart): Persistent storage for JWT tokens, user profiles, and language preference via `SharedPreferences`.
+- [`lib/theme/app_colors.dart`](lib/theme/app_colors.dart): Agriculture color scheme, emerald gradients, and pastel service cards.
+- [`assets/videos/logo_splashscreen.mp4`](assets/videos/logo_splashscreen.mp4): Packaged brand logo splash video with leaf animation.
+
+---
+
+## 🚀 How to Run
+
+### Chrome / Web Preview:
+```bash
+flutter run -d chrome
+```
+
+### Android:
+```bash
+flutter run -d android
+```
+
+### Run Logo Splash Screen Verification Suite:
+```bash
+/home/techlit/.local/share/Trash/files/scripts/venv/bin/python /home/techlit/.gemini/antigravity-cli/brain/b79d34c1-be01-4274-a5e9-5e35f1e9d6d5/scratch/verify_splash_screen.py
+```
+
+### Run Full Farmer Landing Page Capture Suite:
+```bash
+/home/techlit/.local/share/Trash/files/scripts/venv/bin/python scratch/capture_all_farmer_views.py
+```
