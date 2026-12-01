@@ -7,6 +7,7 @@ import '../services/api_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/persona_avatar.dart';
 import '../widgets/profile_switcher_sheet.dart';
+import '../widgets/profile_completion_badge.dart';
 import 'farmer_landing_screen.dart';
 
 /// Generic stub landing screen for non-farmer personas.
@@ -191,6 +192,17 @@ class _PersonaLandingScreenState extends State<PersonaLandingScreen> {
                     ),
                   ),
                 ],
+              ),
+            ),
+
+            // Complete-your-profile note (the badge self-hides at 100%,
+            // including the e-KYC item).
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: ProfileCompletionBadge(
+                user: _currentUser,
+                onUpdated: (updated) =>
+                    setState(() => _currentUser = updated),
               ),
             ),
 

@@ -5,6 +5,7 @@ import '../models/user_model.dart';
 import '../services/api_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_colors.dart';
+import '../l10n/auth_strings.dart';
 import '../widgets/app_header.dart';
 import '../widgets/forgot_mpin_sheet.dart';
 import 'home_screen.dart';
@@ -434,6 +435,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         _buildLoginForm(),
                       ] else ...[
                         RegistrationWizardScreen(
+                          currentLanguage: _selectedLanguage,
                           onSwitchToLogin: () => setState(() => _selectedTab = 0),
                         ),
                       ],
@@ -451,6 +453,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Widget _buildLoginForm() {
+    final s = AuthStrings.of(_selectedLanguage);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -472,7 +475,7 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
             const SizedBox(width: 10),
             Text(
-              'Whatsapp Number',
+              s.whatsappNumberLabel,
               style: GoogleFonts.inter(
                 fontSize: 15,
                 fontWeight: FontWeight.bold,
@@ -525,7 +528,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   ],
                   decoration: InputDecoration(
                     border: InputBorder.none,
-                    hintText: 'Enter 10-digit mobile number',
+                    hintText: s.enterMobileHint,
                     hintStyle: GoogleFonts.inter(
                       color: const Color(0xFF94A3B8),
                       fontSize: 14,
@@ -560,7 +563,7 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
             const SizedBox(width: 10),
             Text(
-              'MPIN',
+              s.mpinLabel,
               style: GoogleFonts.inter(
                 fontSize: 15,
                 fontWeight: FontWeight.bold,
@@ -601,7 +604,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   ],
                   decoration: InputDecoration(
                     border: InputBorder.none,
-                    hintText: 'Enter 4-digit MPIN',
+                    hintText: s.enterMpinHint,
                     hintStyle: GoogleFonts.inter(
                       color: const Color(0xFF94A3B8),
                       letterSpacing: 0,
@@ -641,7 +644,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    'MPIN Forget? ',
+                    s.forgotMpinLink,
                     style: GoogleFonts.inter(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
@@ -703,7 +706,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const SizedBox(width: 10),
                       Text(
-                        'Secure Login',
+                        s.secureLoginButton,
                         style: GoogleFonts.inter(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,

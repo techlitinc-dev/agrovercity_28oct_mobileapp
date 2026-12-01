@@ -43,6 +43,13 @@ class _HomeScreenState extends State<HomeScreen> {
       }
       final kyc = await ApiService.getKycMe();
       final status = kyc['kycStatus']?.toString() ?? '';
+      // Safety net: profile edits made while pendingKyc were queued locally;
+      // if the account has since been completed (KYC done elsewhere), sync
+      // them now. Fire-and-forget — never blocks the dashboard.
+      if (kyc['registrationStatus']?.toString() == 'completed') {
+        ApiService.flushPendingProfileUpdate();
+        ApiService.flushPendingAvatar();
+      }
       if (!mounted) return;
       setState(() => _kycPending = status != 'verified');
     } catch (_) {

@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
 import '../models/user_model.dart';
 import '../services/api_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_colors.dart';
+import '../widgets/user_avatar.dart';
 import 'login_screen.dart';
 import 'profile/user_details_screen.dart';
 import 'profile/edit_profile_screen.dart';
-import 'profile/payment_transactions_screen.dart';
 import 'profile/ratings_reviews_screen.dart';
 import 'profile/saved_following_screen.dart';
 import 'profile/refer_earn_screen.dart';
@@ -29,26 +30,15 @@ class UserProfileScreen extends StatefulWidget {
 class _UserProfileScreenState extends State<UserProfileScreen> {
   late UserModel _currentUser;
   bool _isLoading = true;
+  bool _isUploadingAvatar = false;
+  final ImagePicker _picker = ImagePicker();
 
   @override
   void initState() {
     super.initState();
     _currentUser = widget.user ??
-        UserModel(
-          id: 'user_9876501234',
-          name: 'Rajesh Kumar',
-          vernacularName: 'राजेश कुमार',
-          phone: '9876501234',
-          state: 'Maharashtra',
-          district: 'Nashik',
-          village: 'Dindori',
-          landAreaAcres: 5.0,
-          soilType: 'Black Cotton Soil',
-          irrigationType: 'Drip Irrigation',
-          activeCrops: ['Roma Tomato', 'Nashik Red Onion', 'Soybean'],
-          activeProfile: 'farmer',
-          agriCoins: 100,
-        );
+        // Blank skeleton until the real profile loads — no fabricated data.
+        UserModel(id: '', name: '', phone: '', activeProfile: 'farmer');
 
     _syncWithBackend();
   }
@@ -65,6 +55,59 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
       }
     } catch (_) {
       if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  /// Pick a photo from camera/gallery, upload it (POST /v1/uploads) and
+  /// persist the URL via PUT /v1/users/me. Bytes are read through the
+  /// picker's [XFile.readAsBytes], so `content://` URIs work too. For
+  /// pendingKyc accounts the photo is kept on device and auto-syncs after
+  /// KYC completion.
+  Future<void> _pickAndUploadAvatar(ImageSource source) async {
+    Navigator.of(context).pop(); // close the picker sheet
+    try {
+      final picked = await _picker.pickImage(
+        source: source,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 85,
+      );
+      if (picked == null || !mounted) return;
+
+      setState(() => _isUploadingAvatar = true);
+      try {
+        final bytes = await picked.readAsBytes();
+        final updated = await ApiService.updateProfilePhoto(
+          bytes: bytes,
+          filename: picked.name.isEmpty ? 'avatar.jpg' : picked.name,
+        );
+        final queued = await StorageService.getPendingAvatarPath() != null;
+        if (mounted) {
+          setState(() => _currentUser = updated);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              backgroundColor: AppColors.primaryGreen,
+              content: Text(
+                queued
+                    ? 'Profile photo saved on this device — it will sync once your KYC is complete'
+                    : 'Profile photo updated!',
+              ),
+            ),
+          );
+        }
+      } finally {
+        if (mounted) setState(() => _isUploadingAvatar = false);
+      }
+    } catch (e) {
+      debugPrint('Avatar upload failed: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: AppColors.errorRed,
+            content: Text('Could not update photo. Please try again.'),
+          ),
+        );
+      }
     }
   }
 
@@ -110,29 +153,13 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                   icon: Icons.camera_alt_rounded,
                   label: 'Camera',
                   color: const Color(0xFF1E7B44),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Camera opened: Avatar updated successfully!'),
-                        backgroundColor: AppColors.primaryGreen,
-                      ),
-                    );
-                  },
+                  onTap: () => _pickAndUploadAvatar(ImageSource.camera),
                 ),
                 _buildAvatarAction(
                   icon: Icons.photo_library_rounded,
                   label: 'Gallery',
                   color: const Color(0xFF0288D1),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Gallery photo selected: Avatar updated!'),
-                        backgroundColor: AppColors.primaryGreen,
-                      ),
-                    );
-                  },
+                  onTap: () => _pickAndUploadAvatar(ImageSource.gallery),
                 ),
               ],
             ),
@@ -708,12 +735,21 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                                 ],
                               ),
                               child: ClipOval(
-                                child: Image.asset(
-                                  'assets/images/user_avatar_rajesh.png',
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (context, error, stackTrace) =>
-                                      const Icon(Icons.person, size: 54, color: AppColors.primaryGreen),
-                                ),
+                                child: _isUploadingAvatar
+                                    ? const SizedBox(
+                                        width: 24,
+                                        height: 24,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.4,
+                                          color: AppColors.primaryGreen,
+                                        ),
+                                      )
+                                    : UserAvatar(
+                                        user: _currentUser,
+                                        size: 108,
+                                        fallbackAsset:
+                                            'assets/images/user_avatar_rajesh.png',
+                                      ),
                               ),
                             ),
 
@@ -880,25 +916,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                   ),
 
                   // ==========================================
-                  // 4. PAYMENT & TRANSACTIONS
-                  // ==========================================
-                  _buildMenuCard(
-                    title: 'Payment & Transactions',
-                    icon: Icons.account_balance_wallet_rounded,
-                    iconBgColor: const Color(0xFFE0F2F1),
-                    iconColor: const Color(0xFF00796B),
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (ctx) => const PaymentTransactionsScreen(),
-                        ),
-                      );
-                    },
-                  ),
-
-                  // ==========================================
-                  // 5. RATINGS & REVIEWS
+                  // 4. RATINGS & REVIEWS
                   // ==========================================
                   _buildMenuCard(
                     title: 'Ratings & Reviews',
@@ -916,7 +934,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                   ),
 
                   // ==========================================
-                  // 6. SAVED & FOLLOWING
+                  // 5. SAVED & FOLLOWING
                   // ==========================================
                   _buildMenuCard(
                     title: 'Saved & Following',
@@ -934,7 +952,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                   ),
 
                   // ==========================================
-                  // 7. REFER & EARN
+                  // 6. REFER & EARN
                   // ==========================================
                   _buildMenuCard(
                     title: 'Refer & Earn',
@@ -952,7 +970,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                   ),
 
                   // ==========================================
-                  // 8. MY FARM
+                  // 7. MY FARM
                   // ==========================================
                   _buildMenuCard(
                     title: 'My Farm',

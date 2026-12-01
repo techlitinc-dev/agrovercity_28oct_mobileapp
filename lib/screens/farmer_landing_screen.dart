@@ -8,6 +8,8 @@ import '../services/storage_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/agrovercity_menu_sheet.dart';
 import '../widgets/profile_switcher_sheet.dart';
+import '../widgets/profile_completion_badge.dart';
+import '../widgets/user_avatar.dart';
 import '../widgets/live_data_popup.dart';
 import '../widgets/farmer_all_services_modals.dart';
 import 'persona_landing_screen.dart';
@@ -376,13 +378,10 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
                         ],
                       ),
                       clipBehavior: Clip.antiAlias,
-                      child: Image.asset(
-                        'assets/images/farmer_avatar.png',
-                        fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) => const CircleAvatar(
-                          backgroundColor: Colors.white,
-                          child: Icon(Icons.person, color: AppColors.primaryGreen),
-                        ),
+                      child: UserAvatar(
+                        user: _currentUser,
+                        size: 44,
+                        fallbackAsset: 'assets/images/farmer_avatar.png',
                       ),
                     ),
                   ),
@@ -435,6 +434,15 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
                     ),
                   ),
                 ],
+              ),
+
+              // Complete-your-profile note (the badge self-hides at 100%,
+              // including the e-KYC item).
+              const SizedBox(height: 12),
+              ProfileCompletionBadge(
+                user: _currentUser,
+                onUpdated: (updated) =>
+                    setState(() => _currentUser = updated),
               ),
 
               const SizedBox(height: 14),

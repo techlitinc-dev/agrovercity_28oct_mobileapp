@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/kyc_model.dart';
 import '../services/api_service.dart';
+import '../l10n/auth_strings.dart';
 import '../theme/app_colors.dart';
 
 /// Modular, plug-and-play KYC Verification Card — "Login with DigiLocker".
@@ -314,7 +315,7 @@ class _KycVerificationCardState extends State<KycVerificationCard> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Verify Identity with DigiLocker',
+                AuthStrings.of(widget.currentLanguage).digilockerTitle,
                 style: GoogleFonts.notoSansDevanagari(
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
@@ -322,7 +323,7 @@ class _KycVerificationCardState extends State<KycVerificationCard> {
                 ),
               ),
               Text(
-                'Government e-KYC — no Aadhaar number typing needed',
+                AuthStrings.of(widget.currentLanguage).digilockerSubtitle,
                 style: GoogleFonts.notoSansDevanagari(
                   fontSize: 11.5,
                   color: AppColors.textMuted,
@@ -406,7 +407,7 @@ class _KycVerificationCardState extends State<KycVerificationCard> {
                       color: Colors.white, size: 20),
                   const SizedBox(width: 10),
                   Text(
-                    'Login with DigiLocker →',
+                    AuthStrings.of(widget.currentLanguage).digilockerButton,
                     style: GoogleFonts.inter(
                       fontSize: 15,
                       fontWeight: FontWeight.bold,

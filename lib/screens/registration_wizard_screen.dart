@@ -7,16 +7,24 @@ import '../models/persona_option.dart';
 import '../models/user_model.dart';
 import '../services/api_service.dart';
 import '../services/storage_service.dart';
+import '../l10n/auth_strings.dart';
 import '../theme/app_colors.dart';
+import '../utils/land_units.dart';
 import '../widgets/kyc_verification_card.dart';
 import 'login_screen.dart';
 
 class RegistrationWizardScreen extends StatefulWidget {
   final VoidCallback onSwitchToLogin;
 
+  /// UI language for every wizard string (en/hi/mr) — driven by the login
+  /// page's language selector. Also sent to the server as the account's
+  /// preferred language.
+  final String currentLanguage;
+
   const RegistrationWizardScreen({
     super.key,
     required this.onSwitchToLogin,
+    this.currentLanguage = 'en',
   });
 
   @override
@@ -27,6 +35,9 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
   // Wizard Pipeline (KYC is a fixed step — mainfeatures.md §2.1)
   WizardStepType _currentStepType = WizardStepType.mobileOtp;
   KycVerificationResult? _kycResult;
+
+  /// Localized strings for the currently selected UI language.
+  AuthStrings get s => AuthStrings.of(widget.currentLanguage);
 
   // Step 1 Controllers & States
   final TextEditingController _nameController = TextEditingController();
@@ -47,14 +58,25 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
   bool _obscureConfirmMpin = true;
 
   // Multi-persona selection at registration (mainfeatures.md §2.1).
-  // One account, multiple personas — farmer is the default primary.
-  final Set<String> _selectedPersonas = {'farmer'};
+  // No pre-selected default: the FIRST persona the user taps becomes the
+  // primary (web parity — RegisterPage starts with an empty selection and
+  // validates "Please select at least one persona" on submit).
+  final Set<String> _selectedPersonas = <String>{};
 
   // Step 3 Controllers & States
   final TextEditingController _villageController = TextEditingController();
   final TextEditingController _tehsilController = TextEditingController();
   final TextEditingController _districtController = TextEditingController();
-  double _landAreaAcres = 3.5;
+  final TextEditingController _landAreaController = TextEditingController();
+  LandUnit _landUnit = LandUnit.acre;
+
+  /// Land area converted to acres for the API — null when the field is
+  /// left empty (farmSizeAcres is optional server-side).
+  double? get _landAreaAcres {
+    final v = double.tryParse(_landAreaController.text.trim());
+    if (v == null || v <= 0) return null;
+    return _landUnit.toAcres(v);
+  }
 
   String _selectedSoilType = 'Black Cotton';
   final List<String> _soilTypes = [
@@ -97,6 +119,14 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
   void initState() {
     super.initState();
     _loadStates();
+    _loadLandUnit();
+  }
+
+  /// Reuse the unit chosen earlier (edit profile / previous attempt) so
+  /// land entry stays consistent across the app.
+  Future<void> _loadLandUnit() async {
+    final unit = landUnitFromKey(await StorageService.getLandUnitKey());
+    if (mounted) setState(() => _landUnit = unit);
   }
 
   /// Wizard pipeline: Mobile → MPIN → KYC → Farm Details
@@ -166,6 +196,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
     _villageController.dispose();
     _tehsilController.dispose();
     _districtController.dispose();
+    _landAreaController.dispose();
     super.dispose();
   }
 
@@ -187,11 +218,11 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
     final phone = _phoneController.text.trim();
 
     if (name.isEmpty) {
-      setState(() => _errorMessage = 'Please enter your full name');
+      setState(() => _errorMessage = s.errFullName);
       return;
     }
     if (phone.length < 10) {
-      setState(() => _errorMessage = 'Please enter a valid 10-digit mobile number');
+      setState(() => _errorMessage = s.errMobileNumber);
       return;
     }
 
@@ -226,7 +257,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
     final otp = _otpController.text.trim();
 
     if (otp.length < 4 || _otpSessionId == null) {
-      setState(() => _errorMessage = 'Please enter the 4-digit OTP');
+      setState(() => _errorMessage = s.errOtp);
       return;
     }
 
@@ -261,12 +292,19 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
     final confirm = _confirmMpinController.text.trim();
 
     if (mpin.length != 4) {
-      setState(() => _errorMessage = 'Please create a 4-digit MPIN');
+      setState(() => _errorMessage = s.errMpinLength);
       return;
     }
 
     if (mpin != confirm) {
-      setState(() => _errorMessage = 'MPINs do not match');
+      setState(() => _errorMessage = s.errMpinMismatch);
+      return;
+    }
+
+    // Web parity (RegisterPage): at least one persona must be selected —
+    // there is no pre-selected default persona.
+    if (_selectedPersonas.isEmpty) {
+      setState(() => _errorMessage = s.errSelectPersona);
       return;
     }
 
@@ -283,14 +321,16 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
     try {
       final status = await ApiService.submitRegistrationProfile(
         name: _nameController.text.trim(),
-        persona: 'farmer',
+        // First-selected persona is the primary (web parity:
+        // RegisterPage primaryRole = selectedRoles[0]).
+        persona: _selectedPersonas.first,
         personas: _selectedPersonas.toList(),
         state: _selectedState,
         district: _districtController.text.trim().isNotEmpty
             ? _districtController.text.trim()
             : 'Nashik',
         village: _villageController.text.trim(),
-        language: 'en',
+        language: s.lang,
         farmSizeAcres: _landAreaAcres,
         mpin: mpin,
       );
@@ -316,7 +356,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Identity verified: ${result.maskedAadhaar}',
+                  s.identityVerified(result.maskedAadhaar),
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
               ),
@@ -340,7 +380,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
   Future<void> _handleCompleteRegistration() async {
     final village = _villageController.text.trim();
     if (village.isEmpty) {
-      setState(() => _errorMessage = 'Please enter your village name');
+      setState(() => _errorMessage = s.errVillage);
       return;
     }
 
@@ -355,13 +395,14 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
         rawPhone: _phoneController.text.trim(),
         name: _nameController.text.trim(),
         mpin: _mpinController.text.trim(),
+        persona: _selectedPersonas.first,
         state: _selectedState,
         district: _districtController.text.trim().isNotEmpty
             ? _districtController.text.trim()
             : 'Nashik',
         village: village,
         farmSizeAcres: _landAreaAcres,
-        language: 'en',
+        language: s.lang,
       );
 
       _createdAccessToken = auth.accessToken;
@@ -385,11 +426,12 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
         }
       }
 
-      // 3. Persona setup during onboarding — PUT /v1/users/me/persona-setup
+      // 3. Persona setup during onboarding — PUT /v1/users/me/persona-setup.
+      // The first-selected persona becomes the primary/active one (web parity).
       try {
         await ApiService.personaSetup(
           profiles: _selectedPersonas.toList(),
-          primaryProfile: 'farmer',
+          primaryProfile: _selectedPersonas.first,
           village: village,
           tehsil: _tehsilController.text.trim(),
           district: _districtController.text.trim(),
@@ -410,7 +452,18 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
         }
       }
 
-      // 5. Web-flow parity (http://65.20.92.22:5173/): after registration the
+      // 5. Record the personas the user actually chose — this drives the
+      // switcher's hiding of the farmer persona the server auto-links to
+      // every new account.
+      await StorageService.saveChosenPersonas(_selectedPersonas.toList());
+      if (!_selectedPersonas.contains('farmer')) {
+        // Best-effort: while the account is still `pendingKyc` its token is
+        // scoped out of /v1/users/me/* (unlink returns false); the unlink is
+        // retried after KYC completion in KycPendingScreen.
+        await ApiService.unlinkProfile('farmer');
+      }
+
+      // 6. Web-flow parity (http://65.20.92.22:5173/): after registration the
       // fresh user is logged out and lands on the Login tab — they sign in
       // with the phone + MPIN they just created. Clear the auto-created
       // session so the next cold start also routes to Login (not dashboard).
@@ -418,16 +471,16 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             backgroundColor: AppColors.primaryGreen,
             content: Row(
               children: [
-                Icon(Icons.check_circle, color: Colors.white),
-                SizedBox(width: 10),
+                const Icon(Icons.check_circle, color: Colors.white),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Registration successful! Please login with your MPIN.',
-                    style: TextStyle(fontWeight: FontWeight.bold),
+                    s.registrationSuccess,
+                    style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                 ),
               ],
@@ -457,21 +510,21 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text(
-          'Add Crop',
+          s.addCropDialogTitle,
           style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 16),
         ),
         content: TextField(
           controller: controller,
           autofocus: true,
           decoration: InputDecoration(
-            hintText: 'e.g. Mustard, Cotton',
+            hintText: s.addCropDialogHint,
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
           ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
+            child: Text(s.cancelButton),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
@@ -625,12 +678,18 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
       );
     }
 
-    // Modular step pill: ई-केवाईसी (e-KYC) marked as वैकल्पिक / Optional
+    // Modular step pill: e-KYC marked Optional/वैकल्पिक in the active language
+    final localizedTitle =
+        s.lang == 'hi' ? stepDef.titleHi : s.lang == 'mr' ? stepDef.titleMr : stepDef.titleEn;
     final String label = stepDef.isOptional
-        ? 'e-KYC (Optional)'
-        : (stepDef.titleEn.length > 15
-            ? '${stepDef.titleEn.substring(0, 13)}...'
-            : stepDef.titleEn);
+        ? (s.lang == 'hi'
+            ? '$localizedTitle (वैकल्पिक)'
+            : s.lang == 'mr'
+                ? '$localizedTitle (पर्यायी)'
+                : '$localizedTitle (Optional)')
+        : (localizedTitle.length > 15
+            ? '${localizedTitle.substring(0, 13)}...'
+            : localizedTitle);
 
     return InkWell(
       onTap: () => setState(() {
@@ -668,7 +727,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
   // --- MODULAR KYC STEP VIEW ---
   Widget _buildStepKyc() {
     return KycVerificationCard(
-      currentLanguage: 'en',
+      currentLanguage: s.lang,
       onVerified: _handleKycVerified,
       onSkip: _handleKycSkipped,
     );
@@ -696,7 +755,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Mobile Number Verification (OTP)',
+                  s.mobileVerificationTitle,
                   style: GoogleFonts.notoSansDevanagari(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
@@ -704,7 +763,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                   ),
                 ),
                 Text(
-                  'Please enter your name and mobile number',
+                  s.enterNameAndMobile,
                   style: GoogleFonts.notoSansDevanagari(
                     fontSize: 12,
                     color: AppColors.textMuted,
@@ -719,7 +778,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
 
         // Full Name
         Text(
-          'Full Name *',
+          s.fullNameLabel,
           style: GoogleFonts.notoSansDevanagari(
             fontSize: 13,
             fontWeight: FontWeight.bold,
@@ -745,7 +804,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                   style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 15),
                   decoration: InputDecoration(
                     border: InputBorder.none,
-                    hintText: 'Enter your full name',
+                    hintText: s.enterFullNameHint,
                     hintStyle: GoogleFonts.notoSansDevanagari(
                       fontSize: 13,
                       color: AppColors.textPlaceholder,
@@ -762,7 +821,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
 
         // State Dropdown
         Text(
-          'State *',
+          s.stateLabel,
           style: GoogleFonts.notoSansDevanagari(
             fontSize: 13,
             fontWeight: FontWeight.bold,
@@ -803,7 +862,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
 
         // Mobile Number with Flag
         Text(
-          'Mobile Number *',
+          s.mobileNumberLabel,
           style: GoogleFonts.notoSansDevanagari(
             fontSize: 13,
             fontWeight: FontWeight.bold,
@@ -845,7 +904,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                   ),
                   decoration: InputDecoration(
                     border: InputBorder.none,
-                    hintText: 'Enter 10-digit mobile number',
+                    hintText: s.enterMobileHint,
                     hintStyle: GoogleFonts.notoSansDevanagari(
                       fontSize: 13,
                       color: AppColors.textPlaceholder,
@@ -877,7 +936,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'Enter 4-digit OTP:',
+                      s.enterOtpLabel,
                       style: GoogleFonts.notoSansDevanagari(
                         fontSize: 13,
                         fontWeight: FontWeight.bold,
@@ -886,8 +945,8 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                     ),
                     Text(
                       _resendCountdown > 0
-                          ? 'Resend (${_resendCountdown}s)'
-                          : 'Resend OTP',
+                          ? s.resendOtp(_resendCountdown)
+                          : s.resendOtp(0),
                       style: GoogleFonts.notoSansDevanagari(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -925,7 +984,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                           ],
                           decoration: InputDecoration(
                             border: InputBorder.none,
-                            hintText: 'OTP',
+                            hintText: s.otpHint,
                             hintStyle: GoogleFonts.inter(
                               letterSpacing: 4,
                               color: AppColors.textPlaceholder,
@@ -1014,8 +1073,8 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                       const SizedBox(width: 8),
                       Text(
                         _otpSent
-                            ? '✓ Verify OTP & Continue →'
-                            : 'Send OTP →',
+                            ? s.verifyOtpButton
+                            : s.sendOtpButton,
                         style: GoogleFonts.notoSansDevanagari(
                           fontSize: 15,
                           fontWeight: FontWeight.bold,
@@ -1034,7 +1093,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
           child: TextButton(
             onPressed: widget.onSwitchToLogin,
             child: Text(
-              'Already have an account? Login →',
+              s.alreadyHaveAccountLogin,
               style: GoogleFonts.notoSansDevanagari(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -1069,7 +1128,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Set a Secure 4-Digit MPIN',
+                  s.setMpinTitle,
                   style: GoogleFonts.notoSansDevanagari(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
@@ -1077,7 +1136,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                   ),
                 ),
                 Text(
-                  'Create your 4-digit secret PIN for login',
+                  s.createSecretPinSubtitle,
                   style: GoogleFonts.notoSansDevanagari(
                     fontSize: 12,
                     color: AppColors.textMuted,
@@ -1092,7 +1151,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
 
         // Field 1: Create MPIN
         Text(
-          'Create New 4-Digit MPIN *',
+          s.createMpinLabel,
           style: GoogleFonts.notoSansDevanagari(
             fontSize: 13,
             fontWeight: FontWeight.bold,
@@ -1135,10 +1194,10 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                     FilteringTextInputFormatter.digitsOnly,
                     LengthLimitingTextInputFormatter(4),
                   ],
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     border: InputBorder.none,
-                    hintText: 'Enter 4-digit MPIN (e.g. 1234)',
-                    hintStyle: TextStyle(letterSpacing: 0, fontSize: 13, color: AppColors.textPlaceholder),
+                    hintText: s.createMpinHint,
+                    hintStyle: const TextStyle(letterSpacing: 0, fontSize: 13, color: AppColors.textPlaceholder),
                     isDense: true,
                   ),
                 ),
@@ -1155,7 +1214,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
 
         // Field 2: Confirm MPIN
         Text(
-          'Confirm MPIN *',
+          s.confirmMpinLabel,
           style: GoogleFonts.notoSansDevanagari(
             fontSize: 13,
             fontWeight: FontWeight.bold,
@@ -1198,10 +1257,10 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                     FilteringTextInputFormatter.digitsOnly,
                     LengthLimitingTextInputFormatter(4),
                   ],
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     border: InputBorder.none,
-                    hintText: 'Re-enter the same MPIN',
-                    hintStyle: TextStyle(letterSpacing: 0, fontSize: 13, color: AppColors.textPlaceholder),
+                    hintText: s.reenterMpinHint,
+                    hintStyle: const TextStyle(letterSpacing: 0, fontSize: 13, color: AppColors.textPlaceholder),
                     isDense: true,
                   ),
                 ),
@@ -1217,9 +1276,10 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
         const SizedBox(height: 20),
 
         // Multi-persona selection (mainfeatures.md §2.1): one account,
-        // multiple personas. Farmer stays the primary persona.
+        // multiple personas. The FIRST selected persona is the primary
+        // (web parity — RegisterPage: primaryRole = selectedRoles[0]).
         Text(
-          'Select Your Personas *',
+          s.selectPersonasLabel,
           style: GoogleFonts.notoSansDevanagari(
             fontSize: 13,
             fontWeight: FontWeight.bold,
@@ -1228,7 +1288,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
         ),
         const SizedBox(height: 4),
         Text(
-          'One account, multiple profiles — switch anytime from the Profile Switcher',
+          s.selectPersonasSubtitle,
           style: GoogleFonts.notoSansDevanagari(
             fontSize: 11,
             color: AppColors.textMuted,
@@ -1240,12 +1300,15 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
           runSpacing: 8,
           children: PersonaOption.allPersonas.map((persona) {
             final selected = _selectedPersonas.contains(persona.key);
-            final isPrimary = persona.key == 'farmer';
+            final primaryKey = _selectedPersonas.isEmpty
+                ? null
+                : _selectedPersonas.first;
+            final isPrimary = persona.key == primaryKey;
             return InkWell(
               onTap: () {
                 setState(() {
                   if (selected) {
-                    // Keep at least one persona; farmer is the primary
+                    // Keep at least one persona selected
                     if (_selectedPersonas.length > 1) {
                       _selectedPersonas.remove(persona.key);
                     }
@@ -1319,7 +1382,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                 const Icon(Icons.lock_outline_rounded, color: Colors.white, size: 20),
                 const SizedBox(width: 8),
                 Text(
-                  '🔒 Save MPIN & Continue →',
+                  s.saveMpinButton,
                   style: GoogleFonts.notoSansDevanagari(
                     fontSize: 15,
                     fontWeight: FontWeight.bold,
@@ -1337,7 +1400,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
           child: TextButton(
             onPressed: widget.onSwitchToLogin,
             child: Text(
-              'Already have an account? Login →',
+              s.alreadyHaveAccountLogin,
               style: GoogleFonts.notoSansDevanagari(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -1372,7 +1435,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Farm & Crop Details',
+                  s.farmDetailsTitle,
                   style: GoogleFonts.notoSansDevanagari(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
@@ -1380,7 +1443,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                   ),
                 ),
                 Text(
-                  'Select your land size and crops grown',
+                  s.farmDetailsSubtitle,
                   style: GoogleFonts.notoSansDevanagari(
                     fontSize: 12,
                     color: AppColors.textMuted,
@@ -1408,7 +1471,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'e-KYC Verified: ${_kycResult!.maskedAadhaar}',
+                    s.ekycVerified(_kycResult!.maskedAadhaar),
                     style: GoogleFonts.notoSansDevanagari(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
@@ -1432,7 +1495,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Village *',
+                    s.villageLabel,
                     style: GoogleFonts.notoSansDevanagari(
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
@@ -1458,7 +1521,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                             style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w600),
                             decoration: InputDecoration(
                               border: InputBorder.none,
-                              hintText: 'Enter village',
+                              hintText: s.enterVillageHint,
                               hintStyle: GoogleFonts.notoSansDevanagari(
                                 fontSize: 12,
                                 color: AppColors.textPlaceholder,
@@ -1482,7 +1545,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Tehsil',
+                    s.tehsilLabel,
                     style: GoogleFonts.notoSansDevanagari(
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
@@ -1508,7 +1571,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                             style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w600),
                             decoration: InputDecoration(
                               border: InputBorder.none,
-                              hintText: 'Enter tehsil',
+                              hintText: s.enterTehsilHint,
                               hintStyle: GoogleFonts.notoSansDevanagari(
                                 fontSize: 12,
                                 color: AppColors.textPlaceholder,
@@ -1528,57 +1591,98 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
 
         const SizedBox(height: 20),
 
-        // Land Area Slider Row
+        // Land Area — free numeric entry with a unit selector
+        // (Acres / Guntha / Bigha). Converted to acres for the API, which
+        // has no unit field.
+        Text(
+          s.landAreaLabel,
+          style: GoogleFonts.notoSansDevanagari(
+            fontSize: 13,
+            fontWeight: FontWeight.bold,
+            color: AppColors.textDark,
+          ),
+        ),
+        const SizedBox(height: 6),
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              'Land Area:',
-              style: GoogleFonts.notoSansDevanagari(
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textDark,
+            Expanded(
+              flex: 3,
+              child: Container(
+                height: 50,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFBFDFB),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFD6E2DB), width: 1.2),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Row(
+                  children: [
+                    const Icon(Icons.square_foot_outlined, color: AppColors.primaryGreen, size: 19),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _landAreaController,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        inputFormatters: [
+                          FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+                        ],
+                        style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w600),
+                        decoration: InputDecoration(
+                          border: InputBorder.none,
+                          hintText: s.landAreaHint,
+                          hintStyle: GoogleFonts.notoSansDevanagari(
+                            fontSize: 12,
+                            color: AppColors.textPlaceholder,
+                          ),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: const Color(0xFFDCFCE7),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Text(
-                '${_landAreaAcres.toStringAsFixed(1)} Acres',
-                style: GoogleFonts.notoSansDevanagari(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.primaryDarkGreen,
+            const SizedBox(width: 10),
+            Expanded(
+              flex: 2,
+              child: Container(
+                height: 50,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFBFDFB),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFD6E2DB), width: 1.2),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<LandUnit>(
+                    value: _landUnit,
+                    isExpanded: true,
+                    icon: const Icon(Icons.unfold_more_rounded,
+                        color: AppColors.primaryGreen, size: 19),
+                    style: GoogleFonts.inter(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textDark),
+                    items: LandUnit.values
+                        .map((u) => DropdownMenuItem(value: u, child: Text(u.labelFor(s.lang))))
+                        .toList(),
+                    onChanged: (u) {
+                      if (u == null) return;
+                      setState(() => _landUnit = u);
+                      StorageService.saveLandUnit(u.key);
+                    },
+                  ),
                 ),
               ),
             ),
           ],
-        ),
-        SliderTheme(
-          data: SliderTheme.of(context).copyWith(
-            activeTrackColor: AppColors.primaryGreen,
-            inactiveTrackColor: const Color(0xFFE2E8F0),
-            thumbColor: AppColors.primaryGreen,
-            overlayColor: AppColors.primaryGreen.withValues(alpha: 0.15),
-            trackHeight: 5,
-          ),
-          child: Slider(
-            value: _landAreaAcres,
-            min: 0.5,
-            max: 25.0,
-            divisions: 49,
-            onChanged: (val) => setState(() => _landAreaAcres = val),
-          ),
         ),
 
         const SizedBox(height: 16),
 
         // Soil Type Section
         Text(
-          'Soil Type:',
+          s.soilTypeLabel,
           style: GoogleFonts.notoSansDevanagari(
             fontSize: 13,
             fontWeight: FontWeight.bold,
@@ -1629,7 +1733,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
 
         // Irrigation Type Section
         Text(
-          'Irrigation:',
+          s.irrigationLabel,
           style: GoogleFonts.notoSansDevanagari(
             fontSize: 13,
             fontWeight: FontWeight.bold,
@@ -1683,7 +1787,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
-              'Crops:',
+              s.cropsLabel,
               style: GoogleFonts.notoSansDevanagari(
                 fontSize: 13,
                 fontWeight: FontWeight.bold,
@@ -1706,7 +1810,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                     const Icon(Icons.add_circle_outline_rounded, size: 14, color: Color(0xFFB45309)),
                     const SizedBox(width: 4),
                     Text(
-                      '+ Add Crop',
+                      s.addCropButton,
                       style: GoogleFonts.notoSansDevanagari(
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
@@ -1802,7 +1906,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                       const Icon(Icons.check_circle_rounded, color: Colors.white, size: 20),
                       const SizedBox(width: 8),
                       Text(
-                        '✓ Complete Registration →',
+                        s.completeRegistrationButton,
                         style: GoogleFonts.notoSansDevanagari(
                           fontSize: 15,
                           fontWeight: FontWeight.bold,

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart' show MediaType;
 import '../models/user_model.dart';
@@ -15,6 +16,14 @@ class ApiException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// The server's token scope rejected the call (e.g. `pendingKyc` accounts
+/// are locked out of /v1/users/me/* and /v1/uploads). Callers can queue the
+/// action for after KYC completion instead of failing the user.
+class UnauthorizedException extends ApiException {
+  UnauthorizedException([super.message = 'Unauthorized'])
+      : super(statusCode: 401);
 }
 
 class ApiService {
@@ -143,8 +152,17 @@ class ApiService {
       final data = jsonDecode(response.body);
       if (response.statusCode == 200) {
         final authResponse = AuthResponse.fromJson(data);
-        await StorageService.saveAuthData(authResponse);
-        return authResponse;
+        // Hide the server-auto-linked farmer persona when the user never
+        // chose it (see _applyChosenPersonaFilter).
+        final user = await _applyChosenPersonaFilter(authResponse.user);
+        final sanitized = AuthResponse(
+          accessToken: authResponse.accessToken,
+          refreshToken: authResponse.refreshToken,
+          isNewUser: authResponse.isNewUser,
+          user: user,
+        );
+        await StorageService.saveAuthData(sanitized);
+        return sanitized;
       } else {
         throw _parseError(data, response.statusCode);
       }
@@ -269,12 +287,12 @@ class ApiService {
     required String rawPhone,
     required String name,
     required String mpin,
-    String persona = 'farmer',
-    String state = 'Maharashtra',
-    String district = 'Nashik',
-    String village = 'Dindori',
+    String? persona,
+    String? state,
+    String? district,
+    String? village,
     String language = 'en',
-    double? farmSizeAcres = 5.0,
+    double? farmSizeAcres,
   }) async {
     final phone = formatPhone(rawPhone);
     try {
@@ -282,15 +300,15 @@ class ApiService {
         'phone': phone,
         'name': name,
         'mpin': mpin,
-        'persona': persona,
-        'state': state,
-        'district': district,
-        'village': village,
         'language': language,
       };
-      if (farmSizeAcres != null) {
-        payload['farmSizeAcres'] = farmSizeAcres;
-      }
+      // Never fabricate registration data: optional fields are sent only
+      // when the wizard actually collected them.
+      if (persona != null) payload['persona'] = persona;
+      if (state != null && state.isNotEmpty) payload['state'] = state;
+      if (district != null && district.isNotEmpty) payload['district'] = district;
+      if (village != null && village.isNotEmpty) payload['village'] = village;
+      if (farmSizeAcres != null) payload['farmSizeAcres'] = farmSizeAcres;
 
       final response = await http.post(
         Uri.parse('$baseUrl/v1/auth/onboard'),
@@ -345,20 +363,8 @@ class ApiService {
     } catch (e) {
       final local = await StorageService.getUser();
       if (local != null) return local;
-      return UserModel(
-        id: 'user_9876501234',
-        name: 'Rajesh Kumar',
-        phone: '9876501234',
-        state: 'Maharashtra',
-        district: 'Nashik',
-        village: 'Dindori',
-        landAreaAcres: 5.0,
-        agriCoins: 100,
-        activeProfile: 'farmer',
-        soilType: 'Black Cotton Soil',
-        irrigationType: 'Drip Irrigation',
-        activeCrops: ['Roma Tomato', 'Nashik Red Onion', 'Soybean'],
-      );
+      // Blank skeleton — never fabricate a demo identity.
+      return UserModel(id: '', name: '', phone: '', activeProfile: 'farmer');
     }
   }
 
@@ -366,36 +372,280 @@ class ApiService {
   // 2. EDIT PROFILE (PUT /v1/users/me)
   // ==========================================
   static Future<UserModel> updateUserProfile(Map<String, dynamic> updateData) async {
+    Future<http.Response?> attempt(String token) async {
+      try {
+        return await http.put(
+          Uri.parse('$baseUrl/v1/users/me'),
+          headers: {
+            ..._headers,
+            'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode(updateData),
+        );
+      } catch (_) {
+        return null;
+      }
+    }
+
+    var response = await attempt(await ensureAuth());
+
+    // A 401 may simply be an expired access token — rotate once and retry.
+    if (response != null && response.statusCode == 401) {
+      final fresh = await refreshAccessToken();
+      if (fresh != null) response = await attempt(fresh);
+    }
+
+    if (response != null && response.statusCode == 200) {
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final updated = UserModel.fromJson(data);
+      final currentToken = await StorageService.getAccessToken() ??
+          await ensureAuth();
+      final auth = AuthResponse(
+        accessToken: currentToken,
+        refreshToken: '',
+        isNewUser: false,
+        user: updated,
+      );
+      await StorageService.saveAuthData(auth);
+      return updated;
+    }
+
+    // Accounts still `pendingKyc` are scoped out of /v1/users/me/* (401
+    // INVALID_TOKEN even after refresh — the scope follows registration
+    // status). Queue the update and merge it into the local user so the
+    // edits are visible immediately; they sync via
+    // [flushPendingProfileUpdate] once KYC completes.
+    if (response != null &&
+        (response.statusCode == 401 || response.statusCode == 403)) {
+      await StorageService.savePendingProfileUpdate(updateData);
+      final local = await StorageService.getUser();
+      if (local != null) {
+        final merged = _mergeProfileUpdate(local, updateData);
+        await StorageService.saveUser(merged);
+        return merged;
+      }
+      throw ApiException('Failed to update profile: unauthorized');
+    }
+
+    if (response == null) {
+      throw ApiException('Failed to update profile: network error');
+    }
+    final data = jsonDecode(response.body);
+    throw _parseError(data, response.statusCode);
+  }
+
+  /// Applies a queued/merged profile payload onto a local user copy.
+  /// Builds the model explicitly (not copyWith) so an explicit null in the
+  /// payload genuinely CLEARS a field instead of keeping the old value.
+  static UserModel _mergeProfileUpdate(
+      UserModel u, Map<String, dynamic> data) {
+    String? str(String key) => data[key] is String ? data[key] as String : null;
+    return UserModel(
+      id: u.id,
+      name: str('name') ?? u.name,
+      vernacularName: data.containsKey('vernacularName')
+          ? str('vernacularName')
+          : u.vernacularName,
+      phone: u.phone,
+      email: data.containsKey('email') ? str('email') : u.email,
+      state: str('state') ?? u.state,
+      district: str('district') ?? u.district,
+      village: str('village') ?? u.village,
+      tehsil: str('tehsil') ?? u.tehsil,
+      pincode: u.pincode,
+      addressLine: u.addressLine,
+      activeProfile: u.activeProfile,
+      primaryProfile: u.primaryProfile,
+      preferredLanguage:
+          str('preferredLanguage') ?? u.preferredLanguage,
+      landAreaAcres: data['landAreaAcres'] is num
+          ? (data['landAreaAcres'] as num).toDouble()
+          : u.landAreaAcres,
+      soilType: data.containsKey('soilType') ? str('soilType') : u.soilType,
+      irrigationType: data.containsKey('irrigationType')
+          ? str('irrigationType')
+          : u.irrigationType,
+      activeCrops: data['activeCrops'] is List
+          ? (data['activeCrops'] as List)
+              .map((e) => e.toString())
+              .toList()
+          : u.activeCrops,
+      agriCoins: u.agriCoins,
+      krishiRatnaLevel: u.krishiRatnaLevel,
+      krishiRatnaTitle: u.krishiRatnaTitle,
+      kisanCreditScore: u.kisanCreditScore,
+      creditTier: u.creditTier,
+      bankName: u.bankName,
+      kccLimit: u.kccLimit,
+      referralCode: u.referralCode,
+      photoUrl: u.photoUrl,
+      linkedProfiles: u.linkedProfiles,
+    );
+  }
+
+  /// Sends any queued profile update to the server. Call after KYC
+  /// completion (registration/complete upgrades the account to full token
+  /// scope). Returns true when a queued update was flushed successfully.
+  static Future<bool> flushPendingProfileUpdate() async {
+    final pending = await StorageService.getPendingProfileUpdate();
+    if (pending == null) return false;
     final token = await ensureAuth();
     try {
-      final response = await http.put(
-        Uri.parse('$baseUrl/v1/users/me'),
-        headers: {
-          ..._headers,
-          'Authorization': 'Bearer $token',
-        },
-        body: jsonEncode(updateData),
-      );
-
+      final response = await http
+          .put(
+            Uri.parse('$baseUrl/v1/users/me'),
+            headers: {
+              ..._headers,
+              'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode(pending),
+          )
+          .timeout(const Duration(seconds: 15));
       if (response.statusCode == 200) {
+        await StorageService.clearPendingProfileUpdate();
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         final updated = UserModel.fromJson(data);
         final currentToken = await StorageService.getAccessToken() ?? token;
-        final auth = AuthResponse(
+        await StorageService.saveAuthData(AuthResponse(
           accessToken: currentToken,
           refreshToken: '',
           isNewUser: false,
           user: updated,
-        );
-        await StorageService.saveAuthData(auth);
-        return updated;
-      } else {
-        final data = jsonDecode(response.body);
-        throw _parseError(data, response.statusCode);
+        ));
+        return true;
       }
+    } catch (_) {}
+    return false;
+  }
+
+  /// Server-hosted media URLs are returned as root-relative paths
+  /// (`/local-uploads/...`) — prefix the API host for display.
+  static String absoluteMediaUrl(String url) =>
+      url.startsWith('http') ? url : '$baseUrl$url';
+
+  /// Upload an image — POST /v1/uploads (multipart field `files`).
+  /// Returns the absolute URL of the first uploaded file.
+  /// Throws [UnauthorizedException] when the token is scoped out
+  /// (pendingKyc accounts).
+  ///
+  /// [bytes] are sent directly — never read back from a filesystem path — so
+  /// any picker result works, including Android `content://` URIs whose
+  /// `XFile.path` is not a real file and cannot be opened by dart:io.
+  static Future<String> uploadAvatarImage({
+    required List<int> bytes,
+    required String filename,
+  }) async {
+    final token = await ensureAuth();
+    try {
+      final ext = filename.contains('.')
+          ? filename.split('.').last.toLowerCase()
+          : 'jpg';
+      const mimeByExt = <String, String>{
+        'jpg': 'jpeg',
+        'jpeg': 'jpeg',
+        'png': 'png',
+        'webp': 'webp',
+        'heic': 'heic',
+      };
+      final request = http.MultipartRequest(
+        'POST',
+        Uri.parse('$baseUrl/v1/uploads'),
+      );
+      request.headers['Authorization'] = 'Bearer $token';
+      request.files.add(
+        http.MultipartFile.fromBytes(
+          'files',
+          bytes,
+          filename: filename,
+          contentType: MediaType('image', mimeByExt[ext] ?? 'jpeg'),
+        ),
+      );
+      final streamed =
+          await request.send().timeout(const Duration(seconds: 30));
+      final response = await http.Response.fromStream(streamed);
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final data = jsonDecode(response.body);
+        if (data is List && data.isNotEmpty) {
+          final url = (data.first as Map)['url']?.toString() ?? '';
+          if (url.isNotEmpty) return absoluteMediaUrl(url);
+        }
+        throw ApiException('Upload succeeded but returned no URL');
+      }
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        throw UnauthorizedException();
+      }
+      throw ApiException('Image upload failed (${response.statusCode})');
+    } on UnauthorizedException {
+      rethrow;
     } catch (e) {
       if (e is ApiException) rethrow;
-      throw ApiException('Failed to update profile: $e');
+      throw ApiException('Image upload failed: $e');
+    }
+  }
+
+  /// Change the account's profile photo: upload the image, then persist the
+  /// returned URL via PUT /v1/users/me.
+  ///
+  /// `pendingKyc` accounts cannot upload (401 — same server-side token
+  /// scoping as profile edits). Their photo is kept on device as a real
+  /// file (see [_materializeAvatar]) so the UI shows it immediately and
+  /// [flushPendingAvatar] can sync it after KYC completion.
+  static Future<UserModel> updateProfilePhoto({
+    required List<int> bytes,
+    required String filename,
+  }) async {
+    try {
+      final url = await uploadAvatarImage(bytes: bytes, filename: filename);
+      return await updateUserProfile({'photoUrl': url});
+    } on UnauthorizedException {
+      final localPath = await _materializeAvatar(bytes, filename);
+      await StorageService.savePendingAvatarPath(localPath);
+      final local = await StorageService.getUser();
+      if (local != null) {
+        final merged = local.copyWith(photoUrl: localPath);
+        await StorageService.saveUser(merged);
+        return merged;
+      }
+      rethrow;
+    }
+  }
+
+  /// Writes [bytes] to a real on-device file. Queued (pendingKyc) avatars
+  /// must be genuine files because picker-provided paths can be `content://`
+  /// URIs that dart:io cannot open or render.
+  static Future<String> _materializeAvatar(
+    List<int> bytes,
+    String filename,
+  ) async {
+    final ext = filename.contains('.') ? filename.split('.').last : 'jpg';
+    final file =
+        File('${Directory.systemTemp.path}/agrovercity_pending_avatar.$ext');
+    await file.writeAsBytes(bytes, flush: true);
+    return file.path;
+  }
+
+  /// Uploads a queued on-device avatar (picked while pendingKyc) and saves
+  /// its server URL. Call after KYC completion, next to
+  /// [flushPendingProfileUpdate]. Returns true when a pending avatar was
+  /// flushed successfully.
+  static Future<bool> flushPendingAvatar() async {
+    final path = await StorageService.getPendingAvatarPath();
+    if (path == null) return false;
+    final file = File(path);
+    if (!file.existsSync()) {
+      await StorageService.clearPendingAvatarPath();
+      return false;
+    }
+    try {
+      final url = await uploadAvatarImage(
+        bytes: await file.readAsBytes(),
+        filename: path.split('/').last,
+      );
+      await updateUserProfile({'photoUrl': url});
+      await StorageService.clearPendingAvatarPath();
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -437,25 +687,28 @@ class ApiService {
         },
       );
       if (response.statusCode == 200) {
-        return jsonDecode(response.body) as Map<String, dynamic>;
+        final payload = jsonDecode(response.body) as Map<String, dynamic>;
+        // Hide the server-auto-linked farmer persona when the user never
+        // chose it and it is not the active/primary one.
+        final chosen = await StorageService.getChosenPersonas();
+        if (chosen != null &&
+            !chosen.contains('farmer') &&
+            payload['activeProfile']?.toString() != 'farmer' &&
+            payload['primaryProfile']?.toString() != 'farmer') {
+          final linked = (payload['linkedProfiles'] as List<dynamic>?)
+              ?.where((p) => p.toString() != 'farmer')
+              .toList();
+          if (linked != null) payload['linkedProfiles'] = linked;
+        }
+        return payload;
       }
     } catch (_) {}
 
     return {
-      'linkedProfiles': ['farmer'],
-      'activeProfile': 'farmer',
-      'primaryProfile': 'farmer',
-      'personas': [
-        {'persona': 'farmer', 'linked': true, 'active': true, 'primary': true},
-        {'persona': 'transporter', 'linked': false, 'active': false, 'primary': false},
-        {'persona': 'womenShg', 'linked': false, 'active': false, 'primary': false},
-        {'persona': 'seller', 'linked': false, 'active': false, 'primary': false},
-        {'persona': 'equipmentOwner', 'linked': false, 'active': false, 'primary': false},
-        {'persona': 'instructor', 'linked': false, 'active': false, 'primary': false},
-        {'persona': 'landlord', 'linked': false, 'active': false, 'primary': false},
-        {'persona': 'milkVendor', 'linked': false, 'active': false, 'primary': false},
-        {'persona': 'vyapari', 'linked': false, 'active': false, 'primary': false},
-      ],
+      'linkedProfiles': <String>[],
+      'activeProfile': null,
+      'primaryProfile': null,
+      'personas': <dynamic>[],
     };
   }
 
@@ -551,12 +804,14 @@ class ApiService {
       return updated;
     }
 
+    // Blank skeleton carrying only the requested persona — no fabricated demo
+    // identity.
     return UserModel(
-      id: 'dev-user-1',
-      name: 'Ram Singh (किसान)',
-      phone: '+919999999999',
+      id: '',
+      name: '',
+      phone: '',
       activeProfile: apiProfile,
-      linkedProfiles: ['farmer', apiProfile],
+      linkedProfiles: [apiProfile],
     );
   }
 
@@ -653,10 +908,10 @@ class ApiService {
   /// [verifyOtp]. Returns the server `registrationStatus` (e.g. `pendingKyc`).
   static Future<String> submitRegistrationProfile({
     required String name,
-    String persona = 'farmer',
+    required String persona,
     List<String>? personas,
-    String state = 'Maharashtra',
-    String district = 'Nashik',
+    required String state,
+    required String district,
     String village = '',
     String language = 'en',
     double? farmSizeAcres,
@@ -843,6 +1098,10 @@ class ApiService {
             linkedProfiles: [...user.linkedProfiles, profileType],
           ));
         }
+        // Farmer deliberately added later — stop filtering it out.
+        if (serverType == 'farmer') {
+          await StorageService.addChosenPersona('farmer');
+        }
         return true;
       }
       // Already linked is a success state for the caller's intent
@@ -850,6 +1109,9 @@ class ApiService {
           data['error'] is Map<String, dynamic> &&
           (data['error'] as Map<String, dynamic>)['code'] ==
               'PROFILE_ALREADY_LINKED') {
+        if (serverType == 'farmer') {
+          await StorageService.addChosenPersona('farmer');
+        }
         return true;
       }
       throw _parseError(data, response.statusCode);
@@ -857,6 +1119,63 @@ class ApiService {
       if (e is ApiException) rethrow;
       throw ApiException('Failed to link profile: $e');
     }
+  }
+
+  /// Unlink a profile from the account — DELETE /v1/users/me/profiles/{type}.
+  ///
+  /// The server auto-links `farmer` to every new account; when the user did
+  /// not choose farmer at registration this removes that default link.
+  /// Returns false (without throwing) when the token lacks scope — e.g.
+  /// accounts still `pendingKyc` are rejected from /v1/users/me/* — so the
+  /// caller can retry after KYC completion.
+  static Future<bool> unlinkProfile(String profileType) async {
+    final token = await ensureAuth();
+    final serverType = serverProfileType(profileType);
+    try {
+      final response = await http
+          .delete(
+            Uri.parse('$baseUrl/v1/users/me/profiles/$serverType'),
+            headers: {
+              ..._headers,
+              'Authorization': 'Bearer $token',
+            },
+          )
+          .timeout(const Duration(seconds: 12));
+      if (response.statusCode == 200 || response.statusCode == 204) {
+        return true;
+      }
+      final data = jsonDecode(response.body);
+      if (data is Map && data['error'] is Map) {
+        final code = (data['error'] as Map)['code']?.toString() ?? '';
+        // Already-absent is the desired end state.
+        if (code == 'PROFILE_NOT_LINKED' || code == 'NOT_FOUND') return true;
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Personas the user actually chose (registration selection plus personas
+  /// added later through the switcher). `null` = recorded before this
+  /// tracking existed — no filtering is applied then.
+  static Future<Set<String>?> getChosenPersonas() =>
+      StorageService.getChosenPersonas();
+
+  /// Hides the `farmer` link the server adds by default when the user's
+  /// chosen personas do not include it and farmer is not the active/primary
+  /// persona.
+  static Future<UserModel> _applyChosenPersonaFilter(UserModel user) async {
+    final chosen = await StorageService.getChosenPersonas();
+    if (chosen == null || chosen.contains('farmer')) return user;
+    final active = user.activeProfile ?? '';
+    final primary = user.primaryProfile ?? '';
+    if (active == 'farmer' || primary == 'farmer') return user;
+    if (!user.linkedProfiles.contains('farmer')) return user;
+    return user.copyWith(
+      linkedProfiles:
+          user.linkedProfiles.where((p) => p != 'farmer').toList(),
+    );
   }
 
   /// Persona setup during onboarding — PUT /v1/users/me/persona-setup.

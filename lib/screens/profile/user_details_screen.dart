@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../models/user_model.dart';
 import '../../services/api_service.dart';
+import '../../services/storage_service.dart';
 import '../../theme/app_colors.dart';
+import '../../utils/land_units.dart';
+import '../../widgets/user_avatar.dart';
 import 'edit_profile_screen.dart';
 
 class UserDetailsScreen extends StatefulWidget {
@@ -17,6 +20,7 @@ class UserDetailsScreen extends StatefulWidget {
 class _UserDetailsScreenState extends State<UserDetailsScreen> {
   late UserModel _user;
   bool _isLoading = true;
+  LandUnit _landUnit = LandUnit.acre;
 
   @override
   void initState() {
@@ -25,6 +29,14 @@ class _UserDetailsScreenState extends State<UserDetailsScreen> {
     _user = widget.initialUser ??
         UserModel(id: '', name: '', phone: '', activeProfile: 'farmer');
     _loadProfile();
+    _loadLandUnit();
+  }
+
+  /// Land area is stored server-side in acres only; present it in the
+  /// unit the user chose at entry.
+  Future<void> _loadLandUnit() async {
+    final unit = landUnitFromKey(await StorageService.getLandUnitKey());
+    if (mounted) setState(() => _landUnit = unit);
   }
 
   Future<void> _loadProfile() async {
@@ -106,7 +118,7 @@ class _UserDetailsScreenState extends State<UserDetailsScreen> {
                     ),
                     child: Row(
                       children: [
-                        // Avatar with Orange Ring
+                        // Avatar with Orange Ring — live photo when set
                         Container(
                           width: 74,
                           height: 74,
@@ -115,11 +127,11 @@ class _UserDetailsScreenState extends State<UserDetailsScreen> {
                             border: Border.all(color: const Color(0xFFE8832A), width: 3),
                           ),
                           child: ClipOval(
-                            child: Image.asset(
-                              'assets/images/user_avatar_rajesh.png',
-                              fit: BoxFit.cover,
-                              errorBuilder: (context, error, stackTrace) =>
-                                  const Icon(Icons.person, color: AppColors.primaryGreen, size: 40),
+                            child: UserAvatar(
+                              user: _user,
+                              size: 74,
+                              fallbackAsset:
+                                  'assets/images/user_avatar_rajesh.png',
                             ),
                           ),
                         ),
@@ -129,7 +141,7 @@ class _UserDetailsScreenState extends State<UserDetailsScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                _user.name,
+                                _user.name.isEmpty ? '—' : _user.name,
                                 style: GoogleFonts.inter(
                                   fontSize: 20,
                                   fontWeight: FontWeight.bold,
@@ -177,13 +189,15 @@ class _UserDetailsScreenState extends State<UserDetailsScreen> {
                     items: [
                       _buildInfoRow(
                         'Phone Number',
-                        _user.phone.startsWith('+91')
-                            ? '+91 ${_user.phone.replaceFirst('+91', '').trim()}'
-                            : '+91 ${_user.phone}',
+                        _user.phone.isEmpty
+                            ? null
+                            : (_user.phone.startsWith('+91')
+                                ? '+91 ${_user.phone.replaceFirst('+91', '').trim()}'
+                                : '+91 ${_user.phone}'),
                         Icons.phone_android_rounded,
                       ),
-                      _buildInfoRow('Email', _user.email ?? 'rajesh.farmer@agrovercity.in', Icons.email_outlined),
-                      _buildInfoRow('User ID', _user.id, Icons.fingerprint_rounded),
+                      _buildInfoRow('Email', _user.email, Icons.email_outlined),
+                      _buildInfoRow('User ID', _user.id.isEmpty ? null : _user.id, Icons.fingerprint_rounded),
                       _buildInfoRow('Preferred Language', (_user.preferredLanguage ?? 'English').toUpperCase(), Icons.translate_rounded),
                     ],
                   ),
@@ -196,10 +210,18 @@ class _UserDetailsScreenState extends State<UserDetailsScreen> {
                     icon: Icons.landscape_rounded,
                     iconColor: const Color(0xFFE65100),
                     items: [
-                      _buildInfoRow('Land Area', '${_user.landAreaAcres.toStringAsFixed(1)} Acres', Icons.straighten_rounded),
-                      _buildInfoRow('Soil Type', _user.soilType?.isNotEmpty == true ? _user.soilType! : 'Black Cotton Soil', Icons.terrain_rounded),
-                      _buildInfoRow('Irrigation System', _user.irrigationType?.isNotEmpty == true ? _user.irrigationType! : 'Drip & Sprinkler', Icons.water_drop_outlined),
-                      _buildCropsRow(_user.activeCrops.isNotEmpty ? _user.activeCrops : ['Roma Tomato', 'Nashik Red Onion', 'Soybean']),
+                      _buildInfoRow(
+                        'Land Area',
+                        _user.landAreaAcres > 0
+                            ? '${formatLandValue(_landUnit.fromAcres(_user.landAreaAcres))} ${_landUnit.labelFor(_user.preferredLanguage ?? 'en')}'
+                            : null,
+                        Icons.straighten_rounded,
+                      ),
+                      _buildInfoRow('Soil Type', _user.soilType?.isNotEmpty == true ? _user.soilType : null, Icons.terrain_rounded),
+                      _buildInfoRow('Irrigation System', _user.irrigationType?.isNotEmpty == true ? _user.irrigationType : null, Icons.water_drop_outlined),
+                      _user.activeCrops.isNotEmpty
+                          ? _buildCropsRow(_user.activeCrops)
+                          : _buildInfoRow('Active Crops', null, Icons.eco_rounded),
                     ],
                   ),
 
@@ -211,10 +233,10 @@ class _UserDetailsScreenState extends State<UserDetailsScreen> {
                     icon: Icons.location_on_outlined,
                     iconColor: const Color(0xFF0288D1),
                     items: [
-                      _buildInfoRow('Village', _user.village?.isNotEmpty == true ? _user.village! : 'Dindori', Icons.home_work_outlined),
-                      _buildInfoRow('Tehsil / Taluka', _user.tehsil?.isNotEmpty == true ? _user.tehsil! : 'Dindori', Icons.map_outlined),
-                      _buildInfoRow('District', _user.district?.isNotEmpty == true ? _user.district! : 'Nashik', Icons.location_city_rounded),
-                      _buildInfoRow('State', _user.state?.isNotEmpty == true ? _user.state! : 'Maharashtra', Icons.public_rounded),
+                      _buildInfoRow('Village', _user.village?.isNotEmpty == true ? _user.village : null, Icons.home_work_outlined),
+                      _buildInfoRow('Tehsil / Taluka', _user.tehsil?.isNotEmpty == true ? _user.tehsil : null, Icons.map_outlined),
+                      _buildInfoRow('District', _user.district?.isNotEmpty == true ? _user.district : null, Icons.location_city_rounded),
+                      _buildInfoRow('State', _user.state?.isNotEmpty == true ? _user.state : null, Icons.public_rounded),
                     ],
                   ),
 
@@ -226,10 +248,10 @@ class _UserDetailsScreenState extends State<UserDetailsScreen> {
                     icon: Icons.military_tech_rounded,
                     iconColor: const Color(0xFFF57F17),
                     items: [
-                      _buildInfoRow('Krishi Ratna Title', _user.krishiRatnaTitle ?? 'Krishi Shishya (Level 1)', Icons.workspace_premium_rounded),
+                      _buildInfoRow('Krishi Ratna Title', _user.krishiRatnaTitle?.isNotEmpty == true ? _user.krishiRatnaTitle : null, Icons.workspace_premium_rounded),
                       _buildInfoRow('AgriCoins Balance', '${_user.agriCoins} Coins', Icons.monetization_on_rounded),
-                      _buildInfoRow('Bank Account', _user.bankName?.isNotEmpty == true ? _user.bankName! : 'State Bank of India', Icons.account_balance_rounded),
-                      _buildInfoRow('KCC Limit Approved', '₹${_user.kccLimit > 0 ? _user.kccLimit : 250000}', Icons.credit_card_rounded),
+                      _buildInfoRow('Bank Account', _user.bankName?.isNotEmpty == true ? _user.bankName : null, Icons.account_balance_rounded),
+                      _buildInfoRow('KCC Limit Approved', _user.kccLimit > 0 ? '₹${_user.kccLimit}' : null, Icons.credit_card_rounded),
                     ],
                   ),
 
@@ -321,7 +343,8 @@ class _UserDetailsScreenState extends State<UserDetailsScreen> {
     );
   }
 
-  Widget _buildInfoRow(String label, String value, IconData icon) {
+  Widget _buildInfoRow(String label, String? value, IconData icon) {
+    final hasValue = value != null && value.trim().isNotEmpty;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
@@ -344,12 +367,13 @@ class _UserDetailsScreenState extends State<UserDetailsScreen> {
           Expanded(
             flex: 6,
             child: Text(
-              value,
+              hasValue ? value : 'Not added',
               textAlign: TextAlign.end,
               style: GoogleFonts.inter(
                 fontSize: 13,
-                color: const Color(0xFF1E293B),
-                fontWeight: FontWeight.w600,
+                color: hasValue ? const Color(0xFF1E293B) : const Color(0xFFB45309),
+                fontWeight: hasValue ? FontWeight.w600 : FontWeight.w500,
+                fontStyle: hasValue ? FontStyle.normal : FontStyle.italic,
               ),
             ),
           ),

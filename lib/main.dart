@@ -9,7 +9,6 @@ import 'screens/farmer_landing_screen.dart';
 import 'screens/user_profile_screen.dart';
 import 'screens/profile/user_details_screen.dart';
 import 'screens/profile/edit_profile_screen.dart';
-import 'screens/profile/payment_transactions_screen.dart';
 import 'screens/profile/ratings_reviews_screen.dart';
 import 'screens/profile/saved_following_screen.dart';
 import 'screens/profile/refer_earn_screen.dart';
@@ -63,8 +62,6 @@ class AgrovercityApp extends StatelessWidget {
         return UserDetailsScreen(initialUser: _defaultUser);
       case '/edit-profile':
         return EditProfileScreen(user: _defaultUser);
-      case '/payment-transactions':
-        return const PaymentTransactionsScreen();
       case '/ratings-reviews':
         return const RatingsReviewsScreen();
       case '/saved-following':

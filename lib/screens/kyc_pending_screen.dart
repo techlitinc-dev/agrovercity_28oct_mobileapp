@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../models/kyc_model.dart';
 import '../models/user_model.dart';
 import '../services/api_service.dart';
+import '../services/storage_service.dart';
 import '../theme/app_colors.dart';
 import 'kyc_verification_screen.dart';
 
@@ -54,6 +55,31 @@ class _KycPendingScreenState extends State<KycPendingScreen> {
       ),
     );
     if (result != null && result.isVerified && mounted) {
+      // Completing the registration lifecycle upgrades the account (full
+      // token scope); then remove the farmer persona the server auto-linked
+      // when it was not chosen during registration, and flush any profile
+      // edits that were queued while the account was pendingKyc.
+      var completed = false;
+      try {
+        final sid = result.transactionId;
+        if (sid.startsWith('kycs_')) {
+          completed = await ApiService.completeRegistration(sessionId: sid);
+        }
+      } catch (_) {}
+      if (completed) {
+        try {
+          await ApiService.flushPendingProfileUpdate();
+        } catch (_) {}
+        try {
+          await ApiService.flushPendingAvatar();
+        } catch (_) {}
+      }
+      try {
+        final chosen = await StorageService.getChosenPersonas();
+        if (chosen != null && !chosen.contains('farmer')) {
+          await ApiService.unlinkProfile('farmer');
+        }
+      } catch (_) {}
       // Verification completed in this session — proceed even if the
       // (test-mode) server has not flipped its status yet.
       widget.onDone();

@@ -11,6 +11,11 @@ class StorageService {
   static const String _keyLastLogoutTime = 'agrovercity_last_logout_time';
   static const String _keyHasLaunched = 'agrovercity_has_launched';
   static const String _keyFreshLogin = 'agrovercity_fresh_login';
+  static const String _keyChosenPersonas = 'agrovercity_chosen_personas';
+  static const String _keyPendingProfileUpdate =
+      'agrovercity_pending_profile_update';
+  static const String _keyPendingAvatarPath =
+      'agrovercity_pending_avatar_path';
 
   static Future<void> saveAuthData(AuthResponse auth) async {
     final prefs = await SharedPreferences.getInstance();
@@ -103,6 +108,88 @@ class StorageService {
   static Future<void> markLaunched() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_keyHasLaunched, true);
+  }
+
+  /// Personas the user chose at registration (plus personas added later via
+  /// the profile switcher). Survives logout. `null` when never recorded
+  /// (accounts registered before this tracking) — callers then skip the
+  /// farmer-default filtering.
+  static Future<void> saveChosenPersonas(List<String> personas) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_keyChosenPersonas, personas);
+  }
+
+  static Future<void> addChosenPersona(String persona) async {
+    final prefs = await SharedPreferences.getInstance();
+    final current = prefs.getStringList(_keyChosenPersonas) ?? <String>[];
+    if (!current.contains(persona)) {
+      await prefs.setStringList(_keyChosenPersonas, [...current, persona]);
+    }
+  }
+
+  static Future<Set<String>?> getChosenPersonas() async {
+    final prefs = await SharedPreferences.getInstance();
+    final list = prefs.getStringList(_keyChosenPersonas);
+    if (list == null) return null;
+    return list.toSet();
+  }
+
+  /// Profile edits queued while the account is `pendingKyc` (its token is
+  /// scoped out of PUT /v1/users/me). Flushed once KYC completes.
+  static Future<void> savePendingProfileUpdate(
+      Map<String, dynamic> payload) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyPendingProfileUpdate, jsonEncode(payload));
+  }
+
+  static Future<Map<String, dynamic>?> getPendingProfileUpdate() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyPendingProfileUpdate);
+    if (raw == null) return null;
+    try {
+      return jsonDecode(raw) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> clearPendingProfileUpdate() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_keyPendingProfileUpdate);
+  }
+
+  /// On-device path of a profile photo picked while the account was
+  /// pendingKyc (uploads are token-scoped out). Uploaded by
+  /// ApiService.flushPendingAvatar after KYC completion.
+  static Future<void> savePendingAvatarPath(String path) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyPendingAvatarPath, path);
+  }
+
+  static Future<String?> getPendingAvatarPath() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_keyPendingAvatarPath);
+  }
+
+  static Future<void> clearPendingAvatarPath() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_keyPendingAvatarPath);
+  }
+
+  static const String _keyLandUnit = 'agrovercity_land_unit';
+
+  /// The user's preferred land-area unit (a [LandUnit] key from
+  /// lib/utils/land_units.dart). The server has no unit field, so the
+  /// choice is remembered locally and used to convert acres for display
+  /// and entry.
+  static Future<void> saveLandUnit(String key) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyLandUnit, key);
+  }
+
+  static Future<String?> getLandUnitKey() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_keyLandUnit);
   }
 
   static Future<void> clearAll() async {

@@ -60,9 +60,13 @@ class UserModel {
   });
 
   factory UserModel.fromJson(Map<String, dynamic> json) {
+    final linkedProfiles = (json['linkedProfiles'] as List<dynamic>?)
+            ?.map((e) => e.toString())
+            .toList() ??
+        [];
     return UserModel(
       id: json['id'] as String? ?? '',
-      name: json['name'] as String? ?? 'Rajesh Kumar',
+      name: json['name'] as String? ?? '',
       vernacularName: json['vernacularName'] as String?,
       phone: json['phone'] as String? ?? '',
       email: json['email'] as String?,
@@ -72,7 +76,13 @@ class UserModel {
       tehsil: json['tehsil'] as String?,
       pincode: json['pincode'] as String?,
       addressLine: json['addressLine'] as String?,
-      activeProfile: json['activeProfile'] as String?,
+      // Fall back through primaryProfile → first linked profile when the
+      // server omits activeProfile, so a fresh login lands on the persona
+      // the user actually selected at registration (never a fabricated
+      // default — 'farmer' is applied only as a last resort by the UI).
+      activeProfile: json['activeProfile'] as String? ??
+          json['primaryProfile'] as String? ??
+          (linkedProfiles.isNotEmpty ? linkedProfiles.first : null),
       primaryProfile: json['primaryProfile'] as String?,
       preferredLanguage: json['preferredLanguage'] as String? ?? json['language'] as String?,
       landAreaAcres: (json['landAreaAcres'] as num?)?.toDouble() ?? 0.0,
@@ -91,10 +101,7 @@ class UserModel {
       kccLimit: (json['kccLimit'] as num?)?.toInt() ?? 0,
       referralCode: json['referralCode'] as String?,
       photoUrl: json['photoUrl'] as String?,
-      linkedProfiles: (json['linkedProfiles'] as List<dynamic>?)
-              ?.map((e) => e.toString())
-              .toList() ??
-          [],
+      linkedProfiles: linkedProfiles,
     );
   }
 
