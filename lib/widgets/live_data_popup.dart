@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../models/user_model.dart';
 import '../services/api_service.dart';
+import '../services/storage_service.dart';
 import '../theme/app_colors.dart';
 
 /// Shows the Live Data Popup (Location, Weather, Mandi Bhav)
@@ -29,12 +31,19 @@ class _LiveDataPopupSheetState extends State<LiveDataPopupSheet> {
   String? _errorMessage;
   String _selectedMandiCommodity = 'All';
   bool _isMandiRefreshing = false;
+  UserModel? _user;
 
   @override
   void initState() {
     super.initState();
     _activeTab = widget.initialTab;
+    _loadUser();
     _fetchLiveData();
+  }
+
+  Future<void> _loadUser() async {
+    final user = await StorageService.getUser();
+    if (mounted) setState(() => _user = user);
   }
 
   Future<void> _fetchLiveData() async {
@@ -466,28 +475,28 @@ class _LiveDataPopupSheetState extends State<LiveDataPopupSheet> {
                 _buildLocationRow(
                   Icons.place_rounded,
                   'गाव व तालुका (Village & Tehsil)',
-                  '${loc['village'] ?? 'Rampur / Dindori'}, ${loc['district'] ?? 'Nashik'}',
+                  '${loc['village'] ?? '—'}, ${loc['district'] ?? '—'}',
                   const Color(0xFF2563EB),
                 ),
                 const Divider(height: 16, color: Color(0xFFE2E8F0)),
                 _buildLocationRow(
                   Icons.map_rounded,
                   'राज्य व कृषी विभाग (State & Zone)',
-                  '${loc['state'] ?? 'Maharashtra'} • ${loc['region'] ?? 'Western Zone'}',
+                  '${loc['state'] ?? '—'} • ${loc['region'] ?? '—'}',
                   const Color(0xFF059669),
                 ),
                 const Divider(height: 16, color: Color(0xFFE2E8F0)),
                 _buildLocationRow(
                   Icons.store_rounded,
                   'जवळची कृषी उत्पन्न बाजार समिती (APMC)',
-                  loc['nearestApmc'] ?? 'Pimpalgaon Baswant APMC (12.4 km)',
+                  loc['nearestApmc'] ?? '—',
                   const Color(0xFFD97706),
                 ),
                 const Divider(height: 16, color: Color(0xFFE2E8F0)),
                 _buildLocationRow(
                   Icons.landscape_rounded,
                   'शेती क्षेत्र व जमीन प्रकार (Holding & Soil)',
-                  '5.5 एकर (Acres) • काळी जमीन (Black Cotton Soil)',
+                  _holdingSoilLine(),
                   const Color(0xFF4F46E5),
                 ),
               ],
@@ -496,6 +505,18 @@ class _LiveDataPopupSheetState extends State<LiveDataPopupSheet> {
         ],
       ),
     );
+  }
+
+  /// Holding & soil from the stored user profile (never fabricated).
+  String _holdingSoilLine() {
+    final user = _user;
+    final acres = user?.landAreaAcres;
+    final soil = (user?.soilType ?? '').trim();
+    if ((acres == null || acres == 0.0) && soil.isEmpty) return '—';
+    final acrePart = (acres != null && acres > 0) ? '$acres एकर (Acres)' : '';
+    if (soil.isEmpty) return acrePart;
+    if (acrePart.isEmpty) return soil;
+    return '$acrePart • $soil';
   }
 
   Widget _buildLocationRow(
@@ -537,9 +558,9 @@ class _LiveDataPopupSheetState extends State<LiveDataPopupSheet> {
   // ==========================================
   Widget _buildLiveWeatherCard() {
     final w = _liveData?['weather'] as Map<String, dynamic>? ?? {};
-    final temp = w['tempC'] ?? 31;
-    final rain = w['rainProbability'] ?? 40;
-    final cond = w['condition'] ?? 'Partly Cloudy';
+    final temp = w['tempC'] ?? 0;
+    final rain = w['rainProbability'] ?? 0;
+    final cond = w['condition'] ?? '';
     final forecast = w['forecast'] as List<dynamic>? ?? [];
 
     return Container(
@@ -601,7 +622,7 @@ class _LiveDataPopupSheetState extends State<LiveDataPopupSheet> {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
-                  '31°C Live',
+                  '${w['tempC'] ?? 0}°C Live',
                   style: GoogleFonts.inter(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
@@ -714,7 +735,7 @@ class _LiveDataPopupSheetState extends State<LiveDataPopupSheet> {
               children: forecast.map((f) {
                 final day = f['day'] ?? 'Day';
                 final fTemp = f['tempC'] ?? 30;
-                final fRain = f['rainProbability'] ?? 40;
+                final fRain = f['rainProbability'] ?? 0;
                 return Expanded(
                   child: Container(
                     margin: const EdgeInsets.symmetric(horizontal: 4),
@@ -756,16 +777,16 @@ class _LiveDataPopupSheetState extends State<LiveDataPopupSheet> {
   Widget _buildLiveMandiCard() {
     final mandiList = _liveData?['mandi'] as List<dynamic>? ?? [];
     final mandiMeta = _liveData?['mandiMeta'] as Map<String, dynamic>? ?? {};
-    final reportedDate = mandiMeta['reportedDate'] ?? '2026-10-30';
-    final sourceName = mandiMeta['source'] ?? 'Open Government Data Platform India';
+    final reportedDate = mandiMeta['reportedDate'] ?? '—';
+    final sourceName = mandiMeta['source'] ?? '';
 
-    final commodityFilters = [
+    // Real commodity filters from /v1/mandi/live/filters (falls back to All).
+    final serverCommodities = (mandiMeta['filters'] as Map<String, dynamic>?)?['commodities']
+            as List<dynamic>? ??
+        [];
+    final commodityFilters = <Map<String, String>>[
       {'id': 'All', 'label': 'सर्व (All)'},
-      {'id': 'Onion', 'label': 'कांदा (Onion)'},
-      {'id': 'Pomegranate', 'label': 'डाळिंब (Pom.)'},
-      {'id': 'Tomato', 'label': 'टोमॅटो (Tomato)'},
-      {'id': 'Soybean', 'label': 'सोयाबीन (Soy)'},
-      {'id': 'Cotton', 'label': 'कापूस (Cotton)'},
+      ...serverCommodities.map((c) => {'id': c.toString(), 'label': c.toString()}),
     ];
 
     return Container(
@@ -888,7 +909,7 @@ class _LiveDataPopupSheetState extends State<LiveDataPopupSheet> {
                         overflow: TextOverflow.ellipsis,
                       ),
                       Text(
-                        'थेट तारीख: $reportedDate • नाशिक जिल्हा APMC',
+                        'थेट तारीख: $reportedDate',
                         style: GoogleFonts.inter(
                           fontSize: 10.5,
                           color: const Color(0xFF15803D),

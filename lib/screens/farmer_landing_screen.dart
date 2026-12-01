@@ -1,13 +1,16 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../models/persona_option.dart';
 import '../models/user_model.dart';
+import '../services/api_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/agrovercity_menu_sheet.dart';
 import '../widgets/profile_switcher_sheet.dart';
 import '../widgets/live_data_popup.dart';
 import '../widgets/farmer_all_services_modals.dart';
+import 'persona_landing_screen.dart';
 import 'user_profile_screen.dart';
 
 /// High-Fidelity Farmer Persona Landing Page for Agrovercity.
@@ -35,22 +38,30 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
   @override
   void initState() {
     super.initState();
+    // Fallback only when no user is supplied (routing guarantees one with a
+    // valid session); blank profile instead of fabricated demo data.
     _currentUser = widget.user ??
         UserModel(
-          id: 'farmer_default_01',
-          name: 'रमेश पाटील (Ramesh Patil)',
-          phone: '9876543210',
-          state: 'Maharashtra',
-          district: 'Nashik',
-          village: 'Dindori',
-          landAreaAcres: 4.5,
-          agriCoins: 150,
-          activeProfile: 'FARMER',
-          linkedProfiles: ['FARMER', 'TRADER'],
+          id: '',
+          name: '',
+          phone: '',
+          activeProfile: 'farmer',
+          linkedProfiles: const ['farmer'],
         );
 
     _loadSavedLanguage();
+    _loadLiveMandi();
     _startBannerAutoScroll();
+  }
+
+  // Real APMC rates for the banner (empty until loaded — no static data).
+  List<Map<String, dynamic>> _liveMandiList = [];
+
+  Future<void> _loadLiveMandi() async {
+    try {
+      final rates = await ApiService.getLiveMandiData();
+      if (mounted) setState(() => _liveMandiList = rates);
+    } catch (_) {}
   }
 
   Future<void> _loadSavedLanguage() async {
@@ -66,7 +77,7 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
         timer.cancel();
         return;
       }
-      final nextIndex = (_activeBannerIndex + 1) % 3;
+      final nextIndex = (_activeBannerIndex + 1) % 2;
       _bannerController.animateToPage(
         nextIndex,
         duration: const Duration(milliseconds: 400),
@@ -366,7 +377,7 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
                       ),
                       clipBehavior: Clip.antiAlias,
                       child: Image.asset(
-                        'assets/images/farmer_avatar_round.png',
+                        'assets/images/farmer_avatar.png',
                         fit: BoxFit.cover,
                         errorBuilder: (context, error, stackTrace) => const CircleAvatar(
                           backgroundColor: Colors.white,
@@ -520,7 +531,7 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
         },
         physics: const BouncingScrollPhysics(),
         children: [
-          // Slide 1: Crop Advisory (Direct reference image asset)
+          // Slide 1: Crop Advisory (reference image asset)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16.0),
             child: ClipRRect(
@@ -534,13 +545,7 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
             ),
           ),
 
-          // Slide 2: E-Market 50% Off (From app_themeimg.jpg reference)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16.0),
-            child: _buildBanner2(),
-          ),
-
-          // Slide 3: Live Mandi Rates
+          // Slide 2: Live APMC Mandi Rates (real data only)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16.0),
             child: _buildBanner3(),
@@ -583,105 +588,24 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
     );
   }
 
-  Widget _buildBanner2() {
-    return Container(
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFFFFB74D), Color(0xFFFFD54F)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x14000000),
-            blurRadius: 8,
-            offset: Offset(0, 3),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFD32F2F),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    'Hot Offer',
-                    style: GoogleFonts.inter(
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _loc(
-                    en: '50% OFF on Hybrid Seeds',
-                    hi: 'हाइब्रिड बीजों पर 50% छूट',
-                    mr: 'हायब्रिड बियाणांवर 50% सूट',
-                  ),
-                  style: GoogleFonts.inter(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: const Color(0xFF263238),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                ElevatedButton(
-                  onPressed: () => _showAdvisoryDialog('Seeds'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: const Color(0xFFE65100),
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 6),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                  child: Text(
-                    _loc(en: 'Get Discount', hi: 'छूट प्राप्त करें', mr: 'सूट मिळवा'),
-                    style: GoogleFonts.inter(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Container(
-            width: 80,
-            height: 80,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.3),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.shopping_basket_rounded,
-              color: Color(0xFFE65100),
-              size: 44,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+
 
   Widget _buildBanner3() {
+    // Render the first two real APMC rates; honest placeholder when none.
+    final first = _liveMandiList.isNotEmpty ? _liveMandiList[0] : null;
+    final second = _liveMandiList.length > 1 ? _liveMandiList[1] : null;
+    String rateLine;
+    if (first != null) {
+      String fmt(Map<String, dynamic> r) =>
+          '${r['commodity'] ?? r['rawCommodity'] ?? ''}: ₹${r['modalPrice'] ?? r['modal'] ?? '—'}/qtl';
+      rateLine = second != null ? '${fmt(first)}  •  ${fmt(second)}' : fmt(first);
+    } else {
+      rateLine = _loc(
+        en: 'Live rates will appear here',
+        hi: 'लाइव भाव यहां दिखेंगे',
+        mr: 'थेट भाव येथे दिसतील',
+      );
+    }
     return Container(
       decoration: BoxDecoration(
         gradient: const LinearGradient(
@@ -719,11 +643,7 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  _loc(
-                    en: 'Cotton: ₹7,450/qtl  •  Soybean: ₹4,820',
-                    hi: 'कपास: ₹7,450/क्विं • सोयाबीन: ₹4,820',
-                    mr: 'कापूस: ₹7,450/क्विं • सोयाबीन: ₹4,820',
-                  ),
+                  rateLine,
                   style: GoogleFonts.inter(
                     fontSize: 14,
                     fontWeight: FontWeight.bold,
@@ -733,9 +653,9 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
                 const SizedBox(height: 6),
                 Text(
                   _loc(
-                    en: 'Tap to view all 500+ Mandis →',
-                    hi: 'सभी 500+ मंडियां देखें →',
-                    mr: 'सर्व 500+ बाजार समित्या पहा →',
+                    en: 'Tap to view live mandi rates →',
+                    hi: 'लाइव मंडी भाव देखें →',
+                    mr: 'थेट बाजारभाव पहा →',
                   ),
                   style: GoogleFonts.inter(
                     fontSize: 11,
@@ -755,7 +675,7 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
   Widget _buildCarouselDots() {
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
-      children: List.generate(3, (index) {
+      children: List.generate(2, (index) {
         final isActive = index == _activeBannerIndex;
         return AnimatedContainer(
           duration: const Duration(milliseconds: 250),
@@ -874,6 +794,87 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
                   onTap: () => _openServiceModal('sell_produce_lots'),
                 ),
               ),
+            ],
+          ),
+
+          const SizedBox(height: 12),
+
+          // Row 3: Rent Machinery, Vyapari Requirement, Rent Land (stub entries from finalized farmer menu)
+          Row(
+            children: [
+              Expanded(
+                child: _buildServiceCard(
+                  iconData: Icons.agriculture_rounded,
+                  iconColor: const Color(0xFF6D28D9),
+                  bgColor: AppColors.cardCropHealth,
+                  badgeText: 'Rental',
+                  titleEn: 'Rent\nMachinery',
+                  titleHi: 'Rent\nMachinery',
+                  titleMr: 'Rent\nMachinery',
+                  onTap: () => _showComingSoonSheet('Rent Machinery', Icons.agriculture_rounded, const Color(0xFF6D28D9)),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _buildServiceCard(
+                  iconData: Icons.request_quote_rounded,
+                  iconColor: const Color(0xFF0F766E),
+                  bgColor: AppColors.cardMarketPrices,
+                  badgeText: 'Demand',
+                  titleEn: 'Vyapari\nRequirement',
+                  titleHi: 'Vyapari\nRequirement',
+                  titleMr: 'Vyapari\nRequirement',
+                  onTap: () => _showComingSoonSheet('Vyapari Requirement', Icons.request_quote_rounded, const Color(0xFF0F766E)),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _buildServiceCard(
+                  iconData: Icons.map_rounded,
+                  iconColor: const Color(0xFF92400E),
+                  bgColor: AppColors.cardWeatherAdvisory,
+                  badgeText: 'Lease',
+                  titleEn: 'Rent\nLand',
+                  titleHi: 'Rent\nLand',
+                  titleMr: 'Rent\nLand',
+                  onTap: () => _showComingSoonSheet('Rent Land', Icons.map_rounded, const Color(0xFF92400E)),
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 12),
+
+          // Row 4: My Connections, Book Vehicle
+          Row(
+            children: [
+              Expanded(
+                child: _buildServiceCard(
+                  iconData: Icons.people_alt_rounded,
+                  iconColor: const Color(0xFF1D4ED8),
+                  bgColor: AppColors.cardGovtSchemes,
+                  badgeText: 'Network',
+                  titleEn: 'My\nConnections',
+                  titleHi: 'My\nConnections',
+                  titleMr: 'My\nConnections',
+                  onTap: () => _showComingSoonSheet('My Connections', Icons.people_alt_rounded, const Color(0xFF1D4ED8)),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _buildServiceCard(
+                  iconData: Icons.local_shipping_rounded,
+                  iconColor: const Color(0xFFBE123C),
+                  bgColor: AppColors.cardAgriLoans,
+                  badgeText: 'Transport',
+                  titleEn: 'Book\nVehicle',
+                  titleHi: 'Book\nVehicle',
+                  titleMr: 'Book\nVehicle',
+                  onTap: () => _showComingSoonSheet('Book Vehicle', Icons.local_shipping_rounded, const Color(0xFFBE123C)),
+                ),
+              ),
+              const SizedBox(width: 10),
+              const Expanded(child: SizedBox()),
             ],
           ),
         ],
@@ -1328,16 +1329,45 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
       case 'weather':
         _showWeatherAdvisorySheet();
         break;
-      case 'soil_testing':
-        _showSoilTestingSheet();
-        break;
-      case 'agri_loans':
-        _showAgriLoansSheet();
-        break;
       case 'govt_schemes':
         _showGovtSchemesSheet();
         break;
     }
+  }
+
+  // Stub sheet for finalized farmer-menu features not yet implemented
+  void _showComingSoonSheet(String title, IconData icon, Color color) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _buildSheetContainer(
+        title: title,
+        icon: icon,
+        iconColor: color,
+        child: Column(
+          children: [
+            const SizedBox(height: 8),
+            Icon(icon, size: 44, color: color.withValues(alpha: 0.55)),
+            const SizedBox(height: 12),
+            Text(
+              'Coming Soon',
+              style: GoogleFonts.inter(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF1E293B),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'This feature is part of the finalized farmer menu and will be available soon.',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF64748B)),
+            ),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
   }
 
   // 1. Crop Health Diagnostic Sheet
@@ -1580,117 +1610,6 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
               ),
               style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF374151)),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // 4. Soil Testing Sheet
-  void _showSoilTestingSheet() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => _buildSheetContainer(
-        title: _loc(
-          en: 'Soil Health & NPK Testing',
-          hi: 'मृदा परीक्षण व स्वास्थ्य कार्ड',
-          mr: 'माती परीक्षण व आरोग्य पत्रिका',
-        ),
-        icon: Icons.science_rounded,
-        iconColor: const Color(0xFF8D6E63),
-        child: Column(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppColors.cardSoilTesting,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Last Soil Test: Dindori Farm Block A',
-                      style: GoogleFonts.inter(
-                          fontSize: 13, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 6),
-                  Text('• Nitrogen (N): Medium (240 kg/ha)\n• Phosphorus (P): High (38 kg/ha)\n• Potassium (K): Adequate (280 kg/ha)\n• Soil pH: 7.2 (Ideal neutral)',
-                      style: GoogleFonts.inter(fontSize: 12, height: 1.4)),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            ElevatedButton.icon(
-              onPressed: () {
-                Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(_loc(
-                      en: 'Sample collection request booked for tomorrow!',
-                      hi: 'मिट्टी नमूना संग्रहण का अनुरोध कल के लिए बुक कर लिया गया!',
-                      mr: 'उद्यासाठी माती नमुना संकलन विनंती नोंदवली गेली!',
-                    )),
-                  ),
-                );
-              },
-              icon: const Icon(Icons.add_task_rounded, size: 18),
-              label: Text(_loc(
-                en: 'Book Doorstep Soil Sample Collection',
-                hi: 'घर बैठे मिट्टी जांच हेतु नमूना बुक करें',
-                mr: 'घरी बसून माती नमुना संकलन बुक करा',
-              )),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primaryGreen,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // 5. Agri Loans Sheet
-  void _showAgriLoansSheet() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => _buildSheetContainer(
-        title: _loc(
-          en: 'Agri Loans & Kisan Credit Card (KCC)',
-          hi: 'कृषि ऋण व किसान क्रेडिट कार्ड',
-          mr: 'कृषी कर्ज व किसान क्रेडिट कार्ड (KCC)',
-        ),
-        icon: Icons.account_balance_rounded,
-        iconColor: const Color(0xFFF57F17),
-        child: Column(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppColors.cardAgriLoans,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('KCC Loan Eligibility: Up to ₹3,00,000',
-                      style: GoogleFonts.inter(
-                          fontSize: 14, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 4),
-                  Text('Subsidized interest rate at 4% p.a. with prompt repayment incentive.',
-                      style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF5D4037))),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            _buildSchemeTile('Crop Production Loan', 'Bank of Maharashtra • 4% Int.'),
-            _buildSchemeTile('Tractor & Farm Mechanization', 'NABARD Subsidized Loan'),
-            _buildSchemeTile('Solar Pump Loan (KUSUM)', '90% Central/State Subsidy'),
           ],
         ),
       ),
@@ -1955,9 +1874,17 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
       context,
       currentUser: _currentUser,
       onProfileSwitched: (newUser) {
-        setState(() {
-          _currentUser = newUser;
-        });
+        final persona = PersonaOption.findByKey(newUser.activeProfile);
+        if (persona.key != 'farmer') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => PersonaLandingScreen(user: newUser)),
+          );
+        } else {
+          setState(() {
+            _currentUser = newUser;
+          });
+        }
       },
     );
   }
@@ -1994,48 +1921,29 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
         iconColor: Colors.orange,
         child: Column(
           children: [
-            _buildNotificationItem('Mandi Rate Spike', 'Onion rates in Lasalgaon jumped +₹180/qtl today. Good time to harvest & sell.', '2 hours ago', true),
-            _buildNotificationItem('Rainfall Alert', 'Scattered light showers expected in Nashik district tomorrow afternoon.', '5 hours ago', false),
-            _buildNotificationItem('PM-Kisan Update', '16th Installment of ₹2,000 credited to linked Aadhaar bank account.', '1 day ago', false),
+            // No notifications API is wired yet — honest empty state instead
+            // of fabricated alerts.
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 24),
+              child: Text(
+                _loc(
+                  en: 'No new notifications',
+                  hi: 'कोई नई सूचना नहीं',
+                  mr: 'नवीन सूचना नाही',
+                ),
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  color: const Color(0xFF64748B),
+                ),
+              ),
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildNotificationItem(String title, String desc, String time, bool isUnread) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: isUnread ? const Color(0xFFFFFDE7) : const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isUnread ? const Color(0xFFFFE082) : const Color(0xFFE2E8F0),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(title,
-                  style: GoogleFonts.inter(
-                      fontSize: 13, fontWeight: FontWeight.bold)),
-              Text(time,
-                  style: GoogleFonts.inter(
-                      fontSize: 10.5, color: const Color(0xFF94A3B8))),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(desc,
-              style: GoogleFonts.inter(
-                  fontSize: 11.5, color: const Color(0xFF475569))),
-        ],
-      ),
-    );
-  }
+
 
   // Language Dialog
   void _showLanguageDialog() {

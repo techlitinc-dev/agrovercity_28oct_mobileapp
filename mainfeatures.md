@@ -1,0 +1,182 @@
+# Agrovercity — Finalized Personas & Frontend Features
+
+> **Source of truth:** `website/` frontend code only (routes, navigation, registration, profile switcher).
+> **Inclusion rule:** a feature is listed if it is **active on the frontend side** (visible/usable in the UI) — no matter whether a backend exists for it or not.
+> **Exclusion rule:** backend-only capabilities and frontend features that were **removed/redirected** (legacy routes that only redirect) are not listed.
+>
+> Key sources: `website/src/lib/personas.ts` (`ALL_PERSONAS`), `website/src/views/auth/RegisterPage.tsx` (selectable personas), `website/src/views/auth/ProfileSwitchPage.tsx`, `website/src/lib/navItems.ts` (per-persona menus), `website/src/views/*/routes.tsx` (active routes).
+
+---
+
+## 1. Finalized Personas (9)
+
+These are the personas a user can select at registration and switch between in the profile switcher — the canonical v1 platform personas:
+
+| # | Persona | ID | Icon |
+|---|---------|----|------|
+| 1 | Farmer / Kisan | `farmer` | 🌾 |
+| 2 | Farm Landlord | `landlord` | 🏡 |
+| 3 | Transporter / Gadi | `transporter` | 🚚 |
+| 4 | Agri Vyapari | `seller` | 🏪 |
+| 5 | Equipment Owner | `equipmentOwner` | 🚜 |
+| 6 | Milk Vendor / Doodh Vala | `milkSeller` | 🫗 |
+| 7 | Woman Hub | `womenHub` | 🪔 |
+| 8 | Agri Market Seller | `agriMarketSeller` | 🛍️ |
+| 9 | Gurukul Instructor | `instructor` | 🎓 |
+
+---
+
+## 2. Common Features (active on the frontend for all personas)
+
+### 2.1 Account & Access
+- Mobile number registration & login with **OTP**
+- **MPIN** login pad
+- Registration wizard: Mobile → Profile → Identity Verification (KYC) → Complete
+- **Multi-persona selection** at registration (one account, multiple personas)
+- **Profile Switcher** (`/profiles`) — switch between linked personas
+- Identity Verification / KYC (DigiLocker flow + KYC status page + KYC nudge modal)
+
+### 2.2 Global App Shell (every logged-in user)
+- **Language selector — 9 languages** supported
+- **Notification Center** (popup) + Notifications Inbox page
+- **Chat** page + chat alerts
+- **AI Chatbot drawer** (floating assistant)
+- Profile page, Settings page, Support Center, Billing page
+- Address Book (saved addresses)
+- Session info (login time / last logout) & logout
+- Mobile **Bottom Navigation**: Home, Mandi, Trade, Market, Kisan AI
+- Persona quick-links in the navbar profile menu
+
+### 2.3 Ecosystem Hubs (sidebar shortcuts shown to every persona)
+- **AI Analysis** (`/ai-analysis`)
+- **AI Crop Scanner** (disease scan)
+- **Agri Market / Krishi Mall** — product catalog, product detail, cart & checkout, wishlist, buyer orders & order detail
+- **Courses** (Gurukul Academy catalog — student side)
+- **Agriculture News & Audio**
+- **Government Schemes**
+- **Climate** (water/weather)
+- **My Land Records (7/12)**
+- **My Diary**
+- **Tree Plantation**
+- **Ads & Promotions**
+- **Profit & Loss (P&L)**
+- **Coins & Rewards** (Kisan Coins wallet)
+- **Ratings & Reviews** center
+- **Saved & Following**
+- **Invite & Earn** (referrals)
+
+> Transporter exception: My Diary, Ads & Promotions, and Ratings & Reviews are hidden from the transporter's menu (routes still exist for deep links).
+
+### 2.4 Public / Pre-login
+- Landing page, Legal pages
+- Login / Register
+- Public **Milk Bill** view (shared bill link)
+- **Track Delivery** page (public tracking-token link)
+
+---
+
+## 3. Persona-Specific Features (active on the frontend)
+
+### 3.1 Farmer / Kisan 🌾
+- **Dashboard** (farmer cockpit)
+- **My Crops** — crop records
+- **AI Crop Plan** — AI-based crop planning
+- **AI Doctor** — AI crop doctor
+- **Rent Machinery** — equipment rental browsing/booking
+- **My Produce** — produce lots management
+- **Vyapari Requirements** — buyer demands board (incl. industrial applications tab)
+- **Rent Land** — farmland leasing browse
+- **My Connections** — trade connections
+- **Mandi Prices** — market rates
+- **Book Vehicle** — transport booking + booking detail/tracking
+- Routed extras (active, outside the sidebar menu):
+  - **Agri Export desk** — export opportunities, my export applications, export connections, export readiness (tabs)
+  - **Post to Buyers** — post produce directly to buyers
+  - **Coins** page
+
+### 3.2 Farm Landlord 🏡
+- **Dashboard**
+- **Post Land Request** — land listings management
+- **Land Verification** — verification flow for plots
+- **Requirement Requests** — incoming tenant/farmer requests
+- **My Connections** — leasing connections
+
+### 3.3 Transporter / Gadi 🚚
+- **Dashboard cockpit** with tabs:
+  - **Load Board** — available loads
+  - **Live Trips** — active trip management
+  - **Bilty** — digital bilty/consignment notes
+  - **Trip P&L** — per-trip profit & loss
+- **Trip Detail** view
+- **Vehicles & Drivers** — fleet management
+- **Booking Requests** — job inbox
+- **My Connections**
+- Deep-link only (active routes, not in menu): Compliance, Profile, Ratings, Ads, Diary
+
+### 3.4 Agri Vyapari (Seller) 🏪
+- **Dashboard**
+- **Find Produce** — farmer lot discovery
+- **Post Requirement** — demands manager
+- **My Connections**
+- **Mandi Prices** — rates board
+- **Profile & Verification**
+
+### 3.5 Equipment Owner 🚜
+- **Dashboard**
+- **My Equipment** — machine registry
+- **Equipment Schedule** — availability calendar
+- **Booking Requests** — incoming rental requests
+- **Progress Status** — job tracking
+
+### 3.6 Milk Vendor / Doodh Vala 🫗
+- **Dashboard**
+- **Vendor Desk:**
+  - **Today's Schedule** — daily delivery run
+  - **Clients** management
+  - **Bills & Payments**
+  - **Milk & Rates** configuration
+- **Punch Sheet Desk:**
+  - **Punch Sheet** — daily delivery punching
+  - **Customer Passbook**
+  - **Monthly Billing & Pay**
+  - **Delivery Analytics**
+
+### 3.7 Woman Hub 🪔
+- **Dashboard**
+- **My Business & Management** — home business listing/management
+- **Kitchen Garden Planner**
+- **Home Enterprise Income** — income tracking
+
+### 3.8 Agri Market Seller 🛍️
+- **Dashboard**
+- **Shop Profile** — e-market shop setup
+- **My Products** — product listings
+- **Stock Management**
+- **Orders Received**
+- **Enquiry Management**
+- **Quotation Management**
+- **Offers & Discounts** — coupons
+- Routed extras (active, outside the sidebar menu): **Earnings**, **Reviews**, **Reports**, **Insights**
+
+### 3.9 Gurukul Instructor 🎓
+- **Dashboard**
+- **Academic Studio** — instructor console home
+- **Course Builder** — create/edit/publish courses
+- **Batches & Questions** — enquiries desk
+- Routed instructor tools (active): **Enrollment Requests**, **Students Roster**, **Teacher Chat**, **Batches**, **Assignments**, **Certificates**
+- Shared academy surfaces also live: course catalog, My Learning, instructor profiles, course player, course certificate
+
+---
+
+## 4. Appendix — Other Persona Surfaces Still Active on the Frontend
+
+These are **not** in the finalized 9-persona registration/switcher list, but their routes and menus are still live in the website frontend:
+
+- **Plant Nursery** (`/nursery`) — full console: Cockpit, Plants/Inventory, Batches & Stock In/Out, Orders, Reviews & Ratings, Offers & Discounts, Earnings & Payouts, AI Analysis, Care Diary, Ad Manager, Finance CEO (P&L), E-Market Shopping, Chatbot Support, Gyansetu Learning, Agri News, Coin Rewards, Invite & Earn, Tree Plantation, Land Records (7/12)
+- **Agri Exporter** (`/exporter`) — Home, Post/My Export Requirements (RFQs), Applications Received, My Connections
+- **Industrial / Direct Buyer** (`/directbuyer`) — Dashboard, Post/My Requirements, Applications Received, My Suppliers (+ routed: offer inbox, contracts desk, team, analytics, standing orders, intelligence)
+- **Gaushala Manager** (`/gaushalaManager`) — Dashboard, Cattle Herd Registry, 80G Donations & Adoptions, Receipts Register, Fodder & Expenses, Vet Network Camps
+- **Cold Storage Provider** (`/coldStorageProvider`) — Facility Dashboard, Chambers & Temperature, Inward & Release Bookings, Rent Ledger & e-NWR Fees
+- **Veterinary Doctor / Bank Loan Manager / Crop Insurance Desk** — desk routes still registered (livestock & finance route bundles)
+
+> Explicitly **not active** on the frontend: **Superadmin console** and **Agri Broker** — view files exist in the repo but their routes are not registered in `App.tsx`, and their personas were pulled from v1 (`personas.ts` v2 note).

@@ -50,9 +50,6 @@ class _MenuFeatureDetailSheetState extends State<MenuFeatureDetailSheet> {
         case 'courses':
           result = await ApiService.getCoursesList();
           break;
-        case 'my_learning':
-          result = await ApiService.getMyLearningList();
-          break;
         case 'news_audio':
           result = await ApiService.getNewsList();
           break;
@@ -76,9 +73,6 @@ class _MenuFeatureDetailSheetState extends State<MenuFeatureDetailSheet> {
           break;
         case 'diary':
           result = await ApiService.getDiaryEntriesList();
-          break;
-        case 'live_mandi':
-          result = await ApiService.getLiveMandiData();
           break;
         case 'advertisement':
           result = await ApiService.getActiveAdsList();
@@ -269,8 +263,6 @@ class _MenuFeatureDetailSheetState extends State<MenuFeatureDetailSheet> {
         return _buildShoppingMallContent();
       case 'courses':
         return _buildCoursesContent();
-      case 'my_learning':
-        return _buildMyLearningContent();
       case 'news_audio':
         return _buildNewsAudioContent();
       case 'tree_plantation':
@@ -287,8 +279,6 @@ class _MenuFeatureDetailSheetState extends State<MenuFeatureDetailSheet> {
         return _buildProfitLossContent();
       case 'diary':
         return _buildDiaryContent();
-      case 'live_mandi':
-        return _buildLiveMandiContent();
       case 'advertisement':
         return _buildAdvertisementContent();
       case 'ai_analytics':
@@ -575,78 +565,6 @@ class _MenuFeatureDetailSheetState extends State<MenuFeatureDetailSheet> {
     );
   }
 
-  // 3. MY LEARNING
-  Widget _buildMyLearningContent() {
-    final list = _data as List<dynamic>? ?? [];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: list.map((item) {
-        final m = item as Map<String, dynamic>;
-        final pct = (m['progressPct'] as num?)?.toDouble() ?? 50.0;
-        return Container(
-          margin: const EdgeInsets.only(bottom: 14),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                m['vernacularTitle'] ?? m['title'] ?? '',
-                style: GoogleFonts.inter(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'प्रगती (Progress): ${pct.toInt()}%',
-                    style: GoogleFonts.inter(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.primaryGreen,
-                    ),
-                  ),
-                  Text(
-                    '${m['completedLessons'] ?? 0}/${m['totalLessons'] ?? 0} Lessons',
-                    style: GoogleFonts.inter(
-                      fontSize: 11,
-                      color: const Color(0xFF64748B),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(
-                  value: pct / 100,
-                  backgroundColor: const Color(0xFFE2E8F0),
-                  color: AppColors.primaryGreen,
-                  minHeight: 6,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                m['currentLesson'] ?? '',
-                style: GoogleFonts.inter(
-                  fontSize: 11.5,
-                  color: const Color(0xFF475569),
-                ),
-              ),
-            ],
-          ),
-        );
-      }).toList(),
-    );
-  }
-
   // 4. NEWS & AUDIO
   Widget _buildNewsAudioContent() {
     final list = _data as List<dynamic>? ?? [];
@@ -846,7 +764,7 @@ class _MenuFeatureDetailSheetState extends State<MenuFeatureDetailSheet> {
   // 6. KISAN COINS
   Widget _buildKisanCoinsContent() {
     final map = _data as Map<String, dynamic>? ?? {};
-    final coins = map['agriCoins'] ?? 1250;
+    final coins = map['agriCoins'] ?? 0;
     final title = map['title'] ?? 'कृषि रत्न (Krishi Ratna)';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1328,95 +1246,6 @@ class _MenuFeatureDetailSheetState extends State<MenuFeatureDetailSheet> {
                       ? const Color(0xFF16A34A)
                       : const Color(0xFFDC2626),
                 ),
-              ),
-            ],
-          ),
-        );
-      }).toList(),
-    );
-  }
-
-  // 12. LIVE MANDI PRICES
-  Widget _buildLiveMandiContent() {
-    final list = _data as List<dynamic>? ?? [];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: list.map((item) {
-        final m = item as Map<String, dynamic>;
-        final isUp = m['isUp'] == true;
-        return Container(
-          margin: const EdgeInsets.only(bottom: 12),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      m['commodity'] ?? '',
-                      style: GoogleFonts.inter(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                        color: const Color(0xFF0F172A),
-                      ),
-                    ),
-                  ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: isUp
-                          ? const Color(0xFFECFDF5)
-                          : const Color(0xFFFEE2E2),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      m['trend'] ?? '',
-                      style: GoogleFonts.inter(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: isUp
-                            ? const Color(0xFF16A34A)
-                            : const Color(0xFFDC2626),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                m['market'] ?? '',
-                style: GoogleFonts.inter(
-                  fontSize: 12,
-                  color: const Color(0xFF64748B),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'सरासरी भाव: ₹${m['modalPrice']} ${m['unit'] ?? ''}',
-                    style: GoogleFonts.inter(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.primaryGreen,
-                    ),
-                  ),
-                  Text(
-                    'कमी: ₹${m['minPrice']} • जास्त: ₹${m['maxPrice']}',
-                    style: GoogleFonts.inter(
-                      fontSize: 11,
-                      color: const Color(0xFF475569),
-                    ),
-                  ),
-                ],
               ),
             ],
           ),

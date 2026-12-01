@@ -138,8 +138,6 @@ class _RatingsReviewsScreenState extends State<RatingsReviewsScreen>
                 ),
                 items: const [
                   DropdownMenuItem(value: 'transport', child: Text('Agri Logistics & Transport')),
-                  DropdownMenuItem(value: 'nursery', child: Text('Certified Nursery & Seedling')),
-                  DropdownMenuItem(value: 'vet', child: Text('Livestock Veterinary Service')),
                   DropdownMenuItem(value: 'marketplace_order', child: Text('E-Marketplace Produce Order')),
                 ],
                 onChanged: (val) {

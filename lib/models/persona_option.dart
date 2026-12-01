@@ -21,7 +21,7 @@ class PersonaOption {
     required this.endpoint,
   });
 
-  /// All 8 Persona options matching `images_reference/profile_switch/profile_switch.png`
+  /// All 9 Persona options matching the finalized persona list
   static const List<PersonaOption> allPersonas = [
     PersonaOption(
       key: 'farmer',
@@ -84,41 +84,64 @@ class PersonaOption {
       endpoint: '/v1/users/me/profiles/instructor/activate',
     ),
     PersonaOption(
-      key: 'customer',
-      title: 'Customer',
-      marathiTitle: 'ग्राहक (Customer)',
-      subtitle: 'थेट शेतातून सेंद्रिय भाजीपाला, धान्य व दुग्ध उत्पादने खरेदी',
-      icon: Icons.groups_rounded,
-      iconColor: Color(0xFF5E35B1),
-      iconBgColor: Color(0xFFEDE7F6),
-      endpoint: '/v1/users/me/profiles/customer/activate',
+      key: 'landlord',
+      title: 'Farm Landlord',
+      marathiTitle: 'Farm Landlord',
+      subtitle: 'Post land on rent, verify land records & manage lease requests',
+      icon: Icons.landscape_rounded,
+      iconColor: Color(0xFF00695C),
+      iconBgColor: Color(0xFFE0F2F1),
+      endpoint: '/v1/users/me/profiles/landlord/activate',
     ),
     PersonaOption(
-      key: 'nursery',
-      title: 'Nursery',
-      marathiTitle: 'रोपवाटिका (Nursery)',
-      subtitle: 'प्रमाणित कलमे, फळझाडे, वनझाडे व भाजीपाला रोपे विक्री',
-      icon: Icons.yard_rounded,
-      iconColor: Color(0xFF2E7D32),
-      iconBgColor: Color(0xFFE8F5E9),
-      endpoint: '/v1/nursery/profile',
+      key: 'milkVendor',
+      title: 'Milk Vendor',
+      marathiTitle: 'Milk Vendor',
+      subtitle: 'Daily delivery rounds, clients, punch sheet & monthly billing',
+      icon: Icons.local_drink_rounded,
+      iconColor: Color(0xFF1565C0),
+      iconBgColor: Color(0xFFE3F2FD),
+      endpoint: '/v1/users/me/profiles/milkVendor/activate',
+    ),
+    PersonaOption(
+      key: 'vyapari',
+      title: 'Agri Vyapari',
+      marathiTitle: 'Agri Vyapari',
+      subtitle: 'Find produce lots, post buying requirements & track mandi rates',
+      icon: Icons.handshake_rounded,
+      iconColor: Color(0xFFEF6C00),
+      iconBgColor: Color(0xFFFFF3E0),
+      endpoint: '/v1/users/me/profiles/vyapari/activate',
     ),
   ];
 
   static PersonaOption findByKey(String? key) {
     if (key == null || key.isEmpty) return allPersonas.first;
-    final lower = key.toLowerCase();
+    var lower = key.toLowerCase();
+    // Normalize server-side profile types to app persona keys
+    // (activation/dashboard responses return broker, dairyManager,
+    // farmLandlord, womenHub for vyapari, milkVendor, landlord, womenShg)
+    if (lower == 'broker') lower = 'vyapari';
+    if (lower == 'dairymanager') lower = 'milkvendor';
+    if (lower == 'farmlandlord') lower = 'landlord';
+    if (lower == 'womenhub') lower = 'womenshg';
+    // Exact key match takes priority (e.g. 'vyapari' vs the 'seller' persona titled 'Vyapari')
+    for (final p in allPersonas) {
+      if (p.key.toLowerCase() == lower) return p;
+    }
+    for (final p in allPersonas) {
+      if (p.title.toLowerCase() == lower) return p;
+    }
     return allPersonas.firstWhere(
       (p) =>
-          p.key.toLowerCase() == lower ||
-          p.title.toLowerCase() == lower ||
           (lower.contains('transport') && p.key == 'transporter') ||
           (lower.contains('women') && p.key == 'womenShg') ||
-          (lower.contains('vyapari') && p.key == 'seller') ||
+          (lower.contains('agri') && lower.contains('vyapari') && p.key == 'vyapari') ||
+          ((lower.contains('vyapari') || lower.contains('seller') || lower.contains('trader')) && p.key == 'seller') ||
           (lower.contains('equipment') && p.key == 'equipmentOwner') ||
           (lower.contains('teach') && p.key == 'instructor') ||
-          (lower.contains('custom') && p.key == 'customer') ||
-          (lower.contains('nurse') && p.key == 'nursery'),
+          (lower.contains('landlord') && p.key == 'landlord') ||
+          (lower.contains('milk') && p.key == 'milkVendor'),
       orElse: () => allPersonas.first,
     );
   }

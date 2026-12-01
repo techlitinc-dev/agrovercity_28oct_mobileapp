@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../models/kyc_model.dart';
+import '../services/api_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/app_header.dart';
@@ -30,18 +31,38 @@ class KycVerificationScreen extends StatefulWidget {
 }
 
 class _KycVerificationScreenState extends State<KycVerificationScreen> {
-  String _selectedLanguage = 'hi';
+  String _selectedLanguage = 'en';
+
+  // Live KYC status (GET /v1/kyc/me + /v1/kyc/status) — standalone mode only
+  Map<String, dynamic>? _kycMe;
+  int _kycCaseCount = 0;
 
   @override
   void initState() {
     super.initState();
     _loadLanguage();
+    if (widget.isStandalone) _loadKycStatus();
   }
 
   Future<void> _loadLanguage() async {
     final lang = await StorageService.getLanguage();
     if (mounted) {
       setState(() => _selectedLanguage = lang);
+    }
+  }
+
+  Future<void> _loadKycStatus() async {
+    try {
+      final me = await ApiService.getKycMe();
+      final status = await ApiService.getKycStatus();
+      if (mounted) {
+        setState(() {
+          _kycMe = me;
+          _kycCaseCount = (status['total'] as num?)?.toInt() ?? 0;
+        });
+      }
+    } catch (_) {
+      // Offline — status card simply stays hidden
     }
   }
 
@@ -97,6 +118,15 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
 
               const SizedBox(height: 12),
 
+              // Live KYC status card (standalone mode only)
+              if (widget.isStandalone && _kycMe != null) ...[
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                  child: _buildKycStatusCard(),
+                ),
+                const SizedBox(height: 12),
+              ],
+
               // 3. Main Elevated Card Container
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 6.0),
@@ -130,6 +160,67 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
     );
   }
 
+  /// Live KYC status summary from GET /v1/kyc/me + /v1/kyc/status.
+  Widget _buildKycStatusCard() {
+    final status = _kycMe?['kycStatus']?.toString() ?? 'unverified';
+    final verifiedName = _kycMe?['verifiedName']?.toString();
+    final maskedAadhaar = _kycMe?['maskedAadhaar']?.toString();
+    final testMode = _kycMe?['testMode'] == true;
+    final isVerified = status == 'verified';
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: isVerified ? AppColors.emeraldLight : const Color(0xFFFFF8E1),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isVerified ? AppColors.emeraldBorder : const Color(0xFFFFE082),
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            isVerified ? Icons.verified_rounded : Icons.gpp_maybe_rounded,
+            color: isVerified ? AppColors.emeraldGreen : const Color(0xFFF9A825),
+            size: 26,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isVerified
+                      ? 'KYC Verified'
+                      : 'KYC Pending (Status: $status)',
+                  style: GoogleFonts.notoSansDevanagari(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textDark,
+                  ),
+                ),
+                Text(
+                  [
+                    if (verifiedName != null && verifiedName.isNotEmpty)
+                      verifiedName,
+                    if (maskedAadhaar != null && maskedAadhaar.isNotEmpty)
+                      maskedAadhaar,
+                    'Cases: $_kycCaseCount',
+                    if (testMode) 'test mode',
+                  ].join(' • '),
+                  style: GoogleFonts.inter(
+                    fontSize: 11,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   // Modular step pill widget
   Widget _buildStepPill() {
     return Container(
@@ -153,7 +244,7 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
           ),
           const SizedBox(width: 8),
           Text(
-            widget.stepLabel ?? 'ई-केवाईसी (e-KYC)',
+            widget.stepLabel ?? 'e-KYC',
             style: GoogleFonts.notoSansDevanagari(
               fontSize: 12.5,
               fontWeight: FontWeight.bold,
@@ -169,7 +260,7 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
               border: Border.all(color: AppColors.emeraldBorder),
             ),
             child: Text(
-              'वैकल्पिक / Optional',
+              'Optional',
               style: GoogleFonts.notoSansDevanagari(
                 fontSize: 10,
                 fontWeight: FontWeight.w700,

@@ -485,6 +485,89 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
     );
   }
 
+  /// Session info (login time / last logout) — mirrors the web profile
+  /// menu session block (mainfeatures.md §2.2).
+  void _showSessionInfoSheet() async {
+    final loginTime = await StorageService.getLoginTime();
+    final lastLogout = await StorageService.getLastLogoutTime();
+    if (!mounted) return;
+
+    String fmt(DateTime? dt) {
+      if (dt == null) return '—';
+      final local = dt.toLocal();
+      final h = local.hour.toString().padLeft(2, '0');
+      final m = local.minute.toString().padLeft(2, '0');
+      final d = local.day.toString().padLeft(2, '0');
+      final mo = local.month.toString().padLeft(2, '0');
+      return '$d/$mo/${local.year} • $h:$m';
+    }
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade300,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE8F5E9),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(Icons.history_toggle_off_rounded,
+                      color: AppColors.primaryGreen, size: 24),
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  'Session Info',
+                  style: GoogleFonts.inter(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: const Color(0xFF1E293B),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            const Divider(color: Color(0xFFF1F5F9)),
+            ListTile(
+              leading: const Icon(Icons.login_rounded, color: Color(0xFF1E7B44)),
+              title: Text('Logged in',
+                  style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 14)),
+              subtitle: Text(fmt(loginTime)),
+            ),
+            ListTile(
+              leading: const Icon(Icons.logout_rounded, color: Color(0xFFE65100)),
+              title: Text('Last logout',
+                  style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 14)),
+              subtitle: Text(fmt(lastLogout)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _confirmLogout() {
     showDialog(
       context: context,
@@ -511,7 +594,8 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
             ),
             onPressed: () async {
               Navigator.pop(ctx);
-              await StorageService.clearAll();
+              // POST /v1/auth/logout (best-effort) + local session clear
+              await ApiService.logout();
               if (mounted) {
                 Navigator.pushAndRemoveUntil(
                   context,
@@ -898,6 +982,17 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                     iconBgColor: const Color(0xFFEDF7ED),
                     iconColor: const Color(0xFF2E7D32),
                     onTap: _showHelpSheet,
+                  ),
+
+                  // ==========================================
+                  // 11. SESSION INFO (login time / last logout)
+                  // ==========================================
+                  _buildMenuCard(
+                    title: 'Session Info',
+                    icon: Icons.history_toggle_off_rounded,
+                    iconBgColor: const Color(0xFFECEFF1),
+                    iconColor: const Color(0xFF546E7A),
+                    onTap: _showSessionInfoSheet,
                   ),
 
                   const SizedBox(height: 24),

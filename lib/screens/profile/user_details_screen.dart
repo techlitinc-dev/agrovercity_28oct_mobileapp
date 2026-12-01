@@ -21,23 +21,9 @@ class _UserDetailsScreenState extends State<UserDetailsScreen> {
   @override
   void initState() {
     super.initState();
+    // Blank skeleton until the real profile loads — no fabricated fallback.
     _user = widget.initialUser ??
-        UserModel(
-          id: 'user_9876501234',
-          name: 'Rajesh Kumar',
-          vernacularName: 'राजेश कुमार',
-          phone: '9876501234',
-          email: 'rajesh.farmer@agrovercity.in',
-          state: 'Maharashtra',
-          district: 'Nashik',
-          village: 'Dindori',
-          landAreaAcres: 5.0,
-          soilType: 'Black Cotton Soil',
-          irrigationType: 'Drip Irrigation',
-          activeCrops: ['Roma Tomato', 'Nashik Red Onion', 'Soybean'],
-          activeProfile: 'farmer',
-          agriCoins: 100,
-        );
+        UserModel(id: '', name: '', phone: '', activeProfile: 'farmer');
     _loadProfile();
   }
 

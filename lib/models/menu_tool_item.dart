@@ -44,16 +44,6 @@ class MenuToolItem {
       description: 'आधुनिक सेंद्रिय शेती, ठिबक तंत्रज्ञान व निर्यात दर्जाचे ऑनलाइन अभ्यासक्रम',
     ),
     MenuToolItem(
-      id: 'my_learning',
-      marathiTitle: 'माय लर्निंग',
-      englishTitle: 'My Learning',
-      icon: Icons.person_pin_circle_rounded,
-      iconBgColor: Color(0xFFE1F5FE),
-      iconColor: Color(0xFF0288D1),
-      endpoint: '/v1/courses/my-learning',
-      description: 'प्रगतीपथावरील शेती प्रशिक्षण, डिजिटल प्रमाणपत्रे व ऑडिओ लेक्चर्स',
-    ),
-    MenuToolItem(
       id: 'news_audio',
       marathiTitle: 'न्यूज & ऑडिओ',
       englishTitle: 'News & audio',
@@ -137,16 +127,6 @@ class MenuToolItem {
       endpoint: '/v1/diary/entries',
       description: 'दैनंदिन शेती कामे, खत-औषध फवारणी व दूध संकलन पावत्यांची डिजिटल नोंद',
     ),
-    MenuToolItem(
-      id: 'live_mandi',
-      marathiTitle: 'लाईव्ह मंडी भाव',
-      englishTitle: 'Live Mandi Prices',
-      icon: Icons.storefront_rounded,
-      iconBgColor: Color(0xFFFFEBEE),
-      iconColor: Color(0xFFD81B60),
-      endpoint: '/v1/mandi/live, /v1/mandi/prices',
-      description: 'लासलगाव, नाशिक, पुणे बाजार समित्यांचे थेट कांदा, टोमॅटो व सोयाबीन भाव',
-    ),
 
     // Row 4
     MenuToolItem(
@@ -178,6 +158,28 @@ class MenuToolItem {
       iconColor: Color(0xFF3F51B5),
       endpoint: '/v1/advisory/disease-scans',
       description: 'पिकाच्या पानाचा फोटो काढून ३ सेकंदात रोग व कीड निदान आणि सेंद्रिय उपाय',
+    ),
+
+    // Row 5
+    MenuToolItem(
+      id: 'climate_water',
+      marathiTitle: 'Climate & Water',
+      englishTitle: 'Climate & Water',
+      icon: Icons.water_drop_rounded,
+      iconBgColor: Color(0xFFE1F5FE),
+      iconColor: Color(0xFF0288D1),
+      endpoint: '/v1/weather',
+      description: 'Live weather radar, rainfall forecast, water budget & irrigation advisory for your farm',
+    ),
+    MenuToolItem(
+      id: 'women_hub',
+      marathiTitle: 'Women Hub',
+      englishTitle: 'Women Hub',
+      icon: Icons.diversity_3_rounded,
+      iconBgColor: Color(0xFFFCE4EC),
+      iconColor: Color(0xFFD81B60),
+      endpoint: '/v1/women-hub/businesses',
+      description: 'Women-led rural businesses, self-help groups, home enterprises & marketplace',
     ),
   ];
 }

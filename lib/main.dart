@@ -18,8 +18,6 @@ import 'screens/menu_screen.dart';
 import 'screens/profile_switcher_screen.dart';
 import 'screens/live_data_screen.dart';
 import 'widgets/farmer_all_services_modals.dart';
-import 'services/api_service.dart';
-import 'services/storage_service.dart';
 import 'theme/app_colors.dart';
 
 void main() async {
@@ -35,31 +33,11 @@ void main() async {
     ),
   );
 
-  // Initialize and ensure active session with live backend (65.20.92.22:8000)
-  UserModel? existingUser = await StorageService.getUser();
-  try {
-    await ApiService.ensureAuth();
-    existingUser = await StorageService.getUser();
-  } catch (_) {}
-
-  existingUser ??= UserModel(
-    id: 'user_9876501234',
-    name: 'Rajesh Kumar',
-    vernacularName: 'राजेश कुमार',
-    phone: '9876501234',
-    email: 'rajesh.farmer@agrovercity.in',
-    state: 'Maharashtra',
-    district: 'Nashik',
-    village: 'Dindori',
-    landAreaAcres: 5.0,
-    soilType: 'Black Cotton Soil',
-    irrigationType: 'Drip Irrigation',
-    activeCrops: ['Roma Tomato', 'Nashik Red Onion', 'Soybean'],
-    activeProfile: 'farmer',
-    agriCoins: 100,
-  );
-
-  runApp(AgrovercityApp(initialUser: existingUser));
+  // NOTE: no auth warm-up here. Creating/ensuring a session before the splash
+  // would persist a login on fresh installs and break first-launch routing
+  // (splash -> register). Sessions are created only by login/registration;
+  // the splash routes purely from what is already stored.
+  runApp(const AgrovercityApp());
 }
 
 class AgrovercityApp extends StatelessWidget {
@@ -67,24 +45,11 @@ class AgrovercityApp extends StatelessWidget {
 
   const AgrovercityApp({super.key, this.initialUser});
 
+  /// Blank skeleton for direct-access preview routes — never a fabricated
+  /// profile; real data loads from the API once a session exists.
   UserModel get _defaultUser =>
       initialUser ??
-      UserModel(
-        id: 'user_9876501234',
-        name: 'Rajesh Kumar',
-        vernacularName: 'राजेश कुमार',
-        phone: '9876501234',
-        email: 'rajesh.farmer@agrovercity.in',
-        state: 'Maharashtra',
-        district: 'Nashik',
-        village: 'Dindori',
-        landAreaAcres: 5.0,
-        soilType: 'Black Cotton Soil',
-        irrigationType: 'Drip Irrigation',
-        activeCrops: ['Roma Tomato', 'Nashik Red Onion', 'Soybean'],
-        activeProfile: 'farmer',
-        agriCoins: 100,
-      );
+      UserModel(id: '', name: '', phone: '', activeProfile: 'farmer');
 
   Widget _buildScreenForRoute(String routeName) {
     final uri = Uri.parse(routeName);

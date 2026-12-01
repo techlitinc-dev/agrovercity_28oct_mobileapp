@@ -7,14 +7,16 @@ import '../services/storage_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/app_header.dart';
 import '../widgets/forgot_mpin_sheet.dart';
-import 'farmer_landing_screen.dart';
 import 'home_screen.dart';
-import 'kyc_verification_screen.dart';
-import 'splash_screen.dart';
 import 'registration_wizard_screen.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  /// Initial tab: 0 = Login (default), 1 = Registration.
+  /// The splash screen passes 1 for first-time users so a brand-new
+  /// user lands directly on the registration wizard.
+  final int initialTab;
+
+  const LoginScreen({super.key, this.initialTab = 0});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -22,10 +24,10 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   // Tab: 0 = Login, 1 = Registration
-  int _selectedTab = 0;
+  late int _selectedTab;
 
-  // Language: 'mr', 'hi', 'en'
-  String _selectedLanguage = 'mr';
+  // Language: 'en', 'hi', 'mr' (default English)
+  String _selectedLanguage = 'en';
 
   // Controllers
   final TextEditingController _phoneController = TextEditingController();
@@ -39,6 +41,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
+    _selectedTab = widget.initialTab;
     _loadSavedLanguage();
   }
 
@@ -59,15 +62,6 @@ class _LoginScreenState extends State<LoginScreen> {
   void _onLanguageChanged(String newLang) {
     setState(() => _selectedLanguage = newLang);
     StorageService.saveLanguage(newLang);
-  }
-
-  // Quick helper to fill test credentials for fast testing
-  void _fillTestCredentials() {
-    setState(() {
-      _phoneController.text = '9975721517';
-      _mpinController.text = '1234';
-      _errorMessage = null;
-    });
   }
 
   Future<void> _handleLogin() async {
@@ -121,6 +115,11 @@ class _LoginScreenState extends State<LoginScreen> {
             duration: const Duration(seconds: 2),
           ),
         );
+
+        // Mark this as a fresh login so HomeScreen can show the pending-KYC
+        // gate once (when KYC is incomplete) before the dashboard.
+        await StorageService.setFreshLoginPending();
+        if (!mounted) return;
 
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(
@@ -292,7 +291,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 8),
                                 decoration: BoxDecoration(
                                   color: _selectedTab == 0
-                                      ? (_selectedTab == 0 && _selectedLanguage == 'en' ? const Color(0xFFF2FAF4) : AppColors.primaryGreen)
+                                      ? AppColors.primaryGreen
                                       : Colors.transparent,
                                   borderRadius: BorderRadius.circular(12),
                                   border: Border.all(
@@ -312,7 +311,11 @@ class _LoginScreenState extends State<LoginScreen> {
                                     ),
                                     const SizedBox(width: 6),
                                     Text(
-                                      'लॉगिन (Login)',
+                                      _getLocalizedText(
+                                        mr: 'लॉगिन',
+                                        hi: 'लॉगिन',
+                                        en: 'Login',
+                                      ),
                                       style: GoogleFonts.notoSansDevanagari(
                                         fontSize: 13,
                                         fontWeight: _selectedTab == 0
@@ -368,7 +371,11 @@ class _LoginScreenState extends State<LoginScreen> {
                                     const SizedBox(width: 5),
                                     Flexible(
                                       child: Text(
-                                        '+ नया पंजीकरण (Register)',
+                                        _getLocalizedText(
+                                          mr: '+ नवीन नोंदणी',
+                                          hi: '+ नया पंजीकरण',
+                                          en: '+ Register',
+                                        ),
                                         overflow: TextOverflow.ellipsis,
                                         style: GoogleFonts.notoSansDevanagari(
                                           fontSize: 12,
@@ -435,89 +442,6 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ),
 
-              // Test Credentials Quick-Fill Button & Previews
-              if (_selectedTab == 0) ...[
-                Center(
-                  child: TextButton.icon(
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const FarmerLandingScreen(),
-                        ),
-                      );
-                    },
-                    icon: const Icon(Icons.agriculture_rounded, size: 18, color: AppColors.primaryGreen),
-                    label: Text(
-                      'Preview Farmer Landing Page (किसान होम स्क्रीन)',
-                      style: GoogleFonts.inter(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.primaryGreen,
-                      ),
-                    ),
-                  ),
-                ),
-                Center(
-                  child: TextButton.icon(
-                    onPressed: _fillTestCredentials,
-                    icon: const Icon(Icons.flash_on, size: 16, color: AppColors.primaryGreen),
-                    label: Text(
-                      'Use Test Credentials (9975721517 / 1234)',
-                      style: GoogleFonts.inter(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.primaryGreen,
-                      ),
-                    ),
-                  ),
-                ),
-                Center(
-                  child: TextButton.icon(
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const KycVerificationScreen(
-                            isStandalone: true,
-                            showHeader: true,
-                          ),
-                        ),
-                      );
-                    },
-                    icon: const Icon(Icons.verified_user_outlined, size: 16, color: AppColors.emeraldGreen),
-                    label: Text(
-                      'Preview Standalone KYC Screen (ई-केवाईसी स्क्रीन)',
-                      style: GoogleFonts.inter(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.emeraldGreen,
-                      ),
-                    ),
-                  ),
-                ),
-                Center(
-                  child: TextButton.icon(
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const SplashScreen(forceLoginDestination: true),
-                        ),
-                      );
-                    },
-                    icon: const Icon(Icons.play_circle_outline_rounded, size: 16, color: AppColors.primaryGreen),
-                    label: Text(
-                      'Replay Logo Splash Video (स्प्लैश स्क्रीन वीडियो)',
-                      style: GoogleFonts.inter(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.primaryGreen,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
               const SizedBox(height: 24),
             ],
           ),
@@ -601,10 +525,11 @@ class _LoginScreenState extends State<LoginScreen> {
                   ],
                   decoration: InputDecoration(
                     border: InputBorder.none,
-                    hintText: '_ _ _ _ _ _ _ _ _ _',
+                    hintText: 'Enter 10-digit mobile number',
                     hintStyle: GoogleFonts.inter(
                       color: const Color(0xFF94A3B8),
-                      letterSpacing: 2.0,
+                      fontSize: 14,
+                      letterSpacing: 0.2,
                     ),
                     isDense: true,
                     contentPadding: const EdgeInsets.symmetric(vertical: 14),

@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart' show MediaType;
 import '../models/user_model.dart';
 import '../models/profile_models.dart';
+import '../models/kyc_model.dart';
 import 'storage_service.dart';
 
 class ApiException implements Exception {
@@ -450,8 +452,9 @@ class ApiService {
         {'persona': 'seller', 'linked': false, 'active': false, 'primary': false},
         {'persona': 'equipmentOwner', 'linked': false, 'active': false, 'primary': false},
         {'persona': 'instructor', 'linked': false, 'active': false, 'primary': false},
-        {'persona': 'customer', 'linked': false, 'active': false, 'primary': false},
-        {'persona': 'nursery', 'linked': false, 'active': false, 'primary': false},
+        {'persona': 'landlord', 'linked': false, 'active': false, 'primary': false},
+        {'persona': 'milkVendor', 'linked': false, 'active': false, 'primary': false},
+        {'persona': 'vyapari', 'linked': false, 'active': false, 'primary': false},
       ],
     };
   }
@@ -466,24 +469,28 @@ class ApiService {
       apiProfile = 'transporter';
     } else if (lower.contains('women')) {
       apiProfile = 'womenShg';
+    } else if (lower == 'vyapari' || (lower.contains('agri') && lower.contains('vyapari'))) {
+      apiProfile = 'vyapari';
     } else if (lower.contains('vyapari') || lower.contains('seller') || lower.contains('trader')) {
       apiProfile = 'seller';
     } else if (lower.contains('equipment')) {
       apiProfile = 'equipmentOwner';
     } else if (lower.contains('teacher') || lower.contains('instruct')) {
       apiProfile = 'instructor';
-    } else if (lower.contains('custom')) {
-      apiProfile = 'customer';
-    } else if (lower.contains('nurse')) {
-      apiProfile = 'nursery';
+    } else if (lower.contains('landlord')) {
+      apiProfile = 'landlord';
+    } else if (lower.contains('milk')) {
+      apiProfile = 'milkVendor';
     } else if (lower.contains('farm')) {
       apiProfile = 'farmer';
     }
 
     try {
       // 1. Try activating profile directly on 65.20.92.22:8000
+      // (server expects its own profile types: vyapari→broker,
+      // milkVendor→dairyManager — see serverProfileType)
       final response = await http.post(
-        Uri.parse('$baseUrl/v1/users/me/profiles/$apiProfile/activate'),
+        Uri.parse('$baseUrl/v1/users/me/profiles/${serverProfileType(apiProfile)}/activate'),
         headers: {
           ..._headers,
           'Authorization': 'Bearer $token',
@@ -505,6 +512,12 @@ class ApiService {
                 : [...currentUser.linkedProfiles, apiProfile],
           );
         }
+        // Normalize server profile types (broker, dairyManager, …) back to
+        // app persona keys so the UI resolves the right persona.
+        updatedUser = updatedUser.copyWith(
+          activeProfile:
+              appPersonaKey(updatedUser.activeProfile ?? apiProfile),
+        );
         await StorageService.saveUser(updatedUser);
         return updatedUser;
       }
@@ -548,6 +561,649 @@ class ApiService {
   }
 
   // ==========================================
+  // AUTH SESSION LIFECYCLE
+  // (/v1/auth/mpin/verify, /v1/auth/register, /v1/auth/registration/*,
+  //  /v1/auth/refresh, /v1/auth/logout)
+  // ==========================================
+
+  /// Verify the current user's 4-digit MPIN — POST /v1/auth/mpin/verify
+  static Future<bool> verifyMpin(String mpin) async {
+    final token = await ensureAuth();
+    final refreshToken = await StorageService.getRefreshToken();
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/v1/auth/mpin/verify'),
+        headers: {
+          ..._headers,
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({
+          'mpin': mpin,
+          'refreshToken': ?refreshToken,
+        }),
+      );
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) {
+        return data['ok'] == true;
+      }
+      throw _parseError(data, response.statusCode);
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException('MPIN verification failed: $e');
+    }
+  }
+
+  /// Firebase ID-token registration — POST /v1/auth/register.
+  /// Requires a genuine Firebase ID token; the app onboarding flow uses
+  /// Path A (`/v1/auth/onboard`) instead.
+  static Future<AuthResponse> registerWithFirebase({
+    required String idToken,
+    required String name,
+    required String rawPhone,
+    required String mpin,
+    required String state,
+    required String district,
+    required String tehsil,
+    required String village,
+    required double landAreaAcres,
+    required String soilType,
+    required String irrigationType,
+    List<String> crops = const [],
+    List<String> profiles = const ['farmer'],
+    String primaryProfile = 'farmer',
+    String? referralCode,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/v1/auth/register'),
+        headers: _headers,
+        body: jsonEncode({
+          'idToken': idToken,
+          'name': name,
+          'phone': formatPhone(rawPhone),
+          'state': state,
+          'district': district,
+          'tehsil': tehsil,
+          'village': village,
+          'landAreaAcres': landAreaAcres,
+          'soilType': soilType,
+          'irrigationType': irrigationType,
+          'crops': crops,
+          'mpin': mpin,
+          'profiles': profiles,
+          'primaryProfile': primaryProfile,
+          'referralCode': ?referralCode,
+        }),
+      );
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final authResponse = AuthResponse.fromJson(data);
+        await StorageService.saveAuthData(authResponse);
+        return authResponse;
+      }
+      throw _parseError(data, response.statusCode);
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException('Registration failed: $e');
+    }
+  }
+
+  /// Submit the registration profile during onboarding (after OTP verify) —
+  /// POST /v1/auth/registration/profile. Uses the onboarding token stored by
+  /// [verifyOtp]. Returns the server `registrationStatus` (e.g. `pendingKyc`).
+  static Future<String> submitRegistrationProfile({
+    required String name,
+    String persona = 'farmer',
+    List<String>? personas,
+    String state = 'Maharashtra',
+    String district = 'Nashik',
+    String village = '',
+    String language = 'en',
+    double? farmSizeAcres,
+    required String mpin,
+  }) async {
+    final token = await ensureAuth();
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/v1/auth/registration/profile'),
+        headers: {
+          ..._headers,
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({
+          'name': name,
+          'persona': serverProfileType(persona),
+          'personas': ?personas?.map(serverProfileType).toList(),
+          'state': state,
+          'district': district,
+          'village': village,
+          'language': language,
+          'farmSizeAcres': ?farmSizeAcres,
+          'mpin': mpin,
+        }),
+      );
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        if (data['user'] is Map<String, dynamic>) {
+          await StorageService.saveUser(
+              UserModel.fromJson(data['user'] as Map<String, dynamic>));
+        }
+        return data['registrationStatus']?.toString() ?? 'pendingKyc';
+      }
+      throw _parseError(data, response.statusCode);
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException('Failed to submit registration profile: $e');
+    }
+  }
+
+  /// Complete registration after KYC — POST /v1/auth/registration/complete.
+  /// The server success path can be slow, so this call is time-boxed and the
+  /// caller should treat a timeout as "completion requested".
+  static Future<bool> completeRegistration({
+    required String sessionId,
+    Duration timeout = const Duration(seconds: 12),
+  }) async {
+    final token = await ensureAuth();
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/v1/auth/registration/complete'),
+            headers: {
+              ..._headers,
+              'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({'sessionId': sessionId}),
+          )
+          .timeout(timeout);
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final data = jsonDecode(response.body);
+        if (data is Map<String, dynamic>) {
+          // Success returns a full auth payload (accessToken, refreshToken,
+          // user) — the onboarding token is revoked, so persist the pair.
+          if (data['accessToken'] is String &&
+              (data['accessToken'] as String).isNotEmpty) {
+            await StorageService.saveAuthData(AuthResponse.fromJson(data));
+          } else if (data['user'] is Map<String, dynamic>) {
+            await StorageService.saveUser(
+                UserModel.fromJson(data['user'] as Map<String, dynamic>));
+          }
+        }
+        return true;
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Rotate the access token — POST /v1/auth/refresh. Persists the new token
+  /// pair and returns the fresh access token, or null if refresh failed.
+  static Future<String?> refreshAccessToken() async {
+    final refreshToken = await StorageService.getRefreshToken();
+    if (refreshToken == null || refreshToken.isEmpty) return null;
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/v1/auth/refresh'),
+        headers: _headers,
+        body: jsonEncode({'refreshToken': refreshToken}),
+      );
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final newAccess = data['accessToken'] as String?;
+        final newRefresh = data['refreshToken'] as String?;
+        if (newAccess != null && newAccess.isNotEmpty) {
+          await StorageService.saveTokens(
+            accessToken: newAccess,
+            refreshToken: newRefresh ?? refreshToken,
+          );
+          return newAccess;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Logout — POST /v1/auth/logout, then clears local session data.
+  static Future<void> logout() async {
+    try {
+      final token = await StorageService.getAccessToken();
+      final refreshToken = await StorageService.getRefreshToken();
+      if (token != null && token.startsWith('eyJ')) {
+        await http
+            .post(
+              Uri.parse('$baseUrl/v1/auth/logout'),
+              headers: {
+                ..._headers,
+                'Authorization': 'Bearer $token',
+              },
+              body: jsonEncode({'refreshToken': refreshToken ?? ''}),
+            )
+            .timeout(const Duration(seconds: 8));
+      }
+    } catch (_) {}
+    await StorageService.clearAll();
+  }
+
+  // ==========================================
+  // PERSONA MANAGEMENT
+  // (/v1/users/me/profiles link, /v1/users/me/persona-setup,
+  //  /v1/users/me/dashboard/{profile_type})
+  // ==========================================
+
+  /// Maps app-level persona keys to server profile types used by
+  /// `POST /v1/users/me/profiles` (link). The server rejects app aliases
+  /// like `vyapari` / `milkVendor` with INVALID_PROFILE_TYPE.
+  static String serverProfileType(String appKey) {
+    switch (appKey) {
+      case 'vyapari':
+        return 'broker';
+      case 'milkVendor':
+        return 'dairyManager';
+      default:
+        return appKey;
+    }
+  }
+
+  /// Reverse map: server profile type → app persona key, used when the
+  /// server echoes its own type (e.g. `activeProfile: broker`).
+  static String appPersonaKey(String serverType) {
+    switch (serverType) {
+      case 'broker':
+        return 'vyapari';
+      case 'dairyManager':
+        return 'milkVendor';
+      case 'farmLandlord':
+        return 'landlord';
+      case 'womenHub':
+        return 'womenShg';
+      default:
+        return serverType;
+    }
+  }
+
+  /// Link a new profile to the account — POST /v1/users/me/profiles.
+  static Future<bool> linkProfile(String profileType) async {
+    final token = await ensureAuth();
+    final serverType = serverProfileType(profileType);
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/v1/users/me/profiles'),
+        headers: {
+          ..._headers,
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({'profileType': serverType}),
+      );
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final user = await StorageService.getUser();
+        if (user != null && !user.linkedProfiles.contains(profileType)) {
+          await StorageService.saveUser(user.copyWith(
+            linkedProfiles: [...user.linkedProfiles, profileType],
+          ));
+        }
+        return true;
+      }
+      // Already linked is a success state for the caller's intent
+      if (data is Map<String, dynamic> &&
+          data['error'] is Map<String, dynamic> &&
+          (data['error'] as Map<String, dynamic>)['code'] ==
+              'PROFILE_ALREADY_LINKED') {
+        return true;
+      }
+      throw _parseError(data, response.statusCode);
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException('Failed to link profile: $e');
+    }
+  }
+
+  /// Persona setup during onboarding — PUT /v1/users/me/persona-setup.
+  static Future<UserModel?> personaSetup({
+    List<String> profiles = const ['farmer'],
+    String? primaryProfile,
+    Map<String, dynamic>? roleProfiles,
+    String? village,
+    String? tehsil,
+    String? district,
+    double? landAreaAcres,
+    String? soilType,
+    String? irrigationType,
+  }) async {
+    final token = await ensureAuth();
+    try {
+      final response = await http.put(
+        Uri.parse('$baseUrl/v1/users/me/persona-setup'),
+        headers: {
+          ..._headers,
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({
+          'profiles': profiles.map(serverProfileType).toList(),
+          'primaryProfile': ?primaryProfile,
+          'roleProfiles': ?roleProfiles,
+          'village': ?village,
+          'tehsil': ?tehsil,
+          'district': ?district,
+          'landAreaAcres': ?landAreaAcres,
+          'soilType': ?soilType,
+          'irrigationType': ?irrigationType,
+        }),
+      );
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) {
+        if (data is Map<String, dynamic> && data.containsKey('id')) {
+          final user = UserModel.fromJson(data);
+          await StorageService.saveUser(user);
+          return user;
+        }
+        return await StorageService.getUser();
+      }
+      throw _parseError(data, response.statusCode);
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException('Persona setup failed: $e');
+    }
+  }
+
+  /// Per-persona dashboard payload — GET /v1/users/me/dashboard/{profile_type}.
+  /// Returns `{profileType, defaultHomeRoute, metricPills[], quickActions[],
+  /// liveActivity[]}`. App persona keys are mapped to server profile types
+  /// (vyapari→broker, milkVendor→dairyManager).
+  static Future<Map<String, dynamic>> getPersonaDashboard(
+      String profileType) async {
+    final token = await ensureAuth();
+    try {
+      final response = await http.get(
+        Uri.parse(
+            '$baseUrl/v1/users/me/dashboard/${serverProfileType(profileType)}'),
+        headers: {
+          ..._headers,
+          'Authorization': 'Bearer $token',
+        },
+      );
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 && data is Map<String, dynamic>) {
+        return data;
+      }
+      throw _parseError(data, response.statusCode);
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException('Failed to load persona dashboard: $e');
+    }
+  }
+
+  // ==========================================
+  // KYC (/v1/kyc/*)
+  // ==========================================
+
+  /// Create a KYC session — POST /v1/kyc/sessions.
+  /// [method] must be `aadhaar_okyc` or `digilocker` (server enforced).
+  static Future<KycSession> createKycSession({
+    String context = 'registration',
+    bool consentAccepted = true,
+    String method = 'aadhaar_okyc',
+  }) async {
+    final token = await ensureAuth();
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/v1/kyc/sessions'),
+        headers: {
+          ..._headers,
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({
+          'context': context,
+          'consentAccepted': consentAccepted,
+          'method': method,
+        }),
+      );
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return KycSession.fromJson(
+            (data['session'] as Map<String, dynamic>?) ?? const {});
+      }
+      throw _parseError(data, response.statusCode);
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException('Failed to create KYC session: $e');
+    }
+  }
+
+  /// Trigger the Aadhaar OTP for a session —
+  /// POST /v1/kyc/sessions/{session_id}/aadhaar-otp.
+  /// In server test mode the result carries a `devOtp` for autofill.
+  static Future<KycAadhaarOtpResult> sendKycAadhaarOtp({
+    required String sessionId,
+    required String aadhaarNumber,
+    bool consentAccepted = true,
+  }) async {
+    final token = await ensureAuth();
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/v1/kyc/sessions/$sessionId/aadhaar-otp'),
+        headers: {
+          ..._headers,
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({
+          'aadhaarNumber': aadhaarNumber,
+          'consentAccepted': consentAccepted,
+        }),
+      );
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) {
+        return KycAadhaarOtpResult.fromJson(data as Map<String, dynamic>);
+      }
+      throw _parseError(data, response.statusCode);
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException('Failed to send Aadhaar OTP: $e');
+    }
+  }
+
+  /// Verify the Aadhaar OTP —
+  /// POST /v1/kyc/sessions/{session_id}/aadhaar-verify.
+  static Future<KycSession> verifyKycAadhaarOtp({
+    required String sessionId,
+    required String otp,
+  }) async {
+    final token = await ensureAuth();
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/v1/kyc/sessions/$sessionId/aadhaar-verify'),
+        headers: {
+          ..._headers,
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({'otp': otp}),
+      );
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) {
+        return KycSession.fromJson(
+            (data['session'] as Map<String, dynamic>?) ?? const {});
+      }
+      throw _parseError(data, response.statusCode);
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException('Aadhaar OTP verification failed: $e');
+    }
+  }
+
+  /// Poll the session state — POST /v1/kyc/sessions/{session_id}/refresh.
+  /// Used after the user returns from the DigiLocker consent page.
+  static Future<KycSession> refreshKycSession(String sessionId) async {
+    final token = await ensureAuth();
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/v1/kyc/sessions/$sessionId/refresh'),
+        headers: {
+          ..._headers,
+          'Authorization': 'Bearer $token',
+        },
+      );
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) {
+        return KycSession.fromJson(
+            (data['session'] as Map<String, dynamic>?) ?? const {});
+      }
+      throw _parseError(data, response.statusCode);
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException('Failed to refresh KYC session: $e');
+    }
+  }
+
+  /// Record the DigiLocker consent decision —
+  /// POST /v1/kyc/sessions/{session_id}/provider-callback.
+  /// [decision] is `approve` or `deny`. In test mode (provider `mock`)
+  /// this is what the mock consent page calls.
+  static Future<KycSession> sendKycProviderDecision(
+    String sessionId,
+    String decision,
+  ) async {
+    final token = await ensureAuth();
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/v1/kyc/sessions/$sessionId/provider-callback'),
+        headers: {
+          ..._headers,
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({'decision': decision}),
+      );
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) {
+        return KycSession.fromJson(
+            (data['session'] as Map<String, dynamic>?) ?? const {});
+      }
+      throw _parseError(data, response.statusCode);
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException('Failed to submit DigiLocker decision: $e');
+    }
+  }
+
+  /// Current KYC overview — GET /v1/kyc/me.
+  static Future<Map<String, dynamic>> getKycMe() async {
+    final token = await ensureAuth();
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/v1/kyc/me'),
+        headers: {
+          ..._headers,
+          'Authorization': 'Bearer $token',
+        },
+      );
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 && data is Map<String, dynamic>) {
+        return data;
+      }
+      throw _parseError(data, response.statusCode);
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException('Failed to load KYC profile: $e');
+    }
+  }
+
+  /// KYC case list/status — GET /v1/kyc/status.
+  static Future<Map<String, dynamic>> getKycStatus() async {
+    final token = await ensureAuth();
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/v1/kyc/status'),
+        headers: {
+          ..._headers,
+          'Authorization': 'Bearer $token',
+        },
+      );
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 && data is Map<String, dynamic>) {
+        return data;
+      }
+      throw _parseError(data, response.statusCode);
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException('Failed to load KYC status: $e');
+    }
+  }
+
+  /// Create a KYC case with document slots — POST /v1/kyc/cases.
+  static Future<KycCase> createKycCase({
+    required String persona,
+    List<String> docTypes = const ['aadhaar'],
+  }) async {
+    final token = await ensureAuth();
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/v1/kyc/cases'),
+        headers: {
+          ..._headers,
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({
+          'persona': persona,
+          'docs': docTypes.map((t) => {'type': t}).toList(),
+        }),
+      );
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return KycCase.fromJson(
+            (data['case'] as Map<String, dynamic>?) ?? const {});
+      }
+      throw _parseError(data, response.statusCode);
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException('Failed to create KYC case: $e');
+    }
+  }
+
+  /// Upload a document into a KYC case slot —
+  /// POST /v1/kyc/cases/{case_id}/docs/{doc_id}/upload (multipart).
+  /// The server rejects unsupported content types; use `application/pdf`
+  /// or an image MIME type.
+  static Future<Map<String, dynamic>> uploadKycDocument({
+    required String caseId,
+    required String docId,
+    required String fileName,
+    required List<int> fileBytes,
+    String contentType = 'application/pdf',
+  }) async {
+    final token = await ensureAuth();
+    try {
+      final mimeParts = contentType.split('/');
+      final request = http.MultipartRequest(
+        'POST',
+        Uri.parse('$baseUrl/v1/kyc/cases/$caseId/docs/$docId/upload'),
+      );
+      request.headers['Authorization'] = 'Bearer $token';
+      request.files.add(
+        http.MultipartFile.fromBytes(
+          'file',
+          fileBytes,
+          filename: fileName,
+          contentType: mimeParts.length == 2
+              ? MediaType(mimeParts[0], mimeParts[1])
+              : null,
+        ),
+      );
+
+      final streamedResponse = await request.send();
+      final responseBody = await streamedResponse.stream.bytesToString();
+      final data = jsonDecode(responseBody);
+      if (streamedResponse.statusCode == 200 ||
+          streamedResponse.statusCode == 201) {
+        return data as Map<String, dynamic>;
+      }
+      throw _parseError(data, streamedResponse.statusCode);
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException('Failed to upload KYC document: $e');
+    }
+  }
+
+  // ==========================================
   // 3. PAYMENT & TRANSACTIONS (/v1/payments/transactions)
   // ==========================================
   static Future<Map<String, dynamic>> getTransactions({
@@ -574,91 +1230,23 @@ class ApiService {
         final rawList = data['data'] as List<dynamic>? ?? [];
         List<TransactionItem> items = rawList.map((e) => TransactionItem.fromJson(e as Map<String, dynamic>)).toList();
 
-        if (items.isEmpty) {
-          items = _getDemoTransactions();
-        }
-
         return {
           'items': items,
-          'totalReceived': (data['totals']?['totalReceived'] as num?)?.toDouble() ?? 14600.0,
-          'totalSent': (data['totals']?['totalSent'] as num?)?.toDouble() ?? 7750.0,
+          'totalReceived': (data['totals']?['totalReceived'] as num?)?.toDouble() ?? 0.0,
+          'totalSent': (data['totals']?['totalSent'] as num?)?.toDouble() ?? 0.0,
         };
       } else {
         throw _parseError(jsonDecode(response.body), response.statusCode);
       }
     } catch (_) {
       return {
-        'items': _getDemoTransactions(),
-        'totalReceived': 14600.0,
-        'totalSent': 7750.0,
+        'items': <TransactionItem>[],
+        'totalReceived': 0.0,
+        'totalSent': 0.0,
       };
     }
   }
 
-  static List<TransactionItem> _getDemoTransactions() {
-    return [
-      TransactionItem(
-        id: 'TXN_NASHIK_8921',
-        amount: 14500.0,
-        direction: 'in',
-        status: 'completed',
-        type: 'procurement',
-        title: 'Onion Procurement Lot #902',
-        subtitle: 'From: Nashik Mandi APMC Buyer',
-        createdAt: DateTime.now().subtract(const Duration(hours: 4)),
-        paymentMethod: 'Direct Bank Transfer (IMPS)',
-        refId: 'lot_onion_902',
-      ),
-      TransactionItem(
-        id: 'TXN_SEED_3419',
-        amount: 2800.0,
-        direction: 'out',
-        status: 'completed',
-        type: 'order',
-        title: 'Hybrid Roma Tomato Seeds (5kg)',
-        subtitle: 'To: AgriNest Certified Nursery',
-        createdAt: DateTime.now().subtract(const Duration(days: 1, hours: 2)),
-        paymentMethod: 'UPI / PhonePe',
-        refId: 'order_seed_102',
-      ),
-      TransactionItem(
-        id: 'TXN_FERT_1120',
-        amount: 4200.0,
-        direction: 'out',
-        status: 'completed',
-        type: 'order',
-        title: 'Organic NPK Fertilizer (4 Bags)',
-        subtitle: 'To: Krishi Vikas Kendra',
-        createdAt: DateTime.now().subtract(const Duration(days: 3)),
-        paymentMethod: 'Kisan Credit Card (KCC)',
-        refId: 'order_fert_55',
-      ),
-      TransactionItem(
-        id: 'TXN_COIN_5012',
-        amount: 100.0,
-        direction: 'in',
-        status: 'completed',
-        type: 'reward',
-        title: 'Referral Bonus: Suresh Patel joined',
-        subtitle: 'AgriCoins Wallet Reward',
-        createdAt: DateTime.now().subtract(const Duration(days: 5)),
-        paymentMethod: 'AgriCoins Reward',
-        refId: 'ref_bonus_1',
-      ),
-      TransactionItem(
-        id: 'TXN_SOIL_9901',
-        amount: 750.0,
-        direction: 'out',
-        status: 'pending',
-        type: 'service',
-        title: 'Soil Nutrient Test & Advisory',
-        subtitle: 'To: Soil Health Lab Nashik',
-        createdAt: DateTime.now().subtract(const Duration(days: 6)),
-        paymentMethod: 'Net Banking',
-        refId: 'soil_test_88',
-      ),
-    ];
-  }
 
   // ==========================================
   // 4. RATINGS & REVIEWS (/v1/ratings/mine, /v1/ratings/given)
@@ -680,64 +1268,23 @@ class ApiService {
         List<RatingReviewItem> items =
             rawRecent.map((e) => RatingReviewItem.fromJson(e as Map<String, dynamic>)).toList();
 
-        if (items.isEmpty) {
-          items = _getDemoReceivedReviews();
-        }
-
         return {
-          'average': (data['average'] as num?)?.toDouble() ?? 4.8,
+          'average': (data['average'] as num?)?.toDouble() ?? 0.0,
           'count': (data['count'] as num?)?.toInt() ?? items.length,
-          'trustTier': data['trustTier']?.toString() ?? 'Gold Verified Producer',
+          'trustTier': data['trustTier']?.toString() ?? '',
           'items': items,
         };
       }
     } catch (_) {}
 
     return {
-      'average': 4.8,
-      'count': 3,
-      'trustTier': 'Gold Verified Producer',
-      'items': _getDemoReceivedReviews(),
+      'average': 0.0,
+      'count': 0,
+      'trustTier': '',
+      'items': <RatingReviewItem>[],
     };
   }
 
-  static List<RatingReviewItem> _getDemoReceivedReviews() {
-    return [
-      RatingReviewItem(
-        id: 'rev_1',
-        stars: 5,
-        comment: 'Exceptional Grade-A Red Onions. Perfectly cured and graded according to APMC standard specifications. Timely loading!',
-        bookingKind: 'lot_sale',
-        bookingId: 'lot_onion_902',
-        reviewerName: 'Vikas Agarwal (Mandi Wholesaler)',
-        reviewerRole: 'Verified Trader',
-        tags: ['Top Quality Produce', 'On-Time Dispatch', 'Honest Grading'],
-        createdAt: DateTime.now().subtract(const Duration(days: 2)),
-      ),
-      RatingReviewItem(
-        id: 'rev_2',
-        stars: 5,
-        comment: 'Great harvest quality for Roma Tomatoes. Minimal transit loss and high brix level. Looking forward to long-term contract.',
-        bookingKind: 'marketplace_order',
-        bookingId: 'lot_tomato_101',
-        reviewerName: 'FreshBasket Procurement',
-        reviewerRole: 'Retail Buyer',
-        tags: ['Fresh Produce', 'Reliable Farmer'],
-        createdAt: DateTime.now().subtract(const Duration(days: 8)),
-      ),
-      RatingReviewItem(
-        id: 'rev_3',
-        stars: 4,
-        comment: 'Prompt communication and smooth documentation at farm gate. Very trustworthy farmer in Nashik region.',
-        bookingKind: 'transport',
-        bookingId: 'bk_transport_101',
-        reviewerName: 'Kisan Logistics Partner',
-        reviewerRole: 'Transporter',
-        tags: ['Quick Loading', 'Accurate Location'],
-        createdAt: DateTime.now().subtract(const Duration(days: 15)),
-      ),
-    ];
-  }
 
   static Future<List<RatingReviewItem>> getRatingsGiven() async {
     final token = await ensureAuth();
@@ -755,43 +1302,13 @@ class ApiService {
         final rawList = data['items'] as List<dynamic>? ?? [];
         List<RatingReviewItem> items =
             rawList.map((e) => RatingReviewItem.fromJson(e as Map<String, dynamic>)).toList();
-
-        if (items.isEmpty) {
-          items = _getDemoGivenReviews();
-        }
         return items;
       }
     } catch (_) {}
 
-    return _getDemoGivenReviews();
+    return [];
   }
 
-  static List<RatingReviewItem> _getDemoGivenReviews() {
-    return [
-      RatingReviewItem(
-        id: 'rev_given_1',
-        stars: 5,
-        comment: 'Driver arrived exactly on time with a clean ventilated truck for our onion bags.',
-        bookingKind: 'transport',
-        bookingId: 'tr_nashik_vashi',
-        reviewerName: 'Reviewed by Me',
-        reviewerRole: 'Farmer',
-        tags: ['Punctual', 'Careful Handling'],
-        createdAt: DateTime.now().subtract(const Duration(days: 3)),
-      ),
-      RatingReviewItem(
-        id: 'rev_given_2',
-        stars: 5,
-        comment: 'High germination rate for the hybrid seeds. Vigorous saplings observed.',
-        bookingKind: 'nursery',
-        bookingId: 'nur_pune_seed',
-        reviewerName: 'Reviewed by Me',
-        reviewerRole: 'Farmer',
-        tags: ['95% Germination', 'Clean Packaging'],
-        createdAt: DateTime.now().subtract(const Duration(days: 12)),
-      ),
-    ];
-  }
 
   static Future<bool> submitRating({
     required String bookingKind,
@@ -847,58 +1364,13 @@ class ApiService {
         final rawList = data['data'] as List<dynamic>? ?? [];
         List<SavedItem> items = rawList.map((e) => SavedItem.fromJson(e as Map<String, dynamic>)).toList();
 
-        if (items.isEmpty) {
-          items = _getDemoSavedItems();
-        }
-
         return items;
       }
     } catch (_) {}
 
-    return _getDemoSavedItems();
+    return [];
   }
 
-  static List<SavedItem> _getDemoSavedItems() {
-    return [
-      SavedItem(
-        id: 'saved_1',
-        kind: 'article',
-        refId: 'art_tomato_blight_01',
-        title: 'Tomato Early Blight Organic Management Guide',
-        snapshot: {
-          'category': 'Pest Advisory',
-          'author': 'Dr. Sharma (Agronomist)',
-          'readTime': '4 min read',
-          'badge': 'High Yield Tips',
-        },
-        createdAt: DateTime.now().subtract(const Duration(hours: 6)),
-      ),
-      SavedItem(
-        id: 'saved_2',
-        kind: 'mandi-rate',
-        refId: 'mandi_nashik_onion_01',
-        title: 'Nashik APMC Onion Grade-A Daily Ticker',
-        snapshot: {
-          'modalPrice': '₹2,450 / Quintal',
-          'trend': '+5.2% Today',
-          'market': 'Nashik Main APMC',
-        },
-        createdAt: DateTime.now().subtract(const Duration(days: 1)),
-      ),
-      SavedItem(
-        id: 'saved_3',
-        kind: 'tree',
-        refId: 'tree_biofuel_subabul',
-        title: 'Subabul & Neem Biofuel Agroforestry Package',
-        snapshot: {
-          'carbonCredit': '2.4 tons/acre',
-          'subsidy': '50% Govt Scheme',
-          'roi': 'High',
-        },
-        createdAt: DateTime.now().subtract(const Duration(days: 4)),
-      ),
-    ];
-  }
 
   static Future<bool> saveItem({
     required String kind,
@@ -963,39 +1435,13 @@ class ApiService {
         List<FollowedUser> items =
             rawList.map((e) => FollowedUser.fromJson(e as Map<String, dynamic>)).toList();
 
-        if (items.isEmpty) {
-          items = _getDemoFollows();
-        }
-
         return items;
       }
     } catch (_) {}
 
-    return _getDemoFollows();
+    return [];
   }
 
-  static List<FollowedUser> _getDemoFollows() {
-    return [
-      FollowedUser(
-        userId: 'expert_sharma_01',
-        name: 'Dr. Arvind Sharma',
-        persona: 'Senior Horticulture Scientist',
-        since: DateTime.now().subtract(const Duration(days: 20)),
-      ),
-      FollowedUser(
-        userId: 'fpo_nashik_01',
-        name: 'Sahyadri Farmers Producer Co.',
-        persona: 'FPO Collective (Nashik)',
-        since: DateTime.now().subtract(const Duration(days: 35)),
-      ),
-      FollowedUser(
-        userId: 'buyer_mandi_02',
-        name: 'Vikas Agarwal & Sons',
-        persona: 'APMC Certified Buyer',
-        since: DateTime.now().subtract(const Duration(days: 45)),
-      ),
-    ];
-  }
 
   static Future<bool> unfollowUser(String userId) async {
     final token = await ensureAuth();
@@ -1033,24 +1479,7 @@ class ApiService {
       }
     } catch (_) {}
 
-    return ReferralInfo(
-      referralCode: 'AGRO-RAJESH-98',
-      shareLink: 'https://agrovercity.in/r/ref_user_987',
-      shareMessage: 'Join Agrovercity with my code AGRO-RAJESH-98 and earn 100 AgriCoins!',
-      totalInvited: 3,
-      totalJoined: 2,
-      totalCoinsEarned: 200,
-      milestones: [
-        {'count': 1, 'rewardCoins': 100, 'achieved': true},
-        {'count': 5, 'rewardCoins': 350, 'achieved': false},
-        {'count': 10, 'rewardCoins': 1000, 'achieved': false},
-      ],
-      recentInvites: [
-        {'name': 'Suresh Patel', 'phone': '+919811122233', 'status': 'joined', 'coins': 100},
-        {'name': 'Ganesh Shinde', 'phone': '+919822233344', 'status': 'joined', 'coins': 100},
-        {'name': 'Balasaheb Kadam', 'phone': '+919833344455', 'status': 'invited', 'coins': 0},
-      ],
-    );
+    return ReferralInfo(referralCode: '', shareLink: '', shareMessage: '');
   }
 
   static Future<Map<String, dynamic>> inviteFarmer({
@@ -1109,49 +1538,13 @@ class ApiService {
         List<VaultDocument> items =
             rawList.map((e) => VaultDocument.fromJson(e as Map<String, dynamic>)).toList();
 
-        if (items.isEmpty) {
-          items = _getDemoDocuments();
-        }
-
         return items;
       }
     } catch (_) {}
 
-    return _getDemoDocuments();
+    return [];
   }
 
-  static List<VaultDocument> _getDemoDocuments() {
-    return [
-      VaultDocument(
-        id: 'doc_aadhaar_01',
-        docType: 'aadhaar',
-        fileName: 'aadhaar_card_rajesh.pdf',
-        uploadedAt: DateTime.now().subtract(const Duration(days: 30)),
-        sizeBytes: 245000,
-      ),
-      VaultDocument(
-        id: 'doc_satbara_01',
-        docType: '712',
-        fileName: '7_12_extract_dindori_land.pdf',
-        uploadedAt: DateTime.now().subtract(const Duration(days: 18)),
-        sizeBytes: 512000,
-      ),
-      VaultDocument(
-        id: 'doc_soil_01',
-        docType: 'soilHealthCard',
-        fileName: 'soil_health_report_2026.pdf',
-        uploadedAt: DateTime.now().subtract(const Duration(days: 5)),
-        sizeBytes: 180000,
-      ),
-      VaultDocument(
-        id: 'doc_bank_01',
-        docType: 'bankPassbook',
-        fileName: 'sbi_kisan_passbook.pdf',
-        uploadedAt: DateTime.now().subtract(const Duration(days: 2)),
-        sizeBytes: 320000,
-      ),
-    ];
-  }
 
   static Future<VaultDocument> uploadVaultDocument({
     required String docType,
@@ -1225,44 +1618,7 @@ class ApiService {
       }
     } catch (_) {}
 
-    return [
-      {
-        'id': 'dairy_01',
-        'title': 'A2 Desi Gir Cow Vedic Bilona Ghee',
-        'vernacularTitle': 'गीर गायीचे शुद्ध बिलोना तूप',
-        'price': 1450,
-        'unit': '1 Litre Glass Jar',
-        'rating': 4.9,
-        'farmName': 'Shrimant Panchvati Goshala (Nashik)',
-        'purityCertification': 'Lab Certified 100% Desi Gir Cow • Bilona Churned',
-        'description': 'मातीच्या भांड्यात पारंपरिक दही घुसळून लाकडी रवीने काढलेले १००% शुद्ध व सात्विक तूप.',
-        'inStock': true,
-      },
-      {
-        'id': 'seed_02',
-        'title': 'High-Yield Hybrid Roma Tomato Seeds (F1)',
-        'vernacularTitle': 'रोमा टोमॅटो हायब्रिड बियाणे (F1)',
-        'price': 650,
-        'unit': 'Pack of 500g',
-        'rating': 4.8,
-        'farmName': 'Agrovercity Certified Seeds Ltd.',
-        'purityCertification': '98% Germination Guaranteed • F1 Certified',
-        'description': 'रोगप्रतिकारक व निर्यातक्षम गुणवत्तेची फळे देणारे उच्च उत्पादनक्षम टोमॅटो वाण.',
-        'inStock': true,
-      },
-      {
-        'id': 'fert_03',
-        'title': 'Bio-Enriched Organic Neem Compost Cake',
-        'vernacularTitle': 'सेंद्रिय निंबोळी पेंड खत',
-        'price': 890,
-        'unit': '50 kg Bag',
-        'rating': 4.7,
-        'farmName': 'Krishi Vikas Kendra Agro',
-        'purityCertification': 'Organic Certified NPOP / IFOAM',
-        'description': 'जमिनीतील सूक्ष्मजीव वाढवणारे व वाळवी/कीटकांचा नायनाट करणारे शुद्ध निंबोळी खत.',
-        'inStock': true,
-      },
-    ];
+    return [];
   }
 
   /// 2. Courses (/v1/courses)
@@ -1281,92 +1637,7 @@ class ApiService {
       }
     } catch (_) {}
 
-    return [
-      {
-        'id': 'crs_01',
-        'title': 'Natural Farming & Micro-Organism Solutions',
-        'vernacularTitle': 'नैसर्गिक शेती आणि जीवामृत तंत्रज्ञान',
-        'subtitle': 'Zero Budget Natural Farming masterclass for small & marginal farmers',
-        'instructorName': 'Dr. अरविंद शर्मा (Senior Agronomist)',
-        'ratingAverage': 4.9,
-        'ratingCount': 240,
-        'priceRupees': 0,
-        'level': 'Beginner to Advanced',
-        'modulesCount': 5,
-        'lessonsCount': 18,
-        'isBestseller': true,
-      },
-      {
-        'id': 'crs_02',
-        'title': 'Precision Drip Irrigation & Fertigation Mastery',
-        'vernacularTitle': 'ठिबक सिंचन व खत व्यवस्थापन कौशल्य',
-        'subtitle': 'Save 60% water while boosting crop yield by 35% with smart sensors',
-        'instructorName': 'इंजि. विलास पाटील (Irrigation Specialist)',
-        'ratingAverage': 4.8,
-        'ratingCount': 188,
-        'priceRupees': 299,
-        'level': 'Practical Field Training',
-        'modulesCount': 4,
-        'lessonsCount': 14,
-        'isBestseller': false,
-      },
-      {
-        'id': 'crs_03',
-        'title': 'Export Quality Onion Post-Harvest & Storage',
-        'vernacularTitle': 'कांदा साठवणूक आणि निर्यात गुणवत्ता मार्गदर्शन',
-        'subtitle': 'Minimize storage rot and secure APMC premium export rates',
-        'instructorName': 'संजय देसले (APMC Grade Master)',
-        'ratingAverage': 4.9,
-        'ratingCount': 310,
-        'priceRupees': 0,
-        'level': 'Post-Harvest Masterclass',
-        'modulesCount': 3,
-        'lessonsCount': 11,
-        'isBestseller': true,
-      },
-    ];
-  }
-
-  /// 3. My Learning (/v1/courses/my-learning)
-  static Future<List<Map<String, dynamic>>> getMyLearningList() async {
-    final token = await ensureAuth();
-    try {
-      final response = await http.get(
-        Uri.parse('$baseUrl/v1/courses/my-learning'),
-        headers: {..._headers, 'Authorization': 'Bearer $token'},
-      );
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data is Map && data['data'] is List && (data['data'] as List).isNotEmpty) {
-          return List<Map<String, dynamic>>.from(data['data']);
-        }
-      }
-    } catch (_) {}
-
-    return [
-      {
-        'id': 'learn_01',
-        'title': 'Natural Farming & Micro-Organism Solutions',
-        'vernacularTitle': 'नैसर्गिक शेती आणि जीवामृत तंत्रज्ञान',
-        'progressPct': 75,
-        'completedLessons': 12,
-        'totalLessons': 16,
-        'lastAccessed': 'काल दुपारी (Yesterday)',
-        'certificateEarned': false,
-        'currentLesson': 'Lesson 13: जीवामृत साठवणूक व फवारणी प्रमाण',
-      },
-      {
-        'id': 'learn_02',
-        'title': 'Soil Organic Carbon Restoration Guide',
-        'vernacularTitle': 'सेंद्रिय कर्ब वाढ व माती पुनरुज्जीवन',
-        'progressPct': 100,
-        'completedLessons': 10,
-        'totalLessons': 10,
-        'lastAccessed': '3 दिवसांपूर्वी (3 days ago)',
-        'certificateEarned': true,
-        'currentLesson': 'Certificate Verified & Available in Vault',
-      },
-    ];
+    return [];
   }
 
   /// 4. News & Audio (/v1/news)
@@ -1385,30 +1656,7 @@ class ApiService {
       }
     } catch (_) {}
 
-    return [
-      {
-        'id': 'news_01',
-        'title': 'Government announces subsidy release for Drip Irrigation across Maharashtra',
-        'vernacularTitle': 'नासिक, पुणे आणि अहमदनगर जिल्ह्यात ठिबक सिंचन अनुदान थेट बँक खात्यात जमा सुरू!',
-        'summary': 'महाडीबीटी अंतर्गत पात्र ठरलेल्या शेतकऱ्यांच्या बँक खात्यात थेट अनुदानाची रक्कम जमा होण्यास सुरुवात.',
-        'content': 'महाराष्ट्र शासनाच्या कृषी विभागातर्फे सूक्ष्म सिंचन योजनेअंतर्गत ८०% पर्यंत अनुदान वाटप सुरू करण्यात आले आहे. सर्व शेतकऱ्यांनी आधार संलग्न बँक खाते तपासून घ्यावे.',
-        'audioText': 'शेतकरी मित्रांनो, महाडीबीटी अंतर्गत ठिबक सिंचनाचे अनुदान बँक खात्यात जमा होणे सुरू झाले आहे. तपशील जाणून घेण्यासाठी ऐका.',
-        'isBreaking': true,
-        'category': 'शासकीय निर्णय / Policy',
-        'timestamp': '१ तासापूर्वी (1 hr ago)',
-      },
-      {
-        'id': 'news_02',
-        'title': 'APMC Onion Procurement picks up as buyer export tenders open',
-        'vernacularTitle': 'लासलगाव व पिंपळगाव बाजार समितीत उन्हाळ कांद्याला प्रति क्विंटल ₹२,४५० चा उच्चांकी भाव!',
-        'summary': 'निर्यात बंदी उठल्यानंतर आखाती देशांमधून कांद्याला वाढती मागणी, आवक सुरळीत सुरू.',
-        'content': 'नाशिक जिल्ह्यातील प्रमुख बाजार समित्यांमध्ये चांगल्या प्रतीच्या उन्हाळ कांद्याची खरेदी जोरात सुरू असून सरासरी भावात क्विंटलमागे ₹२०० ची वाढ नोंदवली गेली.',
-        'audioText': 'लासलगाव आणि पिंपळगाव बाजारात आज कांद्याला चांगला भाव मिळत आहे. सविस्तर बाजारभाव रिपोर्ट ऐका.',
-        'isBreaking': false,
-        'category': 'मंडी वार्ता / Market',
-        'timestamp': '४ तासापूर्वी (4 hrs ago)',
-      },
-    ];
+    return [];
   }
 
   /// 5. Tree Plantation Hub (/v1/tree/biofuel, /v1/tree/schemes)
@@ -1439,34 +1687,11 @@ class ApiService {
       }
     } catch (_) {}
 
-    if (species.isEmpty) {
-      species = [
-        {
-          'id': 'tree_bio_01',
-          'name': 'सुबाभूळ व कडुलिंब (Subabul & Neem)',
-          'gestationPeriod': '2-3 वर्षे (2-3 Years)',
-          'suitability': 'पडीक, खडकाळ व कमी पावसाची जमीन',
-          'expectedReturnPerAcre': '₹1,20,000 / वर्ष',
-          'oilContentPercent': 32,
-          'subsidyScheme': 'राष्ट्रीय वनप्रकल्प ५०% अनुदान',
-        },
-        {
-          'id': 'tree_bio_02',
-          'name': 'मेलीया डुबिया - महारेख (Malabar Neem)',
-          'gestationPeriod': '4-5 वर्षे (Plywood Grade)',
-          'suitability': 'सर्व प्रकारची निचऱ्याची शेतजमीन',
-          'expectedReturnPerAcre': '₹3,50,000 / वर्ष',
-          'oilContentPercent': 0,
-          'subsidyScheme': 'कृषी वनसंवर्धन योजना',
-        },
-      ];
-    }
-
     return {
       'species': species,
       'schemes': schemes,
-      'totalCarbonCredits': 8.4,
-      'saplingRequestsAllowed': true,
+      'totalCarbonCredits': 0.0,
+      'saplingRequestsAllowed': schemes.isNotEmpty,
     };
   }
 
@@ -1482,22 +1707,22 @@ class ApiService {
         final data = jsonDecode(res.body);
         if (data is Map<String, dynamic>) {
           return {
-            'agriCoins': data['agriCoins'] ?? 1250,
-            'tier': data['level']?['tier'] ?? 'diamond',
-            'title': data['level']?['title'] ?? 'कृषि रत्न (Krishi Ratna)',
-            'dailyStreak': data['dailyStreak']?['current'] ?? 12,
-            'progressPct': (data['level']?['progressPct'] as num?)?.toDouble() ?? 100.0,
+            'agriCoins': data['agriCoins'] ?? 0,
+            'tier': data['level']?['tier'] ?? '',
+            'title': data['level']?['title'] ?? '',
+            'dailyStreak': data['dailyStreak']?['current'] ?? 0,
+            'progressPct': (data['level']?['progressPct'] as num?)?.toDouble() ?? 0.0,
           };
         }
       }
     } catch (_) {}
 
     return {
-      'agriCoins': 1250,
-      'tier': 'diamond',
-      'title': 'कृषि रत्न (Krishi Ratna)',
-      'dailyStreak': 12,
-      'progressPct': 100.0,
+      'agriCoins': 0,
+      'tier': '',
+      'title': '',
+      'dailyStreak': 0,
+      'progressPct': 0.0,
     };
   }
 
@@ -1517,41 +1742,7 @@ class ApiService {
       }
     } catch (_) {}
 
-    return [
-      {
-        'id': 'pm_kisan',
-        'name': 'पीएम किसान सन्मान निधी (PM-Kisan)',
-        'category': 'थेट आर्थिक साहाय्य / Income Support',
-        'eligible': true,
-        'benefitAmount': '₹6,000 / दरवर्षी (Direct Benefit)',
-        'documentsRequired': ['आधार कार्ड', '7/12 उतारा', 'बँक पासबूक'],
-        'status': 'open',
-        'nextDeadline': '३० नोव्हेंबर २०२६',
-        'description': 'शेतकऱ्यांना खते व बी-बियाणे खरेदीसाठी वर्षाला ३ हप्त्यांत प्रत्येकी ₹२,००० थेट खात्यात.',
-      },
-      {
-        'id': 'enam',
-        'name': 'राष्ट्रीय ई-नाम बाजार (eNAM National Market)',
-        'category': 'मंडी विक्री / Digital Mandi',
-        'eligible': true,
-        'benefitAmount': 'शून्य दलाली • देशभरात थेट विक्री',
-        'documentsRequired': ['Aadhaar', 'Bank passbook'],
-        'status': 'open',
-        'nextDeadline': 'वर्षभर खुली',
-        'description': 'देशभरातील १,००० पेक्षा जास्त बाजार समित्यांमध्ये डिजिटल लिलावात सहभागी होण्याची संधी.',
-      },
-      {
-        'id': 'drip_subsidy',
-        'name': 'महाडीबीटी ठिबक सिंचन योजना (Drip Subsidy)',
-        'category': 'सिंचन सुविधा / Micro Irrigation',
-        'eligible': true,
-        'benefitAmount': '८०% पर्यंत शासकीय अनुदान',
-        'documentsRequired': ['७/१२ व ८-अ', 'विद्युत बिल', 'खर्च अंदाजपत्रक'],
-        'status': 'open',
-        'nextDeadline': '१५ डिसेंबर २०२६',
-        'description': 'अल्प व अत्यल्प भूधारक शेतकऱ्यांना ठिबक व तुषार सिंचनासाठी ८०% शासकीय अनुदान.',
-      },
-    ];
+    return [];
   }
 
   /// 8. 7/12 Land Records (/v1/land-records/search)
@@ -1570,36 +1761,7 @@ class ApiService {
       }
     } catch (_) {}
 
-    return [
-      {
-        'id': 'rec-312',
-        'gatNumber': '312',
-        'village': 'पिंपळगाव बसवंत (Pimpalgaon Baswant)',
-        'district': 'नाशिक (Nashik)',
-        'ownerName': 'तुषार चौधरी (Tushar Chaudhari)',
-        'khataNumber': '312/A',
-        'totalAreaAcres': 4.5,
-        'totalAreaHectares': 1.82,
-        'landClass': 'बागायत (जिरायत + ठिबक सिंचित)',
-        'ferfarNumber': '1428',
-        'cropHistory': ['टोमॅटो (२.५ एकर)', 'कांदा (२.० एकर)'],
-        'isVerified': true,
-      },
-      {
-        'id': 'rec-108',
-        'gatNumber': '108/2',
-        'village': 'दिंडोरी (Dindori)',
-        'district': 'नाशिक (Nashik)',
-        'ownerName': 'राजेश रामभाऊ पाटील (Rajesh Patil)',
-        'khataNumber': '108/B',
-        'totalAreaAcres': 5.0,
-        'totalAreaHectares': 2.02,
-        'landClass': 'काळी जमीन (बागायत)',
-        'ferfarNumber': '984',
-        'cropHistory': ['सोयाबीन (३.० एकर)', 'द्राक्षे (२.० एकर)'],
-        'isVerified': true,
-      },
-    ];
+    return [];
   }
 
   /// 9. Profit & Loss (/v1/pnl/dashboard)
@@ -1614,35 +1776,27 @@ class ApiService {
         final data = jsonDecode(response.body);
         if (data is Map<String, dynamic> && data.containsKey('summary')) {
           final s = data['summary'];
-          double income = (s['income'] as num?)?.toDouble() ?? 0.0;
-          double expense = (s['expense'] as num?)?.toDouble() ?? 0.0;
-          if (income == 0.0 && expense == 0.0) {
-            income = 345000.0;
-            expense = 182000.0;
-          }
+          final income = (s['income'] as num?)?.toDouble() ?? 0.0;
+          final expense = (s['expense'] as num?)?.toDouble() ?? 0.0;
           return {
             'income': income,
             'expense': expense,
             'net': income - expense,
-            'marginPct': ((income - expense) / income * 100).toStringAsFixed(1),
-            'crops': [
-              {'name': 'Roma Tomato', 'income': 195000, 'cost': 92000, 'profit': 103000},
-              {'name': 'Nashik Red Onion', 'income': 150000, 'cost': 90000, 'profit': 60000},
-            ],
+            'marginPct': income > 0
+                ? ((income - expense) / income * 100).toStringAsFixed(1)
+                : '0.0',
+            'crops': List<Map<String, dynamic>>.from(data['crops'] as List? ?? []),
           };
         }
       }
     } catch (_) {}
 
-    return {
-      'income': 345000.0,
-      'expense': 182000.0,
-      'net': 163000.0,
-      'marginPct': '47.2',
-      'crops': [
-        {'name': 'Roma Tomato (टोमॅटो)', 'income': 195000, 'cost': 92000, 'profit': 103000},
-        {'name': 'Nashik Red Onion (कांदा)', 'income': 150000, 'cost': 90000, 'profit': 60000},
-      ],
+    return <String, dynamic>{
+      'income': 0.0,
+      'expense': 0.0,
+      'net': 0.0,
+      'marginPct': '0.0',
+      'crops': <Map<String, dynamic>>[],
     };
   }
 
@@ -1662,109 +1816,10 @@ class ApiService {
       }
     } catch (_) {}
 
-    return [
-      {
-        'id': 'entry_01',
-        'title': 'Drip Irrigation & NPK Fertigation Log',
-        'vernacularTitle': 'ठिबक सिंचन व खत देणे (NPK 19:19:19)',
-        'plot': 'Gat 312 - Tomato Plot (2.5 Acres)',
-        'amount': 2400.0,
-        'type': 'expense',
-        'date': 'आज सकाळी ०८:३० (Today)',
-        'notes': '४ तास ठिबक सिंचन चालू ठेवले. झाडांना पाण्याचा पुरेसा ओलावा मिळाला.',
-      },
-      {
-        'id': 'entry_02',
-        'title': 'Morning Milk Collection Slip (Gir Cow)',
-        'vernacularTitle': 'सकाळचे दूध संकलन पावती (१४ लिटर)',
-        'plot': 'Dairy Unit - Gir Cow #3',
-        'amount': 840.0,
-        'type': 'income',
-        'date': 'काल संध्याकाळी (Yesterday)',
-        'notes': 'फॅट: 4.8, एसएनएफ: 9.1. दर: ₹60/लिटर. पावती क्रमांक #901.',
-      },
-      {
-        'id': 'entry_03',
-        'title': 'Labor Weeding & Pruning Payment',
-        'vernacularTitle': 'खुरपणी व मशागत मजुरी वाटप (४ मजूर)',
-        'plot': 'Onion Bed 4-8',
-        'amount': 1600.0,
-        'type': 'expense',
-        'date': '२ दिवसांपूर्वी (2 days ago)',
-        'notes': 'तण काढणी पूर्ण झाली. बेड व्यवस्थित मोकळे केले.',
-      },
-    ];
+    return [];
   }
 
   /// 11. Live Mandi Prices (/v1/mandi/live, /v1/mandi/live/filters, /v1/mandi/live/refresh)
-  static List<Map<String, dynamic>> get catalogBenchmarkMandiData =>
-      _catalogBenchmarkMandiData;
-  static final List<Map<String, dynamic>> _catalogBenchmarkMandiData = [
-    {
-      'id': 'cat_tomato_pimpalgaon',
-      'commodity': 'हायब्रिड टोमॅटो (Roma Tomato)',
-      'rawCommodity': 'Tomato',
-      'market': 'पिंपळगाव APMC (Nashik)',
-      'mandiName': 'APMC Pimpalgaon Baswant',
-      'district': 'Nashik',
-      'state': 'Maharashtra',
-      'variety': 'Roma Hybrid',
-      'grade': 'Grade-A',
-      'modalPrice': 1850,
-      'minPrice': 1200,
-      'maxPrice': 2100,
-      'unit': '₹ / क्रेट (20 kg)',
-      'trend': '+₹40 आज',
-      'isUp': true,
-      'arrivals': '८,२०० क्रेट',
-      'priceDate': '2026-10-30',
-      'isGovLive': false,
-      'source': 'APMC Daily Auction Registry',
-    },
-    {
-      'id': 'cat_soybean_nashik',
-      'commodity': 'पिवळा सोयाबीन (Soybean JS-335)',
-      'rawCommodity': 'Soybean',
-      'market': 'नाशिक मुख्य APMC (Nashik)',
-      'mandiName': 'Nashik Main APMC',
-      'district': 'Nashik',
-      'state': 'Maharashtra',
-      'variety': 'JS-335',
-      'grade': 'FAQ',
-      'modalPrice': 4820,
-      'minPrice': 4400,
-      'maxPrice': 5100,
-      'unit': '₹ / क्विंटल (qtl)',
-      'trend': '-₹30 कालच्या तुलनेत',
-      'isUp': false,
-      'arrivals': '३,१०० क्विंटल',
-      'priceDate': '2026-10-30',
-      'isGovLive': false,
-      'source': 'APMC Daily Auction Registry',
-    },
-    {
-      'id': 'cat_cotton_malegaon',
-      'commodity': 'मध्यम धागा कापूस (Cotton)',
-      'rawCommodity': 'Cotton',
-      'market': 'मालेगाव APMC (Nashik)',
-      'mandiName': 'APMC Malegaon',
-      'district': 'Nashik',
-      'state': 'Maharashtra',
-      'variety': 'Medium Staple',
-      'grade': 'FAQ',
-      'modalPrice': 7450,
-      'minPrice': 6900,
-      'maxPrice': 7800,
-      'unit': '₹ / क्विंटल (qtl)',
-      'trend': '+₹80 आज',
-      'isUp': true,
-      'arrivals': '१,९०० क्विंटल',
-      'priceDate': '2026-10-30',
-      'isGovLive': false,
-      'source': 'APMC Daily Auction Registry',
-    },
-  ];
-
   static String _formatCommodityVernacular(String? raw, String? variety) {
     final c = (raw ?? '').toLowerCase();
     final v = (variety ?? '').trim();
@@ -1843,16 +1898,7 @@ class ApiService {
       }
     } catch (_) {}
 
-    return {
-      'districts': ['Nashik'],
-      'commodities': ['Onion', 'Pomegranate'],
-      'mandis': [
-        {'name': 'APMC Manmad', 'district': 'Nashik'},
-        {'name': 'APMC Pimpalgaon Baswant', 'district': 'Nashik'},
-      ],
-      'records': 2,
-      'source': 'Open Government Data Platform India',
-    };
+    return <String, dynamic>{};
   }
 
   /// Fetch full live Mandi response with metadata from 65.20.92.22:8000/v1/mandi/live
@@ -1862,18 +1908,9 @@ class ApiService {
   }) async {
     final token = await ensureMarketAuth();
     List<Map<String, dynamic>> serverItems = [];
-    Map<String, dynamic> filters = {
-      'districts': ['Nashik'],
-      'commodities': ['Onion', 'Pomegranate', 'Tomato', 'Soybean', 'Cotton'],
-      'mandis': [
-        {'name': 'APMC Manmad', 'district': 'Nashik'},
-        {'name': 'APMC Pimpalgaon Baswant', 'district': 'Nashik'},
-      ],
-      'records': 2,
-      'source': 'Open Government Data Platform India',
-    };
-    String reportedDate = '2026-10-30';
-    String source = 'Open Government Data Platform India';
+    Map<String, dynamic> filters = <String, dynamic>{};
+    String reportedDate = '';
+    String source = '';
 
     // 1. Fetch live filters
     try {
@@ -1922,45 +1959,16 @@ class ApiService {
       }
     } catch (_) {}
 
-    // 3. Merge server items with catalog benchmark items
-    List<Map<String, dynamic>> combined = [...serverItems];
-    final isAll = commodity == null ||
-        commodity.isEmpty ||
-        commodity.toLowerCase() == 'all' ||
-        commodity.toLowerCase() == 'सर्व';
-
-    if (isAll) {
-      final existingNames = serverItems
-          .map((e) => (e['rawCommodity'] ?? '').toString().toLowerCase())
-          .toSet();
-      for (final cat in _catalogBenchmarkMandiData) {
-        if (!existingNames.contains((cat['rawCommodity'] ?? '').toString().toLowerCase())) {
-          combined.add(cat);
-        }
-      }
-    } else {
-      if (combined.isEmpty) {
-        combined = _catalogBenchmarkMandiData
-            .where((e) =>
-                (e['rawCommodity'] ?? '')
-                    .toString()
-                    .toLowerCase()
-                    .contains(commodity.toLowerCase()) ||
-                commodity.toLowerCase().contains((e['rawCommodity'] ?? '').toString().toLowerCase()))
-            .toList();
-      }
-    }
-
+    // Real rates only - no benchmark catalog padding.
     return {
-      'data': combined,
-      'count': combined.length,
-      'total': combined.length,
+      'data': serverItems,
+      'count': serverItems.length,
+      'total': serverItems.length,
       'serverCount': serverItems.length,
       'district': district,
       'reportedDate': reportedDate,
       'source': source,
       'filters': filters,
-      'serverHost': '65.20.92.22:8000',
       'endpoint': '/v1/mandi/live',
       'fetchedAt': DateTime.now().toIso8601String(),
     };
@@ -1994,7 +2002,7 @@ class ApiService {
     if (data is List<Map<String, dynamic>>) {
       return data;
     }
-    return _catalogBenchmarkMandiData;
+    return [];
   }
 
   /// 12. Active Advertisements (/v1/ads/active)
@@ -2013,32 +2021,7 @@ class ApiService {
       }
     } catch (_) {}
 
-    return [
-      {
-        'id': 'ad_01',
-        'title': 'John Deere 5050D Tractor with Rotavator on Rent',
-        'headline': 'ट्रॅक्टर व रोटाव्हेटर भाड्याने उपलब्ध (दिंडोरी परिसर)',
-        'description': 'किफायतशीर दरात नांगरणी, रोटाव्हेटर व पेरणीसाठी संपर्क साधा. अनुभवी चालक उपलब्ध.',
-        'advertiserName': 'शेतकरी अवजारे बँक (दिंडोरी)',
-        'ctaText': 'Call / WhatsApp Owner',
-        'clicks': 214,
-        'impressions': 1850,
-        'budgetRupees': 3000.0,
-        'spentRupees': 890.0,
-      },
-      {
-        'id': 'ad_02',
-        'title': 'Export Grade Onion Storage Crates & Mesh Bags',
-        'headline': 'कांदा साठवणूक क्रेट्स व जाळीदार पिशव्या होलसेल दरात',
-        'description': 'हवा खेळती ठेवणारे टिकाऊ प्लास्टिक क्रेट्स. कांदा सडण्यापासून १००% संरक्षण.',
-        'advertiserName': 'महाराष्ट्र अ‍ॅग्रो पॅकिंग',
-        'ctaText': 'Get 20% Bulk Discount',
-        'clicks': 142,
-        'impressions': 1200,
-        'budgetRupees': 2500.0,
-        'spentRupees': 650.0,
-      },
-    ];
+    return [];
   }
 
   /// 13. AI Analytics (/v1/advisory/pest-radar, /v1/ai-power/advisory/spray-window)
@@ -2054,33 +2037,7 @@ class ApiService {
       }
     } catch (_) {}
 
-    return {
-      'optimalSprayWindow': 'सकाळी ०६:३० ते ०९:३० (6:30 AM - 9:30 AM)',
-      'sprayRecommendation': 'फवारणीसाठी अतिउत्तम वेळ: वारा शांत, आर्द्रता ६२%, पाऊस शक्यता ०%.',
-      'windSpeed': '7.2 km/h (Safe for spray)',
-      'humidity': '62% (Ideal)',
-      'rainRisk': '0% (Next 24h clear)',
-      'pestRadar': [
-        {
-          'pest': 'थ्रिप्स व तुडतुडे (Thrips Risk)',
-          'crop': 'Tomato & Onion',
-          'riskLevel': 'मध्यम (Moderate 42%)',
-          'action': 'निंबोळी अर्क ५ मिली/लिटर प्रतिबंधात्मक फवारणी करा.',
-        },
-        {
-          'pest': 'भुरी व करपा (Early Blight Fungus)',
-          'crop': 'Tomato',
-          'riskLevel': 'कमी (Low 12%)',
-          'action': 'जमिनीतील निचरा तपासा, पाने कोरडी राहू द्या.',
-        },
-      ],
-      'soilNutrientBalance': {
-        'nitrogen': 'Optimal (78%)',
-        'phosphorus': 'Moderate (64%)',
-        'potassium': 'High (85%)',
-        'ph': '6.8 (Healthy neutral)',
-      },
-    };
+    return {};
   }
 
   /// 14. AI Scanner (/v1/advisory/disease-scans)
@@ -2099,28 +2056,7 @@ class ApiService {
       }
     } catch (_) {}
 
-    return [
-      {
-        'id': 'scan_01',
-        'cropName': 'Roma Tomato (टोमॅटो)',
-        'detectedDisease': 'Early Blight (अल्टरनेरिया करपा)',
-        'confidence': 96.4,
-        'severity': 'प्राथमिक टप्पा (Mild / Early)',
-        'scannedAt': 'आज सकाळी १०:१५',
-        'recommendedTreatment': 'जैविक ट्रायकोडर्मा व्हिरिडी किंवा कॉपर ऑक्सिक्लोराईड २.५ ग्रॅम/लिटर फवारणी करा.',
-        'imageUrl': 'assets/images/card_crop_health.png',
-      },
-      {
-        'id': 'scan_02',
-        'cropName': 'Nashik Red Onion (कांदा)',
-        'detectedDisease': 'Purple Blotch (जांभळा करपा)',
-        'confidence': 92.1,
-        'severity': 'कमी धोका (Low Risk)',
-        'scannedAt': 'काल दुपारी ०३:४०',
-        'recommendedTreatment': 'साफ (मॅनकोझेब + कार्बेन्डाझिम) २ ग्रॅम/लिटर फवारणी करा.',
-        'imageUrl': 'assets/images/banner_crop_advisory.png',
-      },
-    ];
+    return [];
   }
 
   // ==========================================
@@ -2142,33 +2078,22 @@ class ApiService {
         final data = jsonDecode(response.body);
         if (data is Map<String, dynamic>) {
           return {
-            'state': data['state'] ?? 'Maharashtra',
-            'district': data['district'] ?? 'Nashik',
-            'region': data['region'] ?? 'Western Agri-Zone',
-            'village': 'Rampur / Dindori',
-            'tehsil': 'Dindori',
+            'state': data['state'] ?? '',
+            'district': data['district'] ?? '',
+            'region': data['region'] ?? '',
+            'village': data['village'] ?? '',
+            'tehsil': data['tehsil'] ?? '',
             'lat': lat,
             'lng': lng,
-            'accuracy': '±5 meters (GPS Live)',
-            'nearestApmc': 'Pimpalgaon Baswant APMC (12.4 km)',
-            'suggestedLanguages': data['suggestedLanguages'] ?? ['mr', 'hi', 'en'],
+            'accuracy': data['accuracy'] ?? '',
+            'nearestApmc': data['nearestApmc'] ?? '',
+            'suggestedLanguages': data['suggestedLanguages'] ?? <String>[],
           };
         }
       }
     } catch (_) {}
 
-    return {
-      'state': 'Maharashtra',
-      'district': 'Nashik',
-      'region': 'Western Agri-Zone',
-      'village': 'Rampur / Dindori',
-      'tehsil': 'Dindori',
-      'lat': lat,
-      'lng': lng,
-      'accuracy': '±5 meters (GPS Live)',
-      'nearestApmc': 'Pimpalgaon Baswant APMC (12.4 km)',
-      'suggestedLanguages': ['mr', 'hi', 'en'],
-    };
+    return <String, dynamic>{};
   }
 
   /// Live Weather & Agricultural Forecast (/v1/weather)
@@ -2186,35 +2111,20 @@ class ApiService {
         final data = jsonDecode(response.body);
         if (data is Map<String, dynamic>) {
           return {
-            'tempC': data['tempC'] ?? 31,
-            'rainProbability': data['rainProbability'] ?? 40,
-            'condition': data['condition'] ?? 'Partly Cloudy',
-            'humidity': 62,
-            'windSpeed': '7.2 km/h (West)',
-            'spraySafety': 'Optimal Spray Window (Safe)',
-            'radarAvailable': data['radarAvailable'] ?? true,
-            'forecast': data['forecast'] ?? [
-              {'day': 'Today (आज)', 'tempC': 31, 'rainProbability': 40},
-              {'day': 'Tomorrow (उद्या)', 'tempC': 30, 'rainProbability': 55},
-            ],
+            'tempC': data['tempC'] ?? 0,
+            'rainProbability': data['rainProbability'] ?? 0,
+            'condition': data['condition'] ?? '',
+            'humidity': data['humidity'] ?? 0,
+            'windSpeed': data['windSpeed'] ?? '',
+            'spraySafety': data['spraySafety'] ?? '',
+            'radarAvailable': data['radarAvailable'] ?? false,
+            'forecast': data['forecast'] ?? [],
           };
         }
       }
     } catch (_) {}
 
-    return {
-      'tempC': 31,
-      'rainProbability': 40,
-      'condition': 'Partly Cloudy',
-      'humidity': 62,
-      'windSpeed': '7.2 km/h (West)',
-      'spraySafety': 'Optimal Spray Window (Safe)',
-      'radarAvailable': true,
-      'forecast': [
-        {'day': 'Today (आज)', 'tempC': 31, 'rainProbability': 40},
-        {'day': 'Tomorrow (उद्या)', 'tempC': 30, 'rainProbability': 55},
-      ],
-    };
+    return <String, dynamic>{};
   }
 
   /// Live Mandi Bhav Tickers (/v1/mandi/live, /v1/mandi/live/filters)
@@ -2270,7 +2180,7 @@ class ApiService {
       final res1 = await http.get(
         Uri.parse('$baseUrl/v1/users/me/dashboard/farmer'),
         headers: {..._headers, 'Authorization': 'Bearer $token'},
-      ).timeout(const Duration(milliseconds: 2000));
+      ).timeout(const Duration(milliseconds: 3000));
       if (res1.statusCode == 200) {
         dashboardFarmer = jsonDecode(res1.body) as Map<String, dynamic>;
       }
@@ -2280,85 +2190,19 @@ class ApiService {
       final res2 = await http.get(
         Uri.parse('$baseUrl/v1/dashboard/home'),
         headers: {..._headers, 'Authorization': 'Bearer $token'},
-      ).timeout(const Duration(milliseconds: 2000));
+      ).timeout(const Duration(milliseconds: 3000));
       if (res2.statusCode == 200) {
         dashboardHome = jsonDecode(res2.body) as Map<String, dynamic>;
       }
     } catch (_) {}
 
-    final lotsCount = _localCreatedLots.length +
-        ((dashboardFarmer['metricPills'] as List?)
-                ?.firstWhere((p) => p['label'] == 'Active Lots', orElse: () => null)?['value'] ??
-            1);
-
+    // Real dashboard payload only - no fabricated content.
     return {
-      'farmerName': 'Rajesh Kumar (राजेश कुमार)',
-      'phone': '9876501234',
-      'village': 'Dindori (दिंडोरी)',
-      'district': 'Nashik (नाशिक)',
-      'state': 'Maharashtra',
-      'landAreaAcres': 5.0,
-      'soilHealth': '88% Optimal (सुपीक काळी जमीन)',
-      'agriCoins': 1250,
-      'standingCropsCount': 3 + _localUserCrops.length,
-      'activeLotsCount': lotsCount,
-      'irrigationStatus': 'Drip Active · Next cycle 06:30 AM',
-      'weather': dashboardHome['weather'] ?? {
-        'tempC': 31,
-        'condition': 'Partly Cloudy',
-        'rainProbability': 40,
-      },
-      'metricPills': [
-        {
-          'label': 'Active Land',
-          'labelMr': 'एकूण जमीन',
-          'value': '5.0 Acres',
-          'icon': 'landscape',
-        },
-        {
-          'label': 'Active Crops',
-          'labelMr': 'सक्रिय पिके',
-          'value': '${3 + _localUserCrops.length} Standing',
-          'icon': 'eco',
-        },
-        {
-          'label': 'AgriCoins',
-          'labelMr': 'किसान कॉइन्स',
-          'value': '1,250 Coins',
-          'icon': 'stars',
-        },
-        {
-          'label': 'Produce Lots',
-          'labelMr': 'शेतमाल लॉट',
-          'value': '$lotsCount Listed',
-          'icon': 'sell',
-        },
-      ],
-      'urgentTasks': [
-        {
-          'title': 'Drip Fertigation: Tomato Block B',
-          'titleMr': 'ठिबक खत व्यवस्थापन: टोमॅटो प्लॉट B',
-          'desc': 'Apply 0:52:34 (3kg/acre) for flowering boost',
-          'priority': 'High (तातडीचे)',
-          'time': 'Today 08:30 AM',
-        },
-        {
-          'title': 'Mandi Price High Alert: Lasalgaon Onion',
-          'titleMr': 'बाजार भाव तेजी अलर्ट: लासलगाव कांदा',
-          'desc': 'Modal price surged +₹120/qtl to ₹2,450/qtl',
-          'priority': 'Medium',
-          'time': '09:15 AM',
-        },
-      ],
-      'quickShortcuts': [
-        {'id': 'live_mandi_prices', 'title': 'थेट बाजार भाव', 'icon': 'storefront'},
-        {'id': 'ai_crop_plan', 'title': 'AI पीक नियोजन', 'icon': 'psychology'},
-        {'id': 'ai_crop_doctor', 'title': 'AI पीक डॉक्टर', 'icon': 'health_and_safety'},
-        {'id': 'my_crops', 'title': 'माझी पिके', 'icon': 'grass'},
-        {'id': 'sell_produce_lots', 'title': 'शेतमाल विक्री लॉट', 'icon': 'sell'},
-      ],
+      'metricPills': dashboardFarmer['metricPills'] ?? [],
+      'quickActions': dashboardFarmer['quickActions'] ?? [],
+      'liveActivity': dashboardFarmer['liveActivity'] ?? [],
+      'weather': dashboardHome['weather'] ?? <String, dynamic>{},
       'banners': dashboardHome['banners'] ?? [],
-      'serverHost': '65.20.92.22:8000',
       'endpoint': '/v1/users/me/dashboard/farmer',
     };
   }
@@ -2372,7 +2216,7 @@ class ApiService {
       final res = await http.get(
         Uri.parse('$baseUrl/v1/farmer/crops'),
         headers: {..._headers, 'Authorization': 'Bearer $token'},
-      ).timeout(const Duration(milliseconds: 2000));
+      ).timeout(const Duration(milliseconds: 3000));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         if (data is Map && data['data'] is List && (data['data'] as List).isNotEmpty) {
@@ -2381,76 +2225,8 @@ class ApiService {
       }
     } catch (_) {}
 
-    final defaultCrops = [
-      {
-        'id': 'crop_01',
-        'name': 'Roma Hybrid Tomato',
-        'nameMr': 'हायब्रिड टोमॅटो (Roma)',
-        'variety': 'Abhinav / US-440',
-        'acres': 2.0,
-        'sowingDate': '15 Aug 2026',
-        'daysElapsed': 46,
-        'totalCycleDays': 90,
-        'progress': 0.51,
-        'stage': 'Flowering & Fruit Setting',
-        'stageMr': 'फुलोरा व फळधारणा अवस्था (दिवस ४६)',
-        'healthScore': 94,
-        'healthStatus': 'Optimal (उत्कृष्ट)',
-        'irrigationSchedule': 'Drip: Daily 45 mins at 06:30 AM',
-        'expectedHarvest': '15 Oct - 10 Nov 2026',
-        'expectedYield': '180 Crates/Acre',
-        'nextAction': 'Spray 0:52:34 + Micronutrients tomorrow',
-        'nextActionMr': 'उद्या 0:52:34 + सूक्ष्म अन्नद्रव्ये फवारणी करा',
-        'colorHex': 0xFF2E7D32,
-        'icon': 'eco',
-      },
-      {
-        'id': 'crop_02',
-        'name': 'Nashik Red Onion',
-        'nameMr': 'नाशिक उन्हाळ कांदा',
-        'variety': 'Bhima Kiran / Panchganga',
-        'acres': 1.5,
-        'sowingDate': '01 Aug 2026',
-        'daysElapsed': 60,
-        'totalCycleDays': 120,
-        'progress': 0.50,
-        'stage': 'Bulb Enlargement Stage',
-        'stageMr': 'कंद वाढ व पोसणे अवस्था (दिवस ६०)',
-        'healthScore': 91,
-        'healthStatus': 'Good (चांगले)',
-        'irrigationSchedule': 'Drip/Surface every 4th day',
-        'expectedHarvest': '01 Dec 2026',
-        'expectedYield': '140 Quintals/Acre',
-        'nextAction': 'Apply 0:0:50 (Potassium Sulphate) for bulb size',
-        'nextActionMr': 'कंदाच्या आकारासाठी 0:0:50 पोटॅश खत द्या',
-        'colorHex': 0xFFB45309,
-        'icon': 'circle',
-      },
-      {
-        'id': 'crop_03',
-        'name': 'Yellow Soybean JS-335',
-        'nameMr': 'पिवळा सोयाबीन (JS-335)',
-        'variety': 'JS-335 Certified',
-        'acres': 1.5,
-        'sowingDate': '25 Jun 2026',
-        'daysElapsed': 82,
-        'totalCycleDays': 95,
-        'progress': 0.86,
-        'stage': 'Pod Maturation & Drying',
-        'stageMr': 'शेंगा पक्वता व कापणी पूर्व अवस्था (दिवस ८२)',
-        'healthScore': 96,
-        'healthStatus': 'Ready for Harvest (कापणीसाठी तयार)',
-        'irrigationSchedule': 'Rainfed (No active irrigation)',
-        'expectedHarvest': '05 Nov 2026',
-        'expectedYield': '12 Quintals/Acre',
-        'nextAction': 'Schedule harvester machinery via Equipment portal',
-        'nextActionMr': 'कापणी यंत्रासाठी बुकिंग निश्चित करा',
-        'colorHex': 0xFF15803D,
-        'icon': 'grass',
-      },
-    ];
-
-    return [..._localUserCrops, ...serverCrops, ...defaultCrops];
+    // Server crops + crops the user added in this session only.
+    return [..._localUserCrops, ...serverCrops];
   }
 
   /// Add a new crop to My Crops
@@ -2521,124 +2297,37 @@ class ApiService {
       }
     } catch (_) {}
 
-    String primaryCrop = crop;
-    String expectedYield = '${(acres * 160).toInt()} - ${(acres * 200).toInt()} Quintals';
-    String investment = '₹${(acres * 35000).toInt()}';
-    String revenue = '₹${(acres * 115000).toInt()}';
-    String netProfit = '₹${(acres * 80000).toInt()}';
-    String roi = '228%';
-    String bestMarket = '15 Oct - 25 Nov (High Demand in Nashik & Mumbai APMC)';
-
-    if (serverPlan != null && serverPlan['options'] is List && (serverPlan['options'] as List).isNotEmpty) {
+    if (serverPlan != null &&
+        serverPlan['options'] is List &&
+        (serverPlan['options'] as List).isNotEmpty) {
       final opt = (serverPlan['options'] as List)[0] as Map<String, dynamic>;
-      if (opt['crop'] != null) {
-        primaryCrop = opt['crop'].toString();
-      }
-      if (opt['expectedYieldQuintalPerAcre'] != null) {
-        final y = (opt['expectedYieldQuintalPerAcre'] as num).toDouble() * acres;
-        expectedYield = '$y Quintals (${opt['variety'] ?? 'High-Yield'})';
-      }
-      if (opt['estimatedRevenuePaisa'] != null) {
-        revenue = '₹${((opt['estimatedRevenuePaisa'] as num) / 100).round()}';
-      }
-      if (opt['estimatedCostPaisa'] != null) {
-        investment = '₹${((opt['estimatedCostPaisa'] as num) / 100).round()}';
-      }
-      if (opt['expectedProfitPaisa'] != null) {
-        netProfit = '₹${((opt['expectedProfitPaisa'] as num) / 100).round()}';
-      }
-      if (opt['marketOutlook'] != null) {
-        bestMarket = opt['marketOutlook'].toString();
-      }
+      final revenue = (opt['estimatedRevenuePaisa'] as num?) != null
+          ? '₹${((opt['estimatedRevenuePaisa'] as num) / 100).round()}'
+          : '';
+      final cost = (opt['estimatedCostPaisa'] as num?) != null
+          ? '₹${((opt['estimatedCostPaisa'] as num) / 100).round()}'
+          : '';
+      final profit = (opt['expectedProfitPaisa'] as num?) != null
+          ? '₹${((opt['expectedProfitPaisa'] as num) / 100).round()}'
+          : '';
+      final yieldText = opt['expectedYieldQuintalPerAcre'] != null
+          ? '${(opt['expectedYieldQuintalPerAcre'] as num).toDouble() * acres} Quintals (${opt['variety'] ?? ''})'
+          : '';
+      return {
+        'crop': opt['crop']?.toString() ?? '',
+        'plotSizeAcres': acres,
+        'season': season.toUpperCase(),
+        'district': district,
+        'expectedYield': yieldText,
+        'investmentEstimated': cost,
+        'revenueProjected': revenue,
+        'netProfitEstimate': profit,
+        'bestMarketWindow': opt['marketOutlook']?.toString() ?? '',
+        'phases': serverPlan['phases'] ?? [],
+      };
     }
 
-    return {
-      'crop': primaryCrop,
-      'plotSizeAcres': acres,
-      'season': season.toUpperCase(),
-      'district': district,
-      'soilType': 'Black Cotton Soil (काळी कसदार जमीन)',
-      'irrigationType': 'Drip Fertigation (ठिबक सिंचन)',
-      'expectedYield': expectedYield,
-      'investmentEstimated': investment,
-      'revenueProjected': revenue,
-      'netProfitEstimate': netProfit,
-      'roiPercent': roi,
-      'bestMarketWindow': bestMarket,
-      'phases': [
-        {
-          'phaseNumber': 1,
-          'name': 'Land Preparation & Basal Dressing',
-          'nameMr': 'जमीन पूर्वमशागत व बेसल खत डोस',
-          'days': 'Day 1 - 15',
-          'actions': [
-            'Deep ploughing (नांगरट) & FYM 5 trolley/acre',
-            'Basal dose: DAP 50kg + MOP 30kg + Zinc Sulphate 10kg',
-            'Trichoderma seed treatment against damping-off',
-          ],
-          'actionsMr': [
-            'खोल नांगरट आणि ५ ट्रॉली प्रति एकर चांगले कुजलेले शेणखत',
-            'बेसल खत डोस: डीएपी ५० किलो + एमओपी ३० किलो + झिंक १० किलो',
-            'मर रोगापासून संरक्षणासाठी ट्रायकोडर्मा बीजप्रक्रिया',
-          ],
-          'badge': 'Phase 1',
-        },
-        {
-          'phaseNumber': 2,
-          'name': 'Vegetative Growth & Root Boost',
-          'nameMr': 'शाकीय वाढ व मुळांचा विकास',
-          'days': 'Day 16 - 40',
-          'actions': [
-            'Water-soluble drip 19:19:19 (3kg/acre every 4 days)',
-            'Humic acid + Seaweed extract drenching for root network',
-            'Yellow sticky traps installation (15 traps/acre for whiteflies)',
-          ],
-          'actionsMr': [
-            '१९:१९:१९ विद्राव्य खत ३ किलो प्रति एकर दर ४ दिवसांनी ठिबकमधून',
-            'पांढऱ्या मुळ्यांच्या वाढीसाठी ह्युमिक ॲसिड ड्रेन्चिंग',
-            'पांढरी माशी व तुडतुड्यांसाठी पिवळे चिकट सापळे (१५/एकर)',
-          ],
-          'badge': 'Phase 2',
-        },
-        {
-          'phaseNumber': 3,
-          'name': 'Flowering & Pest Shield',
-          'nameMr': 'फुलोरा, फळधारणा व कीड नियंत्रण',
-          'days': 'Day 41 - 70',
-          'actions': [
-            'Fertigation: 12:61:00 (Mono Ammonium Phosphate) & 0:52:34',
-            'Calcium Nitrate 3kg + Boron 250g spray for blossom drop prevention',
-            'Preventive spray: Neem oil 10,000 ppm or Mancozeb 75% WP',
-          ],
-          'actionsMr': [
-            '१२:६१:०० आणि ०:५२:३४ खतांचा डोस फुलोरा वाढीसाठी',
-            'फूलगळ थांबवण्यासाठी कॅल्शियम नायट्रेट + बोरॉन फवारणी',
-            'बुरशी व किडींसाठी निंबोळी अर्क अथवा मॅनकोझेब प्रतिबंधक फवारणी',
-          ],
-          'badge': 'Phase 3',
-        },
-        {
-          'phaseNumber': 4,
-          'name': 'Fruit Sizing, Ripening & Harvest',
-          'nameMr': 'फळ फुगवण, पक्वता व काढणी',
-          'days': 'Day 71 - 95',
-          'actions': [
-            'Potassium Sulphate (0:0:50) @ 4kg/acre for shine, weight & sweetness',
-            'Morning harvesting (06:00 AM - 10:00 AM) to maintain fruit firmness',
-            'Direct lot listing on Agrovercity Market for verified Vyapari bidding',
-          ],
-          'actionsMr': [
-            'उत्कृष्ट रंग, चमक व वजनासाठी ०:०:५० पोटॅशियम सल्फेट डोस',
-            'फळांचा टिकाऊपणा राखण्यासाठी सकाळी ६ ते १० दरम्यान तोडणी',
-            'थेट ॲग्रोव्हर्सिटी मार्केटवर लॉट नोंदवून चांगला बाजार भाव मिळवा',
-          ],
-          'badge': 'Phase 4',
-        },
-      ],
-      'serverPlan': serverPlan,
-      'serverHost': '65.20.92.22:8000',
-      'endpoint': '/v1/advisory/crop-plan',
-    };
+    return {};
   }
 
   /// 4. AI Crop Doctor (/v1/advisory/disease-scans, /v1/advisory/disease-scan)
@@ -2659,67 +2348,9 @@ class ApiService {
       }
     } catch (_) {}
 
-    final defaultScans = [
-      {
-        'id': 'scan_tomato_01',
-        'cropName': 'Roma Tomato (टोमॅटो)',
-        'detectedDisease': 'Early Blight (अल्टरनेरिया करपा)',
-        'confidence': 96.4,
-        'severity': 'Mild / Early Stage (प्राथमिक टप्पा)',
-        'severityColor': 0xFFE65100,
-        'symptoms': 'Concentric brown rings on lower leaves with yellow halo',
-        'symptomsMr': 'खालच्या पानांवर पिवळसर कडा असलेले तपकिरी गोलाकार डाग',
-        'organicRemedy': 'Trichoderma Viride @ 5ml/L spray + remove infected leaves',
-        'organicRemedyMr': 'ट्रायकोडर्मा व्हिरिडी ५ मिली/लिटर फवारणी व बाधित पाने नष्ट करा',
-        'chemicalRemedy': 'Mancozeb 75% WP @ 2.5g/L or Azoxystrobin @ 1ml/L',
-        'chemicalRemedyMr': 'मॅनकोझेब ७५% WP २.५ ग्रॅम किंवा अझॉक्सीस्ट्रोबिन १ मिली/लिटर',
-        'scannedAt': 'Today 09:30 AM',
-      },
-      {
-        'id': 'scan_onion_02',
-        'cropName': 'Nashik Red Onion (कांदा)',
-        'detectedDisease': 'Purple Blotch (जांभळा करपा रोग)',
-        'confidence': 92.8,
-        'severity': 'Low Risk (कमी धोका)',
-        'severityColor': 0xFF15803D,
-        'symptoms': 'Small water-soaked lesions that turn purplish in center',
-        'symptomsMr': 'पानांवर पांढरट-जांभळे खोलगट चट्टे',
-        'organicRemedy': 'Pseudomonas fluorescens 5g/L + Neem oil 3ml/L',
-        'organicRemedyMr': 'स्यूडोमोनास फ्लोरोसन्स ५ ग्रॅम + निंबोळी अर्क ३ मिली/लिटर',
-        'chemicalRemedy': 'Difenoconazole 25% EC (Score) @ 1ml/L',
-        'chemicalRemedyMr': 'डायफेनोकोनॅझोल २५% EC (स्कोअर) १ मिली/लिटर फवारणी',
-        'scannedAt': 'Yesterday 04:15 PM',
-      },
-      {
-        'id': 'scan_cotton_03',
-        'cropName': 'Cotton (कापूस)',
-        'detectedDisease': 'Pink Bollworm Alert (गुलाबी बोंडअळी अलर्ट)',
-        'confidence': 88.5,
-        'severity': 'Regional Alert (परिसरात सतर्कता)',
-        'severityColor': 0xFFDC2626,
-        'symptoms': 'Rosetted flowers and entry holes in developing bolls',
-        'symptomsMr': 'डोमके कळी व बोंडावर बारीक छिद्र',
-        'organicRemedy': 'Install Pheromone traps @ 5 traps/acre for mass trapping',
-        'organicRemedyMr': 'गंध सापळे ५ प्रति एकर लावा व कामगंध गोळ्या बदला',
-        'chemicalRemedy': 'Emamectin Benzoate 5% SG @ 4g/10L water',
-        'chemicalRemedyMr': 'इमामेक्टिन बेन्झोएट ५% SG ४ ग्रॅम प्रति १० लिटर पाणी',
-        'scannedAt': '2 days ago',
-      },
-    ];
-
     return {
-      'recentScans': [...serverScans, ...defaultScans],
-      'activePestAlerts': [
-        {
-          'district': 'Nashik (नाशिक)',
-          'crop': 'Tomato & Onion',
-          'alert': 'High Humidity Fungal Alert due to morning dew',
-          'alertMr': 'सकाळच्या दवामुळे करपा रोगाचा वाढता प्रादुर्भाव संभवतो.',
-          'action': 'Schedule preventive spray before rain',
-        },
-      ],
-      'serverHost': '65.20.92.22:8000',
-      'endpoint': '/v1/advisory/disease-scans',
+      'scans': serverScans,
+      'serverCount': serverScans.length,
     };
   }
 
@@ -2750,35 +2381,22 @@ class ApiService {
           final res0 = data['results'][0];
           return {
             'crop': cropName,
-            'disease': '${res0['diseaseName']} (${res0['pathogen'] ?? ''})',
-            'confidence': (((res0['confidence'] as num?)?.toDouble() ?? 0.88) * 100).roundToDouble(),
-            'severity': (res0['severity'] ?? 'Moderate').toString().toUpperCase(),
-            'prescribedSpray': '${res0['chemicalTreatment'] ?? 'Mancozeb 75% WP'} @ ${res0['dosage'] ?? '2.5 g/L'}',
-            'organicAlternative': res0['organicTreatment'] ?? 'नीम तेल 5% फवारणी',
-            'symptoms': res0['symptoms'] ?? 'पत्तियों पर भूरे गोल धब्बे',
-            'estimatedCost': '₹${res0['estimatedCost'] ?? 450}',
-            'scanId': data['scanId'] ?? 'scan_live',
+            'disease': '${res0['diseaseName'] ?? ''} (${res0['pathogen'] ?? ''})',
+            'confidence': (((res0['confidence'] as num?)?.toDouble() ?? 0.0) * 100).roundToDouble(),
+            'severity': (res0['severity'] ?? '').toString().toUpperCase(),
+            'prescribedSpray': '${res0['chemicalTreatment'] ?? ''} @ ${res0['dosage'] ?? ''}',
+            'organicAlternative': res0['organicTreatment'] ?? '',
+            'symptoms': res0['symptoms'] ?? '',
+            'estimatedCost': res0['estimatedCost'] != null ? '₹${res0['estimatedCost']}' : '',
+            'scanId': data['scanId'] ?? '',
             'scannedAt': 'Just now (Live ML Model)',
-            'verifiedBy': 'Agrovercity AI Model & ICAR Knowledge Base',
-            'serverHost': '65.20.92.22:8000',
             'endpoint': '/v1/advisory/disease-scan',
           };
         }
       }
     } catch (_) {}
 
-    return {
-      'crop': cropName,
-      'disease': 'Leaf Spot & Powdery Mildew (भुरी व ठिपके)',
-      'confidence': 97.2,
-      'severity': 'Early Stage (प्राथमिक अवस्था - पूर्ण बरी होऊ शकते)',
-      'prescribedSpray': 'Hexaconazole 5% SC @ 2ml/L + Wettable Sulphur @ 3g/L',
-      'organicAlternative': 'Cow urine (गोमूत्र) 10% + Dashparni Kadha spray',
-      'scannedAt': 'Just now',
-      'verifiedBy': 'Agrovercity AI Engine & ICAR Knowledge Base',
-      'serverHost': '65.20.92.22:8000',
-      'endpoint': '/v1/advisory/disease-scan',
-    };
+    throw ApiException('Crop diagnosis failed — please try again');
   }
 
   /// 6. Sell Produce Lots (/v1/market/lots/browse, /v1/market/lots)
@@ -2799,58 +2417,7 @@ class ApiService {
       }
     } catch (_) {}
 
-    final defaultLots = [
-      {
-        'id': 'lot_101',
-        'crop': 'Nashik Red Onion (लाल कांदा)',
-        'variety': 'Garwa / Gavran Quality',
-        'grade': 'Grade A (सुपर एक्सपोर्ट)',
-        'quantity': '40 Quintals (८० पोती)',
-        'expectedRate': '₹2,450 / Qtl',
-        'minPrice': 2350,
-        'highestBid': '₹2,480 / Qtl (By Nashik Agro Vyapari)',
-        'status': 'Bidding Open (बोली सुरू आहे)',
-        'bidsCount': 4,
-        'village': 'Dindori, Nashik (दिंडोरी)',
-        'pickupDistance': '14 km from Lasalgaon APMC',
-        'escrowSecured': true,
-        'postedDate': 'Today',
-      },
-      {
-        'id': 'lot_102',
-        'crop': 'Roma Hybrid Tomato (टोमॅटो)',
-        'variety': 'US-440 Thick Skin',
-        'grade': 'Grade A (कडक लाली)',
-        'quantity': '150 Crates (३,००० किलो)',
-        'expectedRate': '₹1,850 / Crate (20 kg)',
-        'minPrice': 1750,
-        'highestBid': '₹1,890 / Crate (Pimpalgaon Buyer)',
-        'status': 'Verified Buyer Connected',
-        'bidsCount': 6,
-        'village': 'Dindori Farm 2',
-        'pickupDistance': '8 km from Pimpalgaon APMC',
-        'escrowSecured': true,
-        'postedDate': 'Yesterday',
-      },
-      {
-        'id': 'lot_103',
-        'crop': 'Yellow Soybean JS-335',
-        'variety': 'Certified Grain 12% Moisture',
-        'grade': 'Standard Mill Quality',
-        'quantity': '25 Quintals',
-        'expectedRate': '₹4,850 / Qtl',
-        'minPrice': 4750,
-        'highestBid': '₹4,820 / Qtl',
-        'status': 'Active Bids',
-        'bidsCount': 3,
-        'village': 'Chandwad, Nashik',
-        'pickupDistance': 'Direct Farm Gate Pickup',
-        'escrowSecured': true,
-        'postedDate': '3 days ago',
-      },
-    ];
-
-    return [..._localCreatedLots, ...serverLots, ...defaultLots];
+    return [..._localCreatedLots, ...serverLots];
   }
 
   /// Create Produce Lot for certified vyaparis

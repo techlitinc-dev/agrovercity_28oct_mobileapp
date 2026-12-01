@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../models/user_model.dart';
 import '../services/api_service.dart';
+import '../services/storage_service.dart';
 import '../theme/app_colors.dart';
 
 /// Helper to render consistent Agrovercity Modal Container
@@ -145,7 +147,7 @@ Widget _buildServicesSheetWrapper({
 // ==========================================
 class FarmerCockpitSheet extends StatefulWidget {
   final String lang;
-  const FarmerCockpitSheet({super.key, this.lang = 'mr'});
+  const FarmerCockpitSheet({super.key, this.lang = 'en'});
 
   @override
   State<FarmerCockpitSheet> createState() => _FarmerCockpitSheetState();
@@ -154,11 +156,18 @@ class FarmerCockpitSheet extends StatefulWidget {
 class _FarmerCockpitSheetState extends State<FarmerCockpitSheet> {
   bool _isLoading = true;
   Map<String, dynamic> _cockpit = {};
+  UserModel? _user;
 
   @override
   void initState() {
     super.initState();
+    _loadUser();
     _loadData();
+  }
+
+  Future<void> _loadUser() async {
+    final user = await StorageService.getUser();
+    if (mounted) setState(() => _user = user);
   }
 
   Future<void> _loadData() async {
@@ -233,7 +242,7 @@ class _FarmerCockpitSheetState extends State<FarmerCockpitSheet> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              _cockpit['farmerName'] ?? 'Rajesh Kumar',
+                              _user?.name ?? '',
                               style: GoogleFonts.inter(
                                 fontSize: 15,
                                 fontWeight: FontWeight.bold,
@@ -242,7 +251,7 @@ class _FarmerCockpitSheetState extends State<FarmerCockpitSheet> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              '${_cockpit['village']}, ${_cockpit['district']}',
+                              '${_user?.village ?? ''}, ${_user?.district ?? ''}',
                               style: GoogleFonts.inter(
                                 fontSize: 11.5,
                                 color: Colors.white.withValues(alpha: 0.85),
@@ -262,7 +271,7 @@ class _FarmerCockpitSheetState extends State<FarmerCockpitSheet> {
                             const Icon(Icons.stars_rounded, color: Color(0xFF5D4037), size: 14),
                             const SizedBox(width: 4),
                             Text(
-                              '${_cockpit['agriCoins']} Coins',
+                              '${_user?.agriCoins ?? 0} Coins',
                               style: GoogleFonts.inter(
                                 fontSize: 11,
                                 fontWeight: FontWeight.bold,
@@ -278,54 +287,47 @@ class _FarmerCockpitSheetState extends State<FarmerCockpitSheet> {
 
                 const SizedBox(height: 14),
 
-                // 2x2 Telemetry Metric Grid
-                GridView.count(
-                  crossAxisCount: 2,
-                  crossAxisSpacing: 10,
-                  mainAxisSpacing: 10,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  childAspectRatio: 2.1,
-                  children: [
-                    _buildCockpitPill(
-                      label: _t(en: 'Total Land', hi: 'कुल भूमि', mr: 'एकूण जमीन'),
-                      value: '${_cockpit['landAreaAcres']} Acres',
-                      icon: Icons.landscape_outlined,
-                      color: const Color(0xFF2E7D32),
-                      bgColor: const Color(0xFFE8F5E9),
-                    ),
-                    _buildCockpitPill(
-                      label: _t(en: 'Standing Crops', hi: 'सक्रिय फसलें', mr: 'उभी पिके'),
-                      value: '${_cockpit['standingCropsCount']} Cycles',
-                      icon: Icons.eco_outlined,
-                      color: const Color(0xFFE65100),
-                      bgColor: const Color(0xFFFFF3E0),
-                    ),
-                    _buildCockpitPill(
-                      label: _t(en: 'Soil Health', hi: 'मृदा स्वास्थ्य', mr: 'माती आरोग्य'),
-                      value: '88% Optimal',
-                      icon: Icons.science_outlined,
-                      color: const Color(0xFF0288D1),
-                      bgColor: const Color(0xFFE1F5FE),
-                    ),
-                    _buildCockpitPill(
-                      label: _t(en: 'Produce Lots', hi: 'फसल लॉट', mr: 'शेतमाल लॉट'),
-                      value: '${_cockpit['activeLotsCount']} Listed',
-                      icon: Icons.sell_outlined,
-                      color: const Color(0xFF6A1B9A),
-                      bgColor: const Color(0xFFF3E5F5),
-                    ),
-                  ],
-                ),
+                // 2x2 Telemetry Metric Grid — real metricPills from
+                // GET /v1/users/me/dashboard/farmer (empty when unavailable).
+                Builder(builder: (_) {
+                  final pills = (_cockpit['metricPills'] as List?) ?? [];
+                  if (pills.isEmpty) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Text(
+                        _t(en: 'No telemetry available', hi: 'कोई टेलीमेट्री उपलब्ध नहीं', mr: 'टेलीमेट्री उपलब्ध नाही'),
+                        style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF64748B)),
+                      ),
+                    );
+                  }
+                  return GridView.count(
+                    crossAxisCount: 2,
+                    crossAxisSpacing: 10,
+                    mainAxisSpacing: 10,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    childAspectRatio: 2.1,
+                    children: pills.take(4).map<Widget>((p) {
+                      final pill = p as Map<String, dynamic>;
+                      return _buildCockpitPill(
+                        label: pill['label']?.toString() ?? '',
+                        value: pill['value']?.toString() ?? '',
+                        icon: Icons.insights_rounded,
+                        color: const Color(0xFF2E7D32),
+                        bgColor: const Color(0xFFE8F5E9),
+                      );
+                    }).toList(),
+                  );
+                }),
 
                 const SizedBox(height: 16),
 
                 // Urgent Tasks Header
                 Text(
                   _t(
-                    en: 'Today\'s Recommended Farm Tasks',
-                    hi: 'आज के अनुशंसित कृषि कार्य',
-                    mr: 'आजची नियोजित शेती कामे (Farm Tasks)',
+                    en: 'Live Farm Activity',
+                    hi: 'लाइव खेत की गतिविधि',
+                    mr: 'थेट शेती कार्यवाही',
                   ),
                   style: GoogleFonts.inter(
                     fontSize: 13.5,
@@ -335,71 +337,69 @@ class _FarmerCockpitSheetState extends State<FarmerCockpitSheet> {
                 ),
                 const SizedBox(height: 8),
 
-                if (_cockpit['urgentTasks'] != null)
-                  ...(_cockpit['urgentTasks'] as List).map((task) {
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFE8F5E9),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: const Icon(Icons.check_circle_outline_rounded,
-                                color: Color(0xFF2E7D32), size: 20),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  widget.lang == 'mr'
-                                      ? (task['titleMr'] ?? task['title'])
-                                      : task['title'],
-                                  style: GoogleFonts.inter(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  task['desc'] ?? '',
-                                  style: GoogleFonts.inter(
-                                    fontSize: 11,
-                                    color: const Color(0xFF64748B),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFEF3C7),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              task['priority'] ?? 'High',
-                              style: GoogleFonts.inter(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: const Color(0xFF92400E),
-                              ),
-                            ),
-                          ),
-                        ],
+                // Live Activity — real entries from the dashboard payload.
+                Builder(builder: (_) {
+                  final activity = (_cockpit['liveActivity'] as List?) ?? [];
+                  if (activity.isEmpty) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Text(
+                        _t(en: 'No recent activity', hi: 'कोई हालिया गतिविधि नहीं', mr: 'अलीकडील कोणतीही कार्यवाही नाही'),
+                        style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF64748B)),
                       ),
                     );
-                  }),
+                  }
+                  return Column(
+                    children: activity.take(5).map<Widget>((a) {
+                      final item = a as Map<String, dynamic>;
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFE8F5E9),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Icon(Icons.check_circle_outline_rounded,
+                                  color: Color(0xFF2E7D32), size: 20),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    item['title']?.toString() ?? '',
+                                    style: GoogleFonts.inter(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    item['timestamp']?.toString() ?? '',
+                                    style: GoogleFonts.inter(
+                                      fontSize: 11,
+                                      color: const Color(0xFF64748B),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  );
+                }),
 
                 const SizedBox(height: 12),
 
@@ -479,7 +479,7 @@ class _FarmerCockpitSheetState extends State<FarmerCockpitSheet> {
 // ==========================================
 class MyCropsSheet extends StatefulWidget {
   final String lang;
-  const MyCropsSheet({super.key, this.lang = 'mr'});
+  const MyCropsSheet({super.key, this.lang = 'en'});
 
   @override
   State<MyCropsSheet> createState() => _MyCropsSheetState();
@@ -793,7 +793,7 @@ class _MyCropsSheetState extends State<MyCropsSheet> {
 // ==========================================
 class AiCropPlanSheet extends StatefulWidget {
   final String lang;
-  const AiCropPlanSheet({super.key, this.lang = 'mr'});
+  const AiCropPlanSheet({super.key, this.lang = 'en'});
 
   @override
   State<AiCropPlanSheet> createState() => _AiCropPlanSheetState();
@@ -1115,7 +1115,7 @@ class _AiCropPlanSheetState extends State<AiCropPlanSheet> {
 // ==========================================
 class AiCropDoctorSheet extends StatefulWidget {
   final String lang;
-  const AiCropDoctorSheet({super.key, this.lang = 'mr'});
+  const AiCropDoctorSheet({super.key, this.lang = 'en'});
 
   @override
   State<AiCropDoctorSheet> createState() => _AiCropDoctorSheetState();
@@ -1431,7 +1431,7 @@ class _AiCropDoctorSheetState extends State<AiCropDoctorSheet> {
 // ==========================================
 class LiveMandiPricesSheet extends StatefulWidget {
   final String lang;
-  const LiveMandiPricesSheet({super.key, this.lang = 'mr'});
+  const LiveMandiPricesSheet({super.key, this.lang = 'en'});
 
   @override
   State<LiveMandiPricesSheet> createState() => _LiveMandiPricesSheetState();
@@ -1441,7 +1441,7 @@ class _LiveMandiPricesSheetState extends State<LiveMandiPricesSheet> {
   bool _isLoading = false;
   bool _isRefreshing = false;
   String _selectedCommodity = 'All';
-  List<Map<String, dynamic>> _mandiData = ApiService.catalogBenchmarkMandiData;
+  List<Map<String, dynamic>> _mandiData = [];
   Map<String, dynamic>? _mandiMeta;
 
   @override
@@ -1925,7 +1925,7 @@ class _LiveMandiPricesSheetState extends State<LiveMandiPricesSheet> {
 // ==========================================
 class SellProduceLotsSheet extends StatefulWidget {
   final String lang;
-  const SellProduceLotsSheet({super.key, this.lang = 'mr'});
+  const SellProduceLotsSheet({super.key, this.lang = 'en'});
 
   @override
   State<SellProduceLotsSheet> createState() => _SellProduceLotsSheetState();
@@ -2248,7 +2248,7 @@ class AllServicesHubSheet extends StatelessWidget {
 
   const AllServicesHubSheet({
     super.key,
-    this.lang = 'mr',
+    this.lang = 'en',
     required this.onSelectService,
   });
 
@@ -2438,7 +2438,7 @@ class AllServicesHubSheet extends StatelessWidget {
 }
 
 // Convenient Show Helpers
-void showFarmerCockpitSheet(BuildContext context, {String lang = 'mr'}) {
+void showFarmerCockpitSheet(BuildContext context, {String lang = 'en'}) {
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
@@ -2447,7 +2447,7 @@ void showFarmerCockpitSheet(BuildContext context, {String lang = 'mr'}) {
   );
 }
 
-void showMyCropsSheet(BuildContext context, {String lang = 'mr'}) {
+void showMyCropsSheet(BuildContext context, {String lang = 'en'}) {
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
@@ -2456,7 +2456,7 @@ void showMyCropsSheet(BuildContext context, {String lang = 'mr'}) {
   );
 }
 
-void showAiCropPlanSheet(BuildContext context, {String lang = 'mr'}) {
+void showAiCropPlanSheet(BuildContext context, {String lang = 'en'}) {
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
@@ -2465,7 +2465,7 @@ void showAiCropPlanSheet(BuildContext context, {String lang = 'mr'}) {
   );
 }
 
-void showAiCropDoctorSheet(BuildContext context, {String lang = 'mr'}) {
+void showAiCropDoctorSheet(BuildContext context, {String lang = 'en'}) {
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
@@ -2474,7 +2474,7 @@ void showAiCropDoctorSheet(BuildContext context, {String lang = 'mr'}) {
   );
 }
 
-void showLiveMandiPricesSheet(BuildContext context, {String lang = 'mr'}) {
+void showLiveMandiPricesSheet(BuildContext context, {String lang = 'en'}) {
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
@@ -2483,7 +2483,7 @@ void showLiveMandiPricesSheet(BuildContext context, {String lang = 'mr'}) {
   );
 }
 
-void showSellProduceLotsSheet(BuildContext context, {String lang = 'mr'}) {
+void showSellProduceLotsSheet(BuildContext context, {String lang = 'en'}) {
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
@@ -2494,7 +2494,7 @@ void showSellProduceLotsSheet(BuildContext context, {String lang = 'mr'}) {
 
 void showAllServicesHubSheet(
   BuildContext context, {
-  String lang = 'mr',
+  String lang = 'en',
   required Function(String serviceType) onSelectService,
 }) {
   showModalBottomSheet(

@@ -5,6 +5,7 @@ import '../models/user_model.dart';
 import '../services/api_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_colors.dart';
+import 'persona_avatar.dart';
 
 /// Shows the Profile Switcher bottom sheet modal faithfully replicating `images_reference/profile_switch/profile_switch.png`
 /// with the app theme in `images_reference/app_themeimg.jpg` and connected to `65.20.92.22:8000`.
@@ -45,6 +46,8 @@ class _ProfileSwitcherSheetState extends State<ProfileSwitcherSheet> {
   late String _activePersonaKey;
   bool _isSwitching = false;
   String? _switchingTargetKey;
+  Set<String> _linkedProfiles = {'farmer'};
+  bool _profilesLoading = true;
 
   @override
   void initState() {
@@ -58,7 +61,22 @@ class _ProfileSwitcherSheetState extends State<ProfileSwitcherSheet> {
     if (user != null && mounted) {
       setState(() {
         _activePersonaKey = user.activeProfile ?? 'farmer';
+        if (user.linkedProfiles.isNotEmpty) {
+          _linkedProfiles = user.linkedProfiles.toSet();
+        }
       });
+    }
+    try {
+      final profiles = await ApiService.getMyProfiles();
+      final linked = (profiles['linkedProfiles'] as List<dynamic>?)
+          ?.map((e) => e.toString())
+          .toSet();
+      if (linked != null && linked.isNotEmpty && mounted) {
+        setState(() => _linkedProfiles = linked);
+      }
+    } catch (_) {}
+    if (mounted) {
+      setState(() => _profilesLoading = false);
     }
   }
 
@@ -71,6 +89,15 @@ class _ProfileSwitcherSheetState extends State<ProfileSwitcherSheet> {
     });
 
     try {
+      // Link the profile first when it is not yet linked to the account —
+      // POST /v1/users/me/profiles (server maps vyapari→broker,
+      // milkVendor→dairyManager).
+      if (!_linkedProfiles.contains(persona.key) &&
+          !_linkedProfiles.contains(ApiService.serverProfileType(persona.key))) {
+        await ApiService.linkProfile(persona.key);
+        _linkedProfiles = {..._linkedProfiles, persona.key};
+      }
+
       final updatedUser = await ApiService.switchPersona(persona.key);
       if (mounted) {
         setState(() {
@@ -92,7 +119,7 @@ class _ProfileSwitcherSheetState extends State<ProfileSwitcherSheet> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'सक्रिय प्रोफाइल यशस्वीरित्या बदलले: ${persona.title} (Active Persona: ${persona.title})',
+                    'Active persona switched to ${persona.title}',
                     style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w600),
                   ),
                 ),
@@ -118,15 +145,144 @@ class _ProfileSwitcherSheetState extends State<ProfileSwitcherSheet> {
     }
   }
 
+  /// Re-fetches the server's linked profile set (after an add).
+  Future<void> _refreshLinkedProfiles() async {
+    try {
+      final profiles = await ApiService.getMyProfiles();
+      final linked = (profiles['linkedProfiles'] as List<dynamic>?)
+          ?.map((e) => e.toString())
+          .toSet();
+      if (linked != null && linked.isNotEmpty && mounted) {
+        setState(() => _linkedProfiles = linked);
+      }
+    } catch (_) {}
+  }
+
+  bool _isLinked(PersonaOption persona) =>
+      _linkedProfiles.contains(persona.key) ||
+      _linkedProfiles.contains(ApiService.serverProfileType(persona.key));
+
+  // --- ADD PERSONA (web "Enable in Profile") ---
+
+  Widget _buildAddPersonaTile() {
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: _isSwitching ? null : _showAddPersonaSheet,
+          borderRadius: BorderRadius.circular(16),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF6FCF8),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: const Color(0xFF86C79A),
+                width: 1.2,
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEAF7EE),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: const Color(0xFFA5D6A7)),
+                  ),
+                  child: const Icon(
+                    Icons.add_rounded,
+                    color: Color(0xFF2E7D32),
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Add Persona',
+                        style: GoogleFonts.inter(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF14532D),
+                        ),
+                      ),
+                      Text(
+                        'Link a new role to your account',
+                        style: GoogleFonts.inter(
+                          fontSize: 11,
+                          color: const Color(0xFF64748B),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: Color(0xFF2E7D32),
+                  size: 20,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showAddPersonaSheet() async {
+    final added = await showModalBottomSheet<PersonaOption>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _AddPersonaSheet(
+        linkedProfiles: _linkedProfiles,
+        excludeKey: _activePersonaKey,
+      ),
+    );
+    if (added != null) {
+      await _refreshLinkedProfiles();
+      if (mounted) {
+        setState(() => _linkedProfiles = {..._linkedProfiles, added.key});
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: const Color(0xFF1B5E20),
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            content: Row(
+              children: [
+                const Icon(Icons.check_circle_outline, color: Colors.white, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Persona added: ${added.title} — tap it to activate',
+                    style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final mediaQuery = MediaQuery.of(context);
     final maxHeight = mediaQuery.size.height * 0.90;
     final currentPersona = PersonaOption.findByKey(_activePersonaKey);
 
-    // List of selectable personas (excluding the active one or showing all with radio buttons)
+    // Only LINKED personas appear in the switch list — new personas are
+    // added via "+ Add Persona" and then show up here.
     final otherPersonas = PersonaOption.allPersonas
-        .where((p) => p.key != currentPersona.key)
+        .where((p) => p.key != currentPersona.key && _isLinked(p))
         .toList();
 
     return Container(
@@ -265,12 +421,45 @@ class _ProfileSwitcherSheetState extends State<ProfileSwitcherSheet> {
 
                       const SizedBox(height: 12),
 
-                      // --- B. List of Persona Options to Switch to ---
-                      ...otherPersonas.map((persona) {
-                        final isThisSwitching =
-                            _isSwitching && _switchingTargetKey == persona.key;
-                        return _buildPersonaItemTile(persona, isThisSwitching);
-                      }),
+                      // --- B. Linked personas only (add via + Add Persona) ---
+                      if (_profilesLoading)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 20),
+                          child: Center(
+                            child: SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.2,
+                                color: AppColors.primaryGreen,
+                              ),
+                            ),
+                          ),
+                        )
+                      else if (otherPersonas.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 14),
+                          child: Text(
+                            'No other personas yet. Tap "+ Add Persona" below to link one.',
+                            textAlign: TextAlign.center,
+                            style: GoogleFonts.inter(
+                              fontSize: 12,
+                              color: const Color(0xFF64748B),
+                            ),
+                          ),
+                        )
+                      else
+                        ...otherPersonas.map((persona) {
+                          final isThisSwitching =
+                              _isSwitching && _switchingTargetKey == persona.key;
+                          return _buildPersonaItemTile(persona, isThisSwitching);
+                        }),
+
+                      const SizedBox(height: 4),
+
+                      // --- C. Add Persona (web "Enable in Profile") ---
+                      _buildAddPersonaTile(),
                     ],
                   ),
                 ),
@@ -296,28 +485,12 @@ class _ProfileSwitcherSheetState extends State<ProfileSwitcherSheet> {
       ),
       child: Row(
         children: [
-          // Left Persona Avatar / Icon
-          Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              color: const Color(0xFFC8E6C9),
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.primaryGreen.withValues(alpha: 0.15),
-                  blurRadius: 6,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Center(
-              child: Icon(
-                persona.icon,
-                color: const Color(0xFF14532D),
-                size: 30,
-              ),
-            ),
+          // Left Persona Face (reference portrait with white ring)
+          PersonaAvatar(
+            persona: persona,
+            size: 52,
+            ringColor: Colors.white,
+            ringWidth: 2,
           ),
           const SizedBox(width: 14),
 
@@ -437,21 +610,11 @@ class _ProfileSwitcherSheetState extends State<ProfileSwitcherSheet> {
             ),
             child: Row(
               children: [
-                // Left Pastel Icon Square
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: persona.iconBgColor,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Center(
-                    child: Icon(
-                      persona.icon,
-                      color: persona.iconColor,
-                      size: 24,
-                    ),
-                  ),
+                // Left Persona Face (reference portrait, accent ring)
+                PersonaAvatar(
+                  persona: persona,
+                  size: 44,
+                  ringWidth: 1.6,
                 ),
                 const SizedBox(width: 14),
 
@@ -483,7 +646,8 @@ class _ProfileSwitcherSheetState extends State<ProfileSwitcherSheet> {
                   ),
                 ),
 
-                // Radio Button Indicator or Spinner
+                // Radio Button Indicator or Spinner (every listed persona
+                // is linked — activation happens on tap)
                 if (isSwitchingThis)
                   const SizedBox(
                     width: 22,
@@ -508,6 +672,244 @@ class _ProfileSwitcherSheetState extends State<ProfileSwitcherSheet> {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Add Persona" picker — lists personas not yet linked to the account
+/// (web `/profiles` "Enable in Profile"). Linking via
+/// POST /v1/users/me/profiles; adding does NOT switch the active persona.
+class _AddPersonaSheet extends StatefulWidget {
+  final Set<String> linkedProfiles;
+  final String excludeKey;
+
+  const _AddPersonaSheet({
+    required this.linkedProfiles,
+    required this.excludeKey,
+  });
+
+  @override
+  State<_AddPersonaSheet> createState() => _AddPersonaSheetState();
+}
+
+class _AddPersonaSheetState extends State<_AddPersonaSheet> {
+  late Set<String> _linked;
+  String? _addingKey;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _linked = {...widget.linkedProfiles};
+  }
+
+  bool _isLinked(PersonaOption persona) =>
+      _linked.contains(persona.key) ||
+      _linked.contains(ApiService.serverProfileType(persona.key));
+
+  Future<void> _enable(PersonaOption persona) async {
+    if (_addingKey != null) return;
+    setState(() {
+      _addingKey = persona.key;
+      _error = null;
+    });
+    try {
+      await ApiService.linkProfile(persona.key);
+      if (mounted) {
+        setState(() => _linked = {..._linked, persona.key});
+        Navigator.of(context).pop(persona);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _addingKey = null;
+          _error = 'Failed to add persona: $e';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final available = PersonaOption.allPersonas
+        .where((p) => p.key != widget.excludeKey && !_isLinked(p))
+        .toList();
+
+    return Container(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(context).size.height * 0.75,
+      ),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                margin: const EdgeInsets.only(top: 10, bottom: 8),
+                width: 48,
+                height: 4.5,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFCBD5E1),
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 6, 12, 10),
+              child: Row(
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEAF7EE),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(Icons.person_add_alt_1_rounded,
+                        color: Color(0xFF1E7B44), size: 20),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Add Persona',
+                      style: GoogleFonts.inter(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: const Color(0xFF14532D),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded,
+                        color: Color(0xFF0F172A), size: 24),
+                    splashRadius: 20,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ),
+
+            // Error banner
+            if (_error != null) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF2F2),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFFCA5A5)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.error_outline,
+                          color: AppColors.errorRed, size: 18),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(_error!,
+                            style: GoogleFonts.inter(
+                                fontSize: 12, color: AppColors.errorRed)),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+
+            Flexible(
+              child: available.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.all(28),
+                      child: Text(
+                        'All personas are already linked to your account.',
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.inter(
+                          fontSize: 13,
+                          color: const Color(0xFF64748B),
+                        ),
+                      ),
+                    )
+                  : ListView.builder(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                      itemCount: available.length,
+                      itemBuilder: (context, index) {
+                        final persona = available[index];
+                        final isAdding = _addingKey == persona.key;
+                        return Container(
+                          margin: const EdgeInsets.only(top: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                          ),
+                          child: Material(
+                            color: Colors.transparent,
+                            borderRadius: BorderRadius.circular(16),
+                            child: ListTile(
+                            onTap: isAdding ? null : () => _enable(persona),
+                            leading: PersonaAvatar(persona: persona, size: 42),
+                            title: Text(
+                              persona.title,
+                              style: GoogleFonts.inter(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFF0F172A),
+                              ),
+                            ),
+                            subtitle: Text(
+                              persona.subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.inter(
+                                fontSize: 11.5,
+                                color: const Color(0xFF64748B),
+                              ),
+                            ),
+                            trailing: isAdding
+                                ? const SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2.2,
+                                        color: AppColors.primaryGreen),
+                                  )
+                                : Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFEAF7EE),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                          color: const Color(0xFFA5D6A7)),
+                                    ),
+                                    child: Text(
+                                      'Enable in Profile',
+                                      style: GoogleFonts.inter(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: const Color(0xFF2E7D32),
+                                      ),
+                                    ),
+                                  ),
+                              ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
         ),
       ),
     );

@@ -3,20 +3,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../models/kyc_model.dart';
+import '../models/persona_option.dart';
 import '../models/user_model.dart';
 import '../services/api_service.dart';
+import '../services/storage_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/kyc_verification_card.dart';
-import 'home_screen.dart';
+import 'login_screen.dart';
 
 class RegistrationWizardScreen extends StatefulWidget {
   final VoidCallback onSwitchToLogin;
-  final bool? enableKyc;
 
   const RegistrationWizardScreen({
     super.key,
     required this.onSwitchToLogin,
-    this.enableKyc,
   });
 
   @override
@@ -24,14 +24,13 @@ class RegistrationWizardScreen extends StatefulWidget {
 }
 
 class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
-  // Configurable Wizard Pipeline
-  late bool _enableKyc;
+  // Wizard Pipeline (KYC is a fixed step — mainfeatures.md §2.1)
   WizardStepType _currentStepType = WizardStepType.mobileOtp;
   KycVerificationResult? _kycResult;
 
   // Step 1 Controllers & States
-  final TextEditingController _nameController = TextEditingController(text: 'Ram Singh');
-  final TextEditingController _phoneController = TextEditingController(text: '9823456789');
+  final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _otpController = TextEditingController();
   String _selectedState = 'Maharashtra';
   List<String> _states = ['Maharashtra', 'Madhya Pradesh', 'Gujarat', 'Punjab', 'Uttar Pradesh'];
@@ -42,60 +41,66 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
   Timer? _countdownTimer;
 
   // Step 2 Controllers & States
-  final TextEditingController _mpinController = TextEditingController(text: '1234');
-  final TextEditingController _confirmMpinController = TextEditingController(text: '1234');
+  final TextEditingController _mpinController = TextEditingController();
+  final TextEditingController _confirmMpinController = TextEditingController();
   bool _obscureMpin = true;
   bool _obscureConfirmMpin = true;
 
+  // Multi-persona selection at registration (mainfeatures.md §2.1).
+  // One account, multiple personas — farmer is the default primary.
+  final Set<String> _selectedPersonas = {'farmer'};
+
   // Step 3 Controllers & States
-  final TextEditingController _villageController = TextEditingController(text: 'Pimpalgaon');
-  final TextEditingController _tehsilController = TextEditingController(text: 'Niphad');
-  final TextEditingController _districtController = TextEditingController(text: 'Nashik');
+  final TextEditingController _villageController = TextEditingController();
+  final TextEditingController _tehsilController = TextEditingController();
+  final TextEditingController _districtController = TextEditingController();
   double _landAreaAcres = 3.5;
 
-  String _selectedSoilType = 'काली मिट्टी (Black Cotton)';
+  String _selectedSoilType = 'Black Cotton';
   final List<String> _soilTypes = [
-    'काली मिट्टी (Black Cotton)',
-    'लाल मिट्टी (Red Loamy)',
-    'रेतीली मिट्टी (Sandy Loam)',
-    'जलोढ़ मिट्टी (Alluvial)',
+    'Black Cotton',
+    'Red Loamy',
+    'Sandy Loam',
+    'Alluvial',
   ];
 
-  String _selectedIrrigation = 'ड्रिप सिंचाई (Drip)';
+  String _selectedIrrigation = 'Drip';
   final List<String> _irrigationTypes = [
-    'ड्रिप सिंचाई (Drip)',
-    'स्प्रिंकलर (Sprinkler)',
-    'नहर (Canal)',
-    'बोरवेल (Borewell)',
-    'वर्षा आधारित (Rainfed)',
+    'Drip',
+    'Sprinkler',
+    'Canal',
+    'Borewell',
+    'Rainfed',
   ];
 
-  final Set<String> _selectedCrops = {'Tomato (टमाटर)', 'Wheat (गेहूं)', 'Onion (प्याज)'};
+  final Set<String> _selectedCrops = {'Tomato', 'Wheat', 'Onion'};
   final List<String> _crops = [
-    'Tomato (टमाटर)',
-    'Wheat (गेहूं)',
-    'Onion (प्याज)',
-    'Grapes (अंगूर)',
-    'Cotton (कपास)',
-    'Soybean (सोयाबीन)',
-    'Sugarcane (गन्ना)',
-    'Pomegranate (अनार)',
-    'Maize (मक्का)',
+    'Tomato',
+    'Wheat',
+    'Onion',
+    'Grapes',
+    'Cotton',
+    'Soybean',
+    'Sugarcane',
+    'Pomegranate',
+    'Maize',
   ];
 
   // General States
   bool _isLoading = false;
   String? _errorMessage;
   String? _createdAccessToken;
+  bool _registrationProfileSubmitted = false;
+  String? _registrationStatus;
 
   @override
   void initState() {
     super.initState();
-    _enableKyc = widget.enableKyc ?? AppFeatureConfig.enableKyc;
     _loadStates();
   }
 
-  /// Configurable wizard pipeline: dynamically adapts based on _enableKyc feature flag
+  /// Wizard pipeline: Mobile → MPIN → KYC → Farm Details
+  /// (KYC is a fixed step — mainfeatures.md §2.1)
   List<WizardStepDefinition> get _activeSteps {
     int counter = 1;
     final list = <WizardStepDefinition>[];
@@ -118,16 +123,14 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
     ));
     counter++;
 
-    if (_enableKyc) {
-      list.add(const WizardStepDefinition(
-        type: WizardStepType.kyc,
-        id: 'step_kyc',
-        titleHi: 'ई-केवाईसी (e-KYC)',
-        titleEn: 'e-KYC',
-        titleMr: 'ई-केवायसी',
-        isOptional: true,
-      ));
-    }
+    list.add(const WizardStepDefinition(
+      type: WizardStepType.kyc,
+      id: 'step_kyc',
+      titleHi: 'ई-केवाईसी (e-KYC)',
+      titleEn: 'e-KYC',
+      titleMr: 'ई-केवायसी',
+      isOptional: true,
+    ));
 
     list.add(WizardStepDefinition(
       type: WizardStepType.farmDetails,
@@ -184,11 +187,11 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
     final phone = _phoneController.text.trim();
 
     if (name.isEmpty) {
-      setState(() => _errorMessage = 'कृपया किसान का पूरा नाम दर्ज करें (Enter full name)');
+      setState(() => _errorMessage = 'Please enter your full name');
       return;
     }
     if (phone.length < 10) {
-      setState(() => _errorMessage = 'कृपया वैध 10-अंकीय मोबाइल नंबर दर्ज करें (Enter 10-digit number)');
+      setState(() => _errorMessage = 'Please enter a valid 10-digit mobile number');
       return;
     }
 
@@ -223,7 +226,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
     final otp = _otpController.text.trim();
 
     if (otp.length < 4 || _otpSessionId == null) {
-      setState(() => _errorMessage = 'कृपया 4-अंकीय OTP दर्ज करें (Enter 4-digit OTP)');
+      setState(() => _errorMessage = 'Please enter the 4-digit OTP');
       return;
     }
 
@@ -243,8 +246,6 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
         _currentStepType = WizardStepType.mpin;
         _isLoading = false;
         _errorMessage = null;
-        if (_mpinController.text.isEmpty) _mpinController.text = '1234';
-        if (_confirmMpinController.text.isEmpty) _confirmMpinController.text = '1234';
       });
     } catch (e) {
       setState(() {
@@ -255,29 +256,47 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
   }
 
   // Action: Step 2 Save MPIN & Route to KYC (if enabled) or directly to Farm Details
-  void _handleSaveMpin() {
+  Future<void> _handleSaveMpin() async {
     final mpin = _mpinController.text.trim();
     final confirm = _confirmMpinController.text.trim();
 
     if (mpin.length != 4) {
-      setState(() => _errorMessage = 'कृपया 4-अंकीय MPIN बनाएं (MPIN must be 4 digits)');
+      setState(() => _errorMessage = 'Please create a 4-digit MPIN');
       return;
     }
 
     if (mpin != confirm) {
-      setState(() => _errorMessage = 'दोनों MPIN मेल नहीं खाते हैं (MPINs do not match)');
+      setState(() => _errorMessage = 'MPINs do not match');
       return;
     }
 
     setState(() {
-      // Architectural Isolation: route to KYC if enabled, else directly to farm details
-      if (_enableKyc) {
-        _currentStepType = WizardStepType.kyc;
-      } else {
-        _currentStepType = WizardStepType.farmDetails;
-      }
+      // KYC is a fixed wizard step (mainfeatures.md §2.1)
+      _currentStepType = WizardStepType.kyc;
       _errorMessage = null;
     });
+
+    // Best-effort: submit the registration profile with the MPIN right away
+    // (POST /v1/auth/registration/profile) using the onboarding token from
+    // the OTP step. Failure is non-blocking — Path A onboard at the final
+    // step remains the fallback.
+    try {
+      final status = await ApiService.submitRegistrationProfile(
+        name: _nameController.text.trim(),
+        persona: 'farmer',
+        personas: _selectedPersonas.toList(),
+        state: _selectedState,
+        district: _districtController.text.trim().isNotEmpty
+            ? _districtController.text.trim()
+            : 'Nashik',
+        village: _villageController.text.trim(),
+        language: 'en',
+        farmSizeAcres: _landAreaAcres,
+        mpin: mpin,
+      );
+      _registrationProfileSubmitted = true;
+      _registrationStatus = status;
+    } catch (_) {}
   }
 
   // Action: Modular KYC Step Verified Callback
@@ -297,7 +316,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'पहचान सत्यापन पूर्ण: ${result.maskedAadhaar}',
+                  'Identity verified: ${result.maskedAadhaar}',
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
               ),
@@ -321,7 +340,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
   Future<void> _handleCompleteRegistration() async {
     final village = _villageController.text.trim();
     if (village.isEmpty) {
-      setState(() => _errorMessage = 'कृपया गाँव का नाम दर्ज करें (Enter village name)');
+      setState(() => _errorMessage = 'Please enter your village name');
       return;
     }
 
@@ -342,16 +361,15 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
             : 'Nashik',
         village: village,
         farmSizeAcres: _landAreaAcres,
-        language: 'hi',
+        language: 'en',
       );
 
       _createdAccessToken = auth.accessToken;
 
       // 2. Update farm details (Soil, Irrigation, Crops, Tehsil)
-      UserModel updatedUser = auth.user;
       if (_createdAccessToken != null) {
         try {
-          updatedUser = await ApiService.updateProfile(
+          await ApiService.updateProfile(
             accessToken: _createdAccessToken!,
             tehsil: _tehsilController.text.trim(),
             village: village,
@@ -367,6 +385,37 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
         }
       }
 
+      // 3. Persona setup during onboarding — PUT /v1/users/me/persona-setup
+      try {
+        await ApiService.personaSetup(
+          profiles: _selectedPersonas.toList(),
+          primaryProfile: 'farmer',
+          village: village,
+          tehsil: _tehsilController.text.trim(),
+          district: _districtController.text.trim(),
+          landAreaAcres: _landAreaAcres,
+          soilType: _selectedSoilType,
+          irrigationType: _selectedIrrigation,
+        );
+      } catch (_) {}
+
+      // 4. Complete the registration lifecycle when the profile was submitted
+      // during the MPIN step — POST /v1/auth/registration/complete with the
+      // live KYC session id (time-boxed; Path A onboard above is the fallback).
+      if (_registrationProfileSubmitted &&
+          _registrationStatus == 'pendingKyc') {
+        final kycSessionId = _kycResult?.transactionId;
+        if (kycSessionId != null && kycSessionId.startsWith('kycs_')) {
+          await ApiService.completeRegistration(sessionId: kycSessionId);
+        }
+      }
+
+      // 5. Web-flow parity (http://65.20.92.22:5173/): after registration the
+      // fresh user is logged out and lands on the Login tab — they sign in
+      // with the phone + MPIN they just created. Clear the auto-created
+      // session so the next cold start also routes to Login (not dashboard).
+      await StorageService.clearAll();
+
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -375,9 +424,11 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
               children: [
                 Icon(Icons.check_circle, color: Colors.white),
                 SizedBox(width: 10),
-                Text(
-                  'पंजीकरण सफलतापूर्वक पूर्ण हुआ! (Registration Complete)',
-                  style: TextStyle(fontWeight: FontWeight.bold),
+                Expanded(
+                  child: Text(
+                    'Registration successful! Please login with your MPIN.',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
                 ),
               ],
             ),
@@ -386,7 +437,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
 
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(
-            builder: (_) => HomeScreen(user: updatedUser),
+            builder: (_) => const LoginScreen(),
           ),
         );
       }
@@ -406,21 +457,21 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text(
-          'अन्य फसल जोड़ें (Add Crop)',
+          'Add Crop',
           style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 16),
         ),
         content: TextField(
           controller: controller,
           autofocus: true,
           decoration: InputDecoration(
-            hintText: 'e.g. Mustard (सरसों), Cotton',
+            hintText: 'e.g. Mustard, Cotton',
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
           ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('रद्द करें (Cancel)'),
+            child: const Text('Cancel'),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
@@ -439,7 +490,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                 Navigator.pop(ctx);
               }
             },
-            child: const Text('जोड़ें (Add)', style: TextStyle(color: Colors.white)),
+            child: const Text('Add', style: TextStyle(color: Colors.white)),
           ),
         ],
       ),
@@ -453,11 +504,6 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
       children: [
         // Modular Decoupled Stepper Bar
         _buildStepperBar(),
-
-        const SizedBox(height: 14),
-
-        // Interactive Feature Flag Switcher (Proves Decoupled Architecture)
-        _buildFeatureFlagToggle(),
 
         const SizedBox(height: 16),
 
@@ -500,56 +546,6 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
         else
           _buildStep3FarmAndCrops(),
       ],
-    );
-  }
-
-  // --- FEATURE FLAG TOGGLE PILL ---
-  Widget _buildFeatureFlagToggle() {
-    return Center(
-      child: InkWell(
-        onTap: () {
-          setState(() {
-            _enableKyc = !_enableKyc;
-            AppFeatureConfig.enableKyc = _enableKyc;
-            // If currently on KYC and disabled, safely advance to farm details
-            if (!_enableKyc && _currentStepType == WizardStepType.kyc) {
-              _currentStepType = WizardStepType.farmDetails;
-            }
-          });
-        },
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-          decoration: BoxDecoration(
-            color: _enableKyc ? AppColors.emeraldLight : const Color(0xFFF1F5F9),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: _enableKyc ? AppColors.emeraldBorder : AppColors.borderLight,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                _enableKyc ? Icons.toggle_on_rounded : Icons.toggle_off_rounded,
-                size: 20,
-                color: _enableKyc ? AppColors.emeraldGreen : AppColors.textPlaceholder,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                _enableKyc
-                    ? 'ENABLE_KYC = true (KYC चरण सक्रिय)'
-                    : 'ENABLE_KYC = false (बायपास - शून्य निर्भरता)',
-                style: GoogleFonts.inter(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: _enableKyc ? AppColors.emeraldDark : AppColors.textMuted,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 
@@ -631,10 +627,10 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
 
     // Modular step pill: ई-केवाईसी (e-KYC) marked as वैकल्पिक / Optional
     final String label = stepDef.isOptional
-        ? 'ई-केवाईसी (वैकल्पिक)'
-        : (stepDef.titleHi.length > 15
-            ? '${stepDef.titleHi.substring(0, 13)}...'
-            : stepDef.titleHi);
+        ? 'e-KYC (Optional)'
+        : (stepDef.titleEn.length > 15
+            ? '${stepDef.titleEn.substring(0, 13)}...'
+            : stepDef.titleEn);
 
     return InkWell(
       onTap: () => setState(() {
@@ -672,7 +668,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
   // --- MODULAR KYC STEP VIEW ---
   Widget _buildStepKyc() {
     return KycVerificationCard(
-      currentLanguage: 'hi',
+      currentLanguage: 'en',
       onVerified: _handleKycVerified,
       onSkip: _handleKycSkipped,
     );
@@ -700,7 +696,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'मोबाइल नंबर सत्यापन (OTP)',
+                  'Mobile Number Verification (OTP)',
                   style: GoogleFonts.notoSansDevanagari(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
@@ -708,7 +704,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                   ),
                 ),
                 Text(
-                  'कृपया अपना नाम और मोबाइल नंबर दर्ज करें',
+                  'Please enter your name and mobile number',
                   style: GoogleFonts.notoSansDevanagari(
                     fontSize: 12,
                     color: AppColors.textMuted,
@@ -723,7 +719,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
 
         // Full Name
         Text(
-          'किसान का पूरा नाम (Full Name) *',
+          'Full Name *',
           style: GoogleFonts.notoSansDevanagari(
             fontSize: 13,
             fontWeight: FontWeight.bold,
@@ -747,9 +743,13 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                 child: TextField(
                   controller: _nameController,
                   style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 15),
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     border: InputBorder.none,
-                    hintText: 'Ram Singh',
+                    hintText: 'Enter your full name',
+                    hintStyle: GoogleFonts.notoSansDevanagari(
+                      fontSize: 13,
+                      color: AppColors.textPlaceholder,
+                    ),
                     isDense: true,
                   ),
                 ),
@@ -762,7 +762,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
 
         // State Dropdown
         Text(
-          'राज्य (State) *',
+          'State *',
           style: GoogleFonts.notoSansDevanagari(
             fontSize: 13,
             fontWeight: FontWeight.bold,
@@ -803,7 +803,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
 
         // Mobile Number with Flag
         Text(
-          'मोबाइल नंबर (Mobile Number) *',
+          'Mobile Number *',
           style: GoogleFonts.notoSansDevanagari(
             fontSize: 13,
             fontWeight: FontWeight.bold,
@@ -843,9 +843,14 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                     fontSize: 15,
                     letterSpacing: 1.2,
                   ),
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     border: InputBorder.none,
-                    hintText: '9823456789',
+                    hintText: 'Enter 10-digit mobile number',
+                    hintStyle: GoogleFonts.notoSansDevanagari(
+                      fontSize: 13,
+                      color: AppColors.textPlaceholder,
+                      letterSpacing: 0,
+                    ),
                     isDense: true,
                   ),
                 ),
@@ -872,7 +877,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      '4-अंकीय OTP दर्ज करें:',
+                      'Enter 4-digit OTP:',
                       style: GoogleFonts.notoSansDevanagari(
                         fontSize: 13,
                         fontWeight: FontWeight.bold,
@@ -881,8 +886,8 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                     ),
                     Text(
                       _resendCountdown > 0
-                          ? 'पुन: भेजें ($_resendCountdown s)'
-                          : 'पुन: OTP भेजें',
+                          ? 'Resend (${_resendCountdown}s)'
+                          : 'Resend OTP',
                       style: GoogleFonts.notoSansDevanagari(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -918,10 +923,14 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                             FilteringTextInputFormatter.digitsOnly,
                             LengthLimitingTextInputFormatter(6),
                           ],
-                          decoration: const InputDecoration(
+                          decoration: InputDecoration(
                             border: InputBorder.none,
-                            hintText: '1 2 3 4',
-                            hintStyle: TextStyle(letterSpacing: 6, color: AppColors.textPlaceholder),
+                            hintText: 'OTP',
+                            hintStyle: GoogleFonts.inter(
+                              letterSpacing: 4,
+                              color: AppColors.textPlaceholder,
+                              fontSize: 15,
+                            ),
                             isDense: true,
                           ),
                         ),
@@ -1005,8 +1014,8 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                       const SizedBox(width: 8),
                       Text(
                         _otpSent
-                            ? '✓ OTP सत्यापित करें और आगे बढ़ें →'
-                            : 'OTP भेजें (Send OTP) →',
+                            ? '✓ Verify OTP & Continue →'
+                            : 'Send OTP →',
                         style: GoogleFonts.notoSansDevanagari(
                           fontSize: 15,
                           fontWeight: FontWeight.bold,
@@ -1025,7 +1034,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
           child: TextButton(
             onPressed: widget.onSwitchToLogin,
             child: Text(
-              'पहले से खाता है? सीधा लॉगिन करें →',
+              'Already have an account? Login →',
               style: GoogleFonts.notoSansDevanagari(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -1060,7 +1069,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'सुरक्षित 4-अंकीय MPIN सेट करें',
+                  'Set a Secure 4-Digit MPIN',
                   style: GoogleFonts.notoSansDevanagari(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
@@ -1068,7 +1077,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                   ),
                 ),
                 Text(
-                  'लॉगिन के लिए अपना 4-अंकीय गुप्त पिन बनाएं',
+                  'Create your 4-digit secret PIN for login',
                   style: GoogleFonts.notoSansDevanagari(
                     fontSize: 12,
                     color: AppColors.textMuted,
@@ -1083,7 +1092,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
 
         // Field 1: Create MPIN
         Text(
-          '4-अंकीय नया MPIN बनाएं (Create MPIN) *',
+          'Create New 4-Digit MPIN *',
           style: GoogleFonts.notoSansDevanagari(
             fontSize: 13,
             fontWeight: FontWeight.bold,
@@ -1128,7 +1137,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                   ],
                   decoration: const InputDecoration(
                     border: InputBorder.none,
-                    hintText: '4-अंकीय MPIN दर्ज करें (e.g. 1234)',
+                    hintText: 'Enter 4-digit MPIN (e.g. 1234)',
                     hintStyle: TextStyle(letterSpacing: 0, fontSize: 13, color: AppColors.textPlaceholder),
                     isDense: true,
                   ),
@@ -1146,7 +1155,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
 
         // Field 2: Confirm MPIN
         Text(
-          'MPIN दोबारा दर्ज करें (Confirm MPIN) *',
+          'Confirm MPIN *',
           style: GoogleFonts.notoSansDevanagari(
             fontSize: 13,
             fontWeight: FontWeight.bold,
@@ -1191,7 +1200,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                   ],
                   decoration: const InputDecoration(
                     border: InputBorder.none,
-                    hintText: 'वही MPIN दोबारा दर्ज करें',
+                    hintText: 'Re-enter the same MPIN',
                     hintStyle: TextStyle(letterSpacing: 0, fontSize: 13, color: AppColors.textPlaceholder),
                     isDense: true,
                   ),
@@ -1203,6 +1212,82 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
               ),
             ],
           ),
+        ),
+
+        const SizedBox(height: 20),
+
+        // Multi-persona selection (mainfeatures.md §2.1): one account,
+        // multiple personas. Farmer stays the primary persona.
+        Text(
+          'Select Your Personas *',
+          style: GoogleFonts.notoSansDevanagari(
+            fontSize: 13,
+            fontWeight: FontWeight.bold,
+            color: AppColors.textDark,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'One account, multiple profiles — switch anytime from the Profile Switcher',
+          style: GoogleFonts.notoSansDevanagari(
+            fontSize: 11,
+            color: AppColors.textMuted,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: PersonaOption.allPersonas.map((persona) {
+            final selected = _selectedPersonas.contains(persona.key);
+            final isPrimary = persona.key == 'farmer';
+            return InkWell(
+              onTap: () {
+                setState(() {
+                  if (selected) {
+                    // Keep at least one persona; farmer is the primary
+                    if (_selectedPersonas.length > 1) {
+                      _selectedPersonas.remove(persona.key);
+                    }
+                  } else {
+                    _selectedPersonas.add(persona.key);
+                  }
+                });
+              },
+              borderRadius: BorderRadius.circular(12),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: selected ? persona.iconBgColor : Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: selected ? persona.iconColor : const Color(0xFFD6E2DB),
+                    width: selected ? 1.5 : 1.0,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      selected ? Icons.check_circle_rounded : persona.icon,
+                      size: 16,
+                      color: selected ? persona.iconColor : AppColors.textMuted,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      isPrimary ? '${persona.title} ★' : persona.title,
+                      style: GoogleFonts.inter(
+                        fontSize: 11.5,
+                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                        color: selected ? persona.iconColor : AppColors.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }).toList(),
         ),
 
         const SizedBox(height: 24),
@@ -1234,7 +1319,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                 const Icon(Icons.lock_outline_rounded, color: Colors.white, size: 20),
                 const SizedBox(width: 8),
                 Text(
-                  '🔒 MPIN सहेजें और आगे बढ़ें →',
+                  '🔒 Save MPIN & Continue →',
                   style: GoogleFonts.notoSansDevanagari(
                     fontSize: 15,
                     fontWeight: FontWeight.bold,
@@ -1252,7 +1337,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
           child: TextButton(
             onPressed: widget.onSwitchToLogin,
             child: Text(
-              'पहले से खाता है? सीधा लॉगिन करें →',
+              'Already have an account? Login →',
               style: GoogleFonts.notoSansDevanagari(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -1287,7 +1372,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'खेत व फसल का विवरण',
+                  'Farm & Crop Details',
                   style: GoogleFonts.notoSansDevanagari(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
@@ -1295,7 +1380,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                   ),
                 ),
                 Text(
-                  'भूमि का आकार और उगाई जाने वाली फसलें चुनें',
+                  'Select your land size and crops grown',
                   style: GoogleFonts.notoSansDevanagari(
                     fontSize: 12,
                     color: AppColors.textMuted,
@@ -1323,7 +1408,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'पहचान सत्यापित: ${_kycResult!.maskedAadhaar} (e-KYC Verified)',
+                    'e-KYC Verified: ${_kycResult!.maskedAadhaar}',
                     style: GoogleFonts.notoSansDevanagari(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
@@ -1347,7 +1432,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'गाँव (Village) *',
+                    'Village *',
                     style: GoogleFonts.notoSansDevanagari(
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
@@ -1371,7 +1456,15 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                           child: TextField(
                             controller: _villageController,
                             style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w600),
-                            decoration: const InputDecoration(border: InputBorder.none, isDense: true),
+                            decoration: InputDecoration(
+                              border: InputBorder.none,
+                              hintText: 'Enter village',
+                              hintStyle: GoogleFonts.notoSansDevanagari(
+                                fontSize: 12,
+                                color: AppColors.textPlaceholder,
+                              ),
+                              isDense: true,
+                            ),
                           ),
                         ),
                       ],
@@ -1389,7 +1482,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'तहसील (Tehsil)',
+                    'Tehsil',
                     style: GoogleFonts.notoSansDevanagari(
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
@@ -1413,7 +1506,15 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                           child: TextField(
                             controller: _tehsilController,
                             style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w600),
-                            decoration: const InputDecoration(border: InputBorder.none, isDense: true),
+                            decoration: InputDecoration(
+                              border: InputBorder.none,
+                              hintText: 'Enter tehsil',
+                              hintStyle: GoogleFonts.notoSansDevanagari(
+                                fontSize: 12,
+                                color: AppColors.textPlaceholder,
+                              ),
+                              isDense: true,
+                            ),
                           ),
                         ),
                       ],
@@ -1432,7 +1533,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
-              'खेत का क्षेत्रफल (Land Area):',
+              'Land Area:',
               style: GoogleFonts.notoSansDevanagari(
                 fontSize: 13,
                 fontWeight: FontWeight.bold,
@@ -1446,7 +1547,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                 borderRadius: BorderRadius.circular(16),
               ),
               child: Text(
-                '${_landAreaAcres.toStringAsFixed(1)} एकड़ (Acres)',
+                '${_landAreaAcres.toStringAsFixed(1)} Acres',
                 style: GoogleFonts.notoSansDevanagari(
                   fontSize: 12,
                   fontWeight: FontWeight.bold,
@@ -1477,7 +1578,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
 
         // Soil Type Section
         Text(
-          'मिट्टी का प्रकार (Soil Type):',
+          'Soil Type:',
           style: GoogleFonts.notoSansDevanagari(
             fontSize: 13,
             fontWeight: FontWeight.bold,
@@ -1528,7 +1629,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
 
         // Irrigation Type Section
         Text(
-          'सिंचाई का प्रकार (Irrigation):',
+          'Irrigation:',
           style: GoogleFonts.notoSansDevanagari(
             fontSize: 13,
             fontWeight: FontWeight.bold,
@@ -1582,7 +1683,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
-              'फसलें (Crops):',
+              'Crops:',
               style: GoogleFonts.notoSansDevanagari(
                 fontSize: 13,
                 fontWeight: FontWeight.bold,
@@ -1605,7 +1706,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                     const Icon(Icons.add_circle_outline_rounded, size: 14, color: Color(0xFFB45309)),
                     const SizedBox(width: 4),
                     Text(
-                      'अन्य फसल जोड़ें +',
+                      '+ Add Crop',
                       style: GoogleFonts.notoSansDevanagari(
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
@@ -1701,7 +1802,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                       const Icon(Icons.check_circle_rounded, color: Colors.white, size: 20),
                       const SizedBox(width: 8),
                       Text(
-                        '✓ पंजीकरण पूर्ण करें (Complete) →',
+                        '✓ Complete Registration →',
                         style: GoogleFonts.notoSansDevanagari(
                           fontSize: 15,
                           fontWeight: FontWeight.bold,

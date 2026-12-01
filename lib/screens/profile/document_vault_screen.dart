@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart' as intl;
@@ -101,8 +100,7 @@ class _DocumentVaultScreenState extends State<DocumentVaultScreen> {
 
   void _showUploadSheet() {
     String docType = '712';
-    final fileNameCtrl = TextEditingController(text: 'satbara_dindori_parcel_2026.pdf');
-    bool isUploading = false;
+    final fileNameCtrl = TextEditingController();
 
     showModalBottomSheet(
       context: context,
@@ -164,13 +162,7 @@ class _DocumentVaultScreenState extends State<DocumentVaultScreen> {
                 ],
                 onChanged: (val) {
                   if (val != null) {
-                    setSheetState(() {
-                      docType = val;
-                      if (val == 'aadhaar') fileNameCtrl.text = 'aadhaar_card_verified.pdf';
-                      if (val == '712') fileNameCtrl.text = '7_12_satbara_land_extract.pdf';
-                      if (val == 'bankPassbook') fileNameCtrl.text = 'bank_passbook_sbi.pdf';
-                      if (val == 'soilHealthCard') fileNameCtrl.text = 'soil_health_card_report.pdf';
-                    });
+                    setSheetState(() => docType = val);
                   }
                 },
               ),
@@ -228,55 +220,21 @@ class _DocumentVaultScreenState extends State<DocumentVaultScreen> {
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
-                icon: isUploading
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                      )
-                    : const Icon(Icons.cloud_upload_rounded),
+                icon: const Icon(Icons.cloud_upload_rounded),
                 label: Text(
-                  isUploading ? 'Uploading to 65.20.92.22:8000...' : 'Upload Document',
+                  'Upload Document',
                   style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold),
                 ),
-                onPressed: isUploading
-                    ? null
-                    : () async {
-                        setSheetState(() => isUploading = true);
-                        final messenger = ScaffoldMessenger.of(context);
-                        try {
-                          final dummyBytes = utf8.encode(
-                              '%PDF-1.4 Mock Agricultural Vault Document for Rajesh Kumar');
-                          final newDoc = await ApiService.uploadVaultDocument(
-                            docType: docType,
-                            fileName: fileNameCtrl.text.trim(),
-                            fileBytes: dummyBytes,
-                          );
-                          if (ctx.mounted) {
-                            Navigator.pop(ctx);
-                          }
-                          if (mounted) {
-                            messenger.showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                    'Successfully uploaded "${newDoc.fileName}" to Agrovercity Vault!'),
-                                backgroundColor: AppColors.primaryGreen,
-                              ),
-                            );
-                            _loadDocuments();
-                          }
-                        } catch (e) {
-                          setSheetState(() => isUploading = false);
-                          if (mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text('Upload failed: $e'),
-                                backgroundColor: AppColors.errorRed,
-                              ),
-                            );
-                          }
-                        }
-                      },
+                // No file picker in this build — uploading mock bytes would
+                // send fabricated content to the vault.
+                onPressed: () {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                          'Document upload requires file selection, which is not available in this build yet.'),
+                    ),
+                  );
+                },
               ),
             ],
           ),

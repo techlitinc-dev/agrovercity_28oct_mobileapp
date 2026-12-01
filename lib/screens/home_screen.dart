@@ -1,16 +1,72 @@
 import 'package:flutter/material.dart';
+import '../models/persona_option.dart';
 import '../models/user_model.dart';
+import '../services/api_service.dart';
+import '../services/storage_service.dart';
+import '../screens/kyc_pending_screen.dart';
 import 'farmer_landing_screen.dart';
+import 'persona_landing_screen.dart';
 
 /// Main Entry Dashboard Screen.
-/// Seamlessly presents the High-Fidelity Farmer Persona Landing Page.
-class HomeScreen extends StatelessWidget {
+/// Routes to the Farmer landing page or the generic persona stub
+/// landing depending on the user's active persona.
+///
+/// Post-login KYC gate (per product flow): when the user has JUST logged in
+/// and their KYC is still pending (DigiLocker/details skipped during
+/// registration), the pending-KYC page is shown first; completing it or
+/// skipping continues to the persona dashboard.
+class HomeScreen extends StatefulWidget {
   final UserModel user;
 
   const HomeScreen({super.key, required this.user});
 
   @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  /// Gate state: null = checking, true = pending KYC page, false = dashboard.
+  bool? _kycPending;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkPostLoginKyc();
+  }
+
+  Future<void> _checkPostLoginKyc() async {
+    try {
+      final freshLogin = await StorageService.consumeFreshLoginFlag();
+      if (!freshLogin || !mounted) {
+        setState(() => _kycPending = false);
+        return;
+      }
+      final kyc = await ApiService.getKycMe();
+      final status = kyc['kycStatus']?.toString() ?? '';
+      if (!mounted) return;
+      setState(() => _kycPending = status != 'verified');
+    } catch (_) {
+      // Offline / server unreachable — never block the dashboard on failure.
+      if (mounted) setState(() => _kycPending = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return FarmerLandingScreen(user: user);
+    if (_kycPending == null) {
+      // Brief check — keep the splash-like white background while deciding.
+      return const Scaffold(backgroundColor: Colors.white);
+    }
+    if (_kycPending!) {
+      return KycPendingScreen(
+        user: widget.user,
+        onDone: () => setState(() => _kycPending = false),
+      );
+    }
+    final persona = PersonaOption.findByKey(widget.user.activeProfile);
+    if (persona.key == 'farmer') {
+      return FarmerLandingScreen(user: widget.user);
+    }
+    return PersonaLandingScreen(user: widget.user);
   }
 }

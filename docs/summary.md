@@ -3,21 +3,86 @@
 ## 📌 Executive Overview
 The Agrovercity Mobile Application has been constructed in **Flutter** (Dart), replicating the user interfaces and branding from:
 1. `images_reference/farmer_personna/Gemini_Generated_Image_cc0kuxcc0kuxcc0k.png` (High-Fidelity Farmer Persona Landing Page).
-2. `images_reference/logo_theme/app_themeimg.jpg` (Modern AgriNest / Agrovercity Clean Card Theme & Visual Tone).
-3. `images_reference/logo_theme/logo_cropped.png` (Official Agrovercity Brand Logo & Globe Field Emblem).
+2. `images_reference/app_themeimg.jpg` (Modern AgriNest / Agrovercity Clean Card Theme & Visual Tone).
+3. `images_reference/logo_cropped.png` (Official Agrovercity Brand Logo & Globe Field Emblem).
 4. `images_reference/logo_splashscreen.mp4` (Official Animated Logo Splash Screen Video with Floating Leaves).
-5. `images_reference/6273769698797229206.jpg` (Farmer Authentication & MPIN Login).
+5. `images_reference/login/6273769698797229206.jpg` (Farmer Authentication & MPIN Login).
 6. `images_reference/registration/1.jpg` to `5.jpg` (Dynamic Farmer Onboarding Wizard & Modular e-KYC).
 7. `images_reference/menu/menu.png` (All Tools 4-Column Responsive Menu Modal & Feature Integration).
 8. `images_reference/profile_switch/profile_switch.png` (Multi-Persona Switcher with 8 Agriculture Roles).
+9. `images_reference/userprofile/user_profile.png` (User Profile Screen — Avatar, Persona Chip & Settings List Rows).
 
 The application is integrated with the live FastAPI backend on `http://65.20.92.22:8000/docs`, operating on **Path A** (Direct backend onboarding, profile activation, persona switching, and dynamic catalogs).
 
 ---
 
+## 🎨 App Design & Theme System (from `images_reference/`)
+
+The complete visual identity is codified in [`docs/12_app_design_theme.md`](12_app_design_theme.md); every module doc (`docs/00`–`docs/10`) carries its own "App Design & Theme" section. Core tokens:
+
+### Brand & Color Palette
+- **Emerald gradient identity:** `#2E7D32 → #388E3C → #43A047` (headers, CTAs), deep forest app bars, `#00E676` live-pulse badge, mint surfaces `#EAF7EE` / `#EBF7EE`.
+- **Pastel tile system:** each service/persona tile pairs a pastel background with an icon accent — mint `#E0F2E9`, peach `#FFF3E0`, sky `#E1F5FE`, rose `#FCE4EC`, gold `#FFF8E1`, lavender `#EDE7F6`, cyan `#E0F7FA`, teal `#E0F2F1`, lilac `#F3E5F5`, indigo `#E8EAF6`.
+- **Persona accents (profile switcher):** Farmer `#2E7D32`, Transporter `#0288D1`, Women Hub `#D81B60`, Vyapari `#F57C00`, Equipment Owner `#7B1FA2`, Teacher `#0097A7`, Customer `#5E35B1`, Nursery `#2E7D32`.
+- **Promo banners:** yellow `Hot Offer` cards with dark text and white CTA pill (AgriNest e-market pattern).
+
+### Component Language
+- White 16–20 px rounded cards on mint scaffold; pastel icon squares; bilingual labels (Devanagari title + English subtitle).
+- Emerald gradient pill CTAs with arrow (`→ Secure Login`, `Send OTP →`); outlined secondary buttons.
+- Bottom sheets with drag handle (All Tools 4-column grid, Profile Switcher, AI Bot, service modals).
+- Step indicator chips for multi-step flows (registration wizard, lease flow, course builder).
+- Sculpted bottom navigation: `Switch Persona` | floating green **AI Bot** FAB | `All Tools`.
+- Trilingual **EN / हिंदी / मराठी** switcher pinned top-right on every screen.
+
+### Module Documentation Map
+| Doc | Module | Doc | Module |
+| :--- | :--- | :--- | :--- |
+| `docs/00_…` | Auth, Registration & Persona | `docs/06_…` | Transporter |
+| `docs/01_…` | Ecosystem Hub (All Tools) | `docs/07_…` | Agri Vyapari |
+| `docs/02_…` | Farmer | `docs/08_…` | Equipment Owner |
+| `docs/03_…` | Woman Hub | `docs/09_…` | Milk Vendor |
+| `docs/04_…` | Agri Market Seller | `docs/10_…` | Gurukul Instructor |
+| `docs/05_…` | Farm Landlord | `docs/11_…` | Cross-cutting & Build Order |
+| `docs/12_…` | App Design & Theme System | | |
+
+---
+
+## 🌐 Web Platform Feature Parity (`http://65.20.92.22:5173/`)
+
+The web app — **"AGROVERCITY | Complete Digital Agritech Platform"** (React/Vite SPA) — is the structural reference for features and per-persona options, and [`mainfeatures.md`](mainfeatures.md) is the **scope filter**: only features active on the web frontend are tracked. Every module doc (`docs/00`–`docs/11`) carries a **"Web App Parity"** table mapping its web options/routes to the mobile tiles, themed per `images_reference/`.
+
+### Finalized Personas (9, `mainfeatures.md` §1)
+Farmer/Kisan 🌾 · Farm Landlord 🏡 · Transporter/Gadi 🚚 · Agri Vyapari 🏪 (`seller`) · Equipment Owner 🚜 · Milk Vendor/Doodh Vala 🫗 (`milkSeller`) · Woman Hub 🪔 · Agri Market Seller 🛍️ · Gurukul Instructor 🎓
+
+> Web surfaces **outside** the finalized scope (not tracked in these docs): Nursery, Agri Exporter, Direct Buyer, Gaushala, Cold Storage, Vet/Bank/Insurance desks; Superadmin and Agri Broker are not active on the frontend at all.
+
+### Common Features (`mainfeatures.md` §2)
+- **Account & Access:** OTP registration/login, MPIN pad, wizard Mobile → Profile → KYC → Complete, multi-persona selection at registration, Profile Switcher, KYC (DigiLocker + status page + nudge modal).
+- **Global App Shell:** 9-language selector, Notification Center + inbox, Chat + alerts, AI Chatbot drawer, Profile/Settings/Support/Billing, Address Book, session info & logout, web bottom nav (Home · Mandi · Trade · Market · Kisan AI).
+- **Ecosystem Hubs (16):** AI Analysis, AI Crop Scanner, Agri Market/Krishi Mall (catalog → cart → orders), Courses, News & Audio, Govt Schemes, Climate, 7/12 Land Records, My Diary, Tree Plantation, Ads & Promotions, P&L, Coins & Rewards, Ratings & Reviews, Saved & Following, Invite & Earn. **Transporter exception:** Diary/Ads/Ratings hidden from its menu.
+- **Public:** landing, legal, public Milk Bill (`/public/milk-bills/:token`), Track Delivery (`/track/:token`).
+
+### Per-persona menus (web sidebar → mobile)
+- **Farmer** (`/farmer`): Dashboard, My Crops, AI Crop Plan, AI Doctor, Rent Machinery, My Produce, Vyapari Requirements, Rent Land, My Connections, Mandi Prices, Book Vehicle + routed extras (Agri Export desk, Post to Buyers, Coins).
+- **Farm Landlord** (`/landlord`): Dashboard, Post Land Request, Land Verification, Requirement Requests, My Connections.
+- **Transporter** (`/transporter`): Dashboard cockpit with tabs — Load Board, Live Trips, Bilty, Trip P&L — plus Trip Detail, Vehicles & Drivers, Booking Requests, My Connections (Compliance/Profile/Ratings/Ads/Diary deep-link only).
+- **Agri Vyapari** (`/seller`): Dashboard, Find Produce, Post Requirement, My Connections, Mandi Prices, Profile & Verification.
+- **Equipment Owner** (`/equipment`): Dashboard, My Equipment, Equipment Schedule, Booking Requests, Progress Status.
+- **Milk Vendor** (`/milkSeller`): Dashboard + Vendor Desk (Today's Schedule, Clients, Bills & Payments, Milk & Rates) + Punch Sheet Desk (Punch Sheet, Customer Passbook, Monthly Billing & Pay, Delivery Analytics).
+- **Woman Hub** (`/womenHub`): Dashboard, My Business & Management, Kitchen Garden Planner, Home Enterprise Income — only these 4 are frontend-active.
+- **Agri Market Seller** (`/agriMarketSeller`): Dashboard, Shop Profile, My Products, Stock, Orders, Enquiries, Quotations, Offers & Discounts + routed extras (Earnings, Reviews, Reports, Insights) — uses the dedicated `/v1/agri-market-seller/*` API family.
+- **Gurukul Instructor** (`/instructor`): Dashboard, Academic Studio, Course Builder, Batches & Questions + routed tools (Enrollment Requests, Students, Teacher Chat, Batches, Assignments, Certificates).
+
+### Web Design Tokens (match `images_reference/` theme)
+- **`agri` green scale** (`#f0fdf4` → `#052e16`; theme-color `#166534`) ≈ mobile emerald `#2E7D32` family; **`harvest` amber** ≈ promo/Coins gold; **`earth` brown** ≈ terracotta service cards.
+- Fonts: **Inter + Noto Sans Devanagari** (same pairing as the Flutter app); scaffold `bg-slate-50`.
+- Layout patterns to mirror: per-persona sidebar sections + shared Ecosystem Hubs, page-identity bar, KYC nudge modal, AI chatbot drawer, notification center.
+
+---
+
 ## 🎬 Agrovercity Logo Splash Screen (ब्रांड स्प्लैश स्क्रीन)
 
-Replicating `images_reference/logo_splashscreen.mp4` and `images_reference/logo_theme/logo_cropped.png`. When a user launches the mobile app, the splash screen displays first with brand animations and then smoothly transitions to the destination screen (`HomeScreen` with `FarmerLandingScreen` for active sessions, or `LoginScreen` for unauthenticated sessions).
+Replicating `images_reference/logo_splashscreen.mp4` and `images_reference/logo_cropped.png`. When a user launches the mobile app, the splash screen displays first with brand animations and then smoothly transitions to the destination screen (`HomeScreen` with `FarmerLandingScreen` for active sessions, or `LoginScreen` for unauthenticated sessions).
 
 ### 1. Visual Walkthrough (App Launch & Transition Progression)
 
@@ -58,7 +123,7 @@ Replicating `images_reference/logo_splashscreen.mp4` and `images_reference/logo_
 
 ## 🌾 Farmer Persona Landing Page (किसान होम स्क्रीन)
 
-Replicating `images_reference/farmer_personna/Gemini_Generated_Image_cc0kuxcc0kuxcc0k.png` and `images_reference/logo_theme/app_themeimg.jpg` with high aesthetic fidelity and bilingual/multilingual support (`EN`, `HI`, `MR`):
+Replicating `images_reference/farmer_personna/Gemini_Generated_Image_cc0kuxcc0kuxcc0k.png` and `images_reference/app_themeimg.jpg` with high aesthetic fidelity and bilingual/multilingual support (`EN`, `HI`, `MR`):
 
 ### 1. Visual Walkthrough (Full Page Views)
 
@@ -233,7 +298,7 @@ An interactive modal popup and dedicated screen (`/live-data`) providing real-ti
 ## 🎨 Authentication & Registration Flow Verification
 
 ### 1. Farmer Login Screen
-Replicating `images_reference/6273769698797229206.jpg` with WhatsApp number formatting, 4-digit obscured MPIN with visibility toggle, language switcher, and authenticated farmer dashboard.
+Replicating `images_reference/login/6273769698797229206.jpg` with WhatsApp number formatting, 4-digit obscured MPIN with visibility toggle, language switcher, and authenticated farmer dashboard.
 
 | Blank Login | Filled Form | Farmer Landing Preview |
 | :---: | :---: | :---: |
