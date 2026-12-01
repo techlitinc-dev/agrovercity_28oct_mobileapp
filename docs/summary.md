@@ -315,6 +315,43 @@ Replicating `images_reference/registration/1.jpg` through `5.jpg` with live stat
 
 ---
 
+## 🔐 Module 00 Completion — Profile Photo, Persona Lifecycle & pendingKyc Sync (2026-12-01)
+
+Final module-00 commit (`ca0d240` — *"login registration module 00 completed"*). Details in [`docs/00_auth_registration_persona_management.md`](00_auth_registration_persona_management.md) → *Implementation Notes (2026-12-01)*.
+
+### 1. Registration Wizard — true web parity
+- **No pre-selected default persona**: the first persona tapped becomes the primary/active one; submit is blocked with *"Please select at least one persona"* until at least one is chosen (mirrors the website `RegisterPage`).
+- **Land-area unit selector** (Acre / Guntha / Bigha) on the farm-details step — the server stores acres only, so values are converted to acres before every API call and converted back for display (`lib/utils/land_units.dart`: 1 Acre = 40 Guntha, 1 Bigha = 0.625 Acre; en/hi/mr labels; choice persisted and reused in Edit Profile / User Details).
+- The personas actually chosen are recorded locally (`StorageService.saveChosenPersonas`) and the first-selected persona is sent as primary in `PUT /v1/users/me/persona-setup`.
+
+### 2. Persona lifecycle
+- **Chosen-persona filter**: the farmer persona the server auto-links at registration is now hidden from the switcher when the user never chose it (e.g. a Women-Hub-only signup no longer shows Farmer). Tracking survives logout; pre-feature accounts (no record) skip filtering.
+- **Persona unlink**: `DELETE /v1/users/me/profiles/{type}` via `ApiService.unlinkProfile` (server profile-type mapping applied).
+- **User model**: `activeProfile` fallback chain `activeProfile → primaryProfile → first linked profile`; no fabricated default name.
+
+### 3. pendingKyc offline sync
+- Profile edits made while the account is `pendingKyc` (token scoped out of `PUT /v1/users/me` → 401) are merged locally and queued in SharedPreferences.
+- A profile photo picked while `pendingKyc` is kept as an on-device file (uploads are equally token-scoped).
+- After KYC approval (`registration/complete` with a `kycs_…` session) the account upgrades to full scope and both queues flush automatically — with a fire-and-forget safety net on the home screen when `registrationStatus == 'completed'` (covers KYC finished on another device).
+
+### 4. Profile photo
+- `image_picker` (new dependency) camera/gallery pick → `POST /v1/uploads` (multipart `files`) → URL saved via `PUT /v1/users/me` `{photoUrl}`; `/local-uploads/...` server paths are prefixed with the API host for display.
+- New `UserAvatar` widget renders the live `photoUrl` with asset fallback across the farmer-landing header and profile screens.
+- Platform permissions added: `CAMERA` (Android), `NSCameraUsageDescription` / `NSPhotoLibraryUsageDescription` (iOS).
+
+### 5. Profile completion badge
+- `ProfileCompletionBadge` (home + farmer landing) computes 0–100% from **9 profile fields + e-KYC = 10 items** — name, email, state, district, village, land area, soil type, irrigation type, active crops, KYC verified. Nothing is fabricated to inflate the percentage.
+- Tap opens Edit Profile — or the DigiLocker flow directly when only e-KYC remains; self-hides at 100%.
+
+### 6. Auth localization & cleanup
+- `lib/l10n/auth_strings.dart`: `AuthStrings` (en/hi/mr) for the login form and registration wizard — labels, hints, buttons, validation errors. (Website lists 9 languages; remaining six to follow as translations are verified.)
+- Removed `payment_transactions_screen.dart` (−545 lines) — outside the finalized frontend scope.
+
+### 7. Tests
+Six new suites, all passing: `auth_strings_test`, `land_units_test`, `persona_unlink_test` (auto-linked-farmer hiding + unlink), `profile_completion_test`, `profile_photo_test` (upload + pendingKyc queue), `profile_update_queue_test` (401 → refresh-retry → queue → flush).
+
+---
+
 ## 📊 Data Classification: Static vs Dynamic
 
 | Data Element | Type | Source & Management |
@@ -325,6 +362,7 @@ Replicating `images_reference/registration/1.jpg` through `5.jpg` with live stat
 | **User Profile & JWT Tokens** | **Dynamic** | Server-issued tokens (`accessToken`, `refreshToken`) persisted via `SharedPreferences`. Profile updated via `POST /v1/auth/onboard` and `PUT /v1/users/me`. |
 | **Mandi Price Tickers** | **Dynamic Catalog** | Live commodity prices across major APMC markets (Nashik, Lasalgaon, Pimpalgaon, Pune). |
 | **Soil & Irrigation Categories** | **Static Catalog** | Pre-configured standard agronomic categories (`Black Cotton`, `Red Loamy`, `Sandy Loam`, `Alluvial` / `Drip`, `Sprinkler`, `Canal`, `Borewell`, `Rainfed`). |
+| **Land-Area Unit Choice** | **Static Catalog (client-side)** | Acre / Guntha / Bigha selector persisted locally; server stores acres only — values converted via `lib/utils/land_units.dart` (1 Acre = 40 Guntha, 1 Bigha = 0.625 Acre). |
 | **Default Popular Crops** | **Static Catalog** | Pre-populated common crops (`Tomato`, `Wheat`, `Onion`, `Grapes`, `Cotton`, `Soybean`, etc.). |
 | **Custom Crop Additions** | **Dynamic User Entry** | Farmers can tap `⊕ अन्य फसल जोड़ें +` to add custom crop varieties, instantly added to UI chips and saved to backend `activeCrops`. |
 
@@ -342,6 +380,10 @@ Replicating `images_reference/registration/1.jpg` through `5.jpg` with live stat
 | `/v1/states` | `GET` | *(None)* | ✅ Verified Live |
 | `/v1/auth/onboard` | `POST` | `{"phone": "...", "name": "...", "mpin": "...", "state": "...", ...}` | ✅ Verified Live |
 | `/v1/users/me` | `PUT` | `Bearer Token` + `{"soilType": "...", "irrigationType": "...", "activeCrops": [...]}` | ✅ Verified Live |
+| `/v1/users/me` | `PUT` | `Bearer Token` + `{"photoUrl": "..."}` (profile photo save) | ✅ Wired (2026-12-01) |
+| `/v1/uploads` | `POST` | `Bearer Token` + multipart `files` (avatar image upload) | ✅ Wired (2026-12-01) |
+| `/v1/users/me/persona-setup` | `PUT` | `Bearer Token` + village/tehsil/district/landAreaAcres/soilType/irrigationType + `profiles[]` | ✅ Verified Live |
+| `/v1/users/me/profiles/{profile_type}` | `DELETE` | `Bearer Token` (persona unlink) | ✅ Wired (2026-12-01) |
 | `/v1/users/me/profiles` | `GET` | `Bearer Token` | ✅ Verified Live |
 | `/v1/users/me/profiles/{profile_type}/activate` | `POST` | `Bearer Token` + `profile_type: farmer, transporter, womenShg, seller, equipmentOwner, instructor, customer` | ✅ Verified Live |
 | `/v1/dairy-products` | `GET` | `Bearer Token` (Shopping Mall Catalog) | ✅ Verified Live |
@@ -431,9 +473,13 @@ The **Live Mandi Prices** functionality has been deeply integrated into both the
 - [`lib/screens/farmer_landing_screen.dart`](lib/screens/farmer_landing_screen.dart): High-fidelity farmer landing page with bottom navigation hooks and live data header badge.
 - [`lib/screens/home_screen.dart`](lib/screens/home_screen.dart): Authenticated dashboard entry point hosting `FarmerLandingScreen`.
 - [`lib/screens/login_screen.dart`](lib/screens/login_screen.dart): Login card, tab switcher, MPIN obscure toggle, and direct previews.
-- [`lib/screens/registration_wizard_screen.dart`](lib/screens/registration_wizard_screen.dart): Dynamic onboarding wizard with modular KYC step.
+- [`lib/screens/registration_wizard_screen.dart`](lib/screens/registration_wizard_screen.dart): Dynamic onboarding wizard with modular KYC step, multi-persona selection (no default; first tap = primary) and land-unit entry.
 - [`lib/screens/kyc_verification_screen.dart`](lib/screens/kyc_verification_screen.dart): Standalone plug-and-play e-KYC screen.
 - [`lib/widgets/kyc_verification_card.dart`](lib/widgets/kyc_verification_card.dart): Decoupled KYC card with UIDAI consent and OTP validation.
+- [`lib/utils/land_units.dart`](lib/utils/land_units.dart): Acre/Guntha/Bigha conversion — server stores acres; unit is client-side presentation (en/hi/mr labels, persisted choice).
+- [`lib/widgets/profile_completion_badge.dart`](lib/widgets/profile_completion_badge.dart): 10-item profile-completion meter (9 profile fields + e-KYC) with Edit Profile / DigiLocker deep-links.
+- [`lib/widgets/user_avatar.dart`](lib/widgets/user_avatar.dart): Live `photoUrl` avatar with asset fallback.
+- [`lib/l10n/auth_strings.dart`](lib/l10n/auth_strings.dart): en/hi/mr strings for the login form and registration wizard.
 - [`lib/widgets/app_header.dart`](lib/widgets/app_header.dart): Brand header with logo, title, and language dropdown.
 - [`lib/widgets/forgot_mpin_sheet.dart`](lib/widgets/forgot_mpin_sheet.dart): Bottom sheet for OTP-based MPIN recovery.
 - [`lib/services/api_service.dart`](lib/services/api_service.dart): Live HTTP communication with backend `65.20.92.22:8000` including profile activation and catalog endpoints.
