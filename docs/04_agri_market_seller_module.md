@@ -11,11 +11,13 @@ OpenAPI spec: `http://65.20.92.22:8000/openapi.json`
 
 App entry: stub grid in `lib/screens/persona_landing_screen.dart`.
 
+**Labeling (mandatory):** feature names use the website's exact sidebar labels from `docs/13_web_canonical_labels.md` §9 (verbatim, as-is); the app renders these labels.
+
 ---
 
-- [~] **Seller Dashboard** — `GET /v1/seller/dashboard`, `GET /v1/seller/cashflow`, `GET /v1/seller/forecast`
-- [~] **Seller Profile & Shop KYC** — `GET/PUT /v1/seller/profile` + common KYC (`/v1/kyc/*`)
-- [~] **My Products / Inventory** — `POST/GET /v1/seller/products`, `PUT /v1/seller/products/{product_id}`
+- [~] **Dashboard** (web canonical label; doc previously "Seller Dashboard") — `GET /v1/seller/dashboard`, `GET /v1/seller/cashflow`, `GET /v1/seller/forecast`
+- [~] **Shop Profile** (web canonical label; doc previously "Seller Profile & Shop KYC") — `GET/PUT /v1/seller/profile` + common KYC (`/v1/kyc/*`)
+- [~] **My Products** (web canonical label; doc previously "My Products / Inventory") — `POST/GET /v1/seller/products`, `PUT /v1/seller/products/{product_id}`
 - [~] **Stock Management** — `GET/POST /v1/seller/stock`, `POST /v1/seller/stock/{stock_id}/adjust`, `POST /v1/seller/stock/from-purchase/{purchase_id}`
 - [~] **Orders Received** — `GET /v1/seller/orders`, `PATCH /v1/seller/orders/{order_id}/status`, `POST/GET /v1/seller/bulk-orders`
 - [~] **Offers & Discounts** — `POST /v1/seller/rates`, `PATCH /v1/seller/rates/{rate_id}`, `GET /v1/seller/rates/my`
@@ -29,7 +31,7 @@ Out of frontend scope (not listed in `mainfeatures.md` §3.8): Bulk Pricing & Pr
 
 ## App Design & Theme
 
-Reference images: `images_reference/profile_switch/profile_switch.png` (Vyapari persona tile — amber `#F57C00` on `#FFF3E0`), `images_reference/menu/menu.png` (Live Mandi Prices tile `#D81B60` / `#FFEBEE`, Profit & Loss tile `#FB8C00` / `#FFF3E0`). Shared tokens: `docs/12_app_design_theme.md`.
+Reference images: `images_reference/profile_switch/profile_switch.png` (Vyapari persona tile — amber `#F57C00` on `#FFF3E0`), `images_reference/menu/menu.png` (Mandi Prices / बाजारभाव tile — canonical per `docs/13`, app tile "Live Mandi Prices" — `#D81B60` / `#FFEBEE`, Profit & Loss tile `#FB8C00` / `#FFF3E0`). Shared tokens: `docs/12_app_design_theme.md`.
 
 - **Persona identity:** warm amber/orange accent (`#F57C00` / `#FFF3E0`) for seller CTAs and highlights; shared emerald brand header.
 - **Dashboard:** stat cards (today's sales, pending orders, stock alerts) as pastel tiles; yellow promo-style banner (`Hot Offer` pattern) for offers & discounts.

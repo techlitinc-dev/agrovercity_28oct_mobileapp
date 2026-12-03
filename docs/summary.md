@@ -63,14 +63,16 @@ Farmer/Kisan 🌾 · Farm Landlord 🏡 · Transporter/Gadi 🚚 · Agri Vyapari
 - **Public:** landing, legal, public Milk Bill (`/public/milk-bills/:token`), Track Delivery (`/track/:token`).
 
 ### Per-persona menus (web sidebar → mobile)
+
+> **Canonical labels (mandatory):** every menu/feature label below is the website's exact label from `docs/13_web_canonical_labels.md` (verbatim `navItems.ts`) — the app implements these labels as-is.
 - **Farmer** (`/farmer`): Dashboard, My Crops, AI Crop Plan, AI Doctor, Rent Machinery, My Produce, Vyapari Requirements, Rent Land, My Connections, Mandi Prices, Book Vehicle + routed extras (Agri Export desk, Post to Buyers, Coins).
-- **Farm Landlord** (`/landlord`): Dashboard, Post Land Request, Land Verification, Requirement Requests, My Connections.
-- **Transporter** (`/transporter`): Dashboard cockpit with tabs — Load Board, Live Trips, Bilty, Trip P&L — plus Trip Detail, Vehicles & Drivers, Booking Requests, My Connections (Compliance/Profile/Ratings/Ads/Diary deep-link only).
+- **Farm Landlord** (`/landlord`): Dashboard, Post Land Request, Requirement Requests, My Connections (canonical sidebar per `docs/13` §3; Land Verification is a routed extra, not a sidebar item).
+- **Transporter** (`/transporter`): Dashboard cockpit with tabs — Load Board, Live Trips, Bilty, Trip P&L — plus Trip Detail, Vehicles and Drivers, Booking Requests, My Connections (Compliance/Profile/Ratings/Ads/Diary deep-link only).
 - **Agri Vyapari** (`/seller`): Dashboard, Find Produce, Post Requirement, My Connections, Mandi Prices, Profile & Verification.
-- **Equipment Owner** (`/equipment`): Dashboard, My Equipment, Equipment Schedule, Booking Requests, Progress Status.
-- **Milk Vendor** (`/milkSeller`): Dashboard + Vendor Desk (Today's Schedule, Clients, Bills & Payments, Milk & Rates) + Punch Sheet Desk (Punch Sheet, Customer Passbook, Monthly Billing & Pay, Delivery Analytics).
+- **Equipment Owner** (`/equipment`): Dashboard, My Equipment, Equipment Schedule, Booking Request (canonical singular), Progress Status.
+- **Milk Vendor** (`/milkSeller`): Dashboard + Vendor Desk (Todays Schedule, Clients, Bills & Payments, Milk and Rates) + Punch Sheet Desk (Punch Sheet, Customer Passbook, Monthly Billing and Pay, Delivery Analytics) — canonical labels per `docs/13_web_canonical_labels.md` §7.
 - **Woman Hub** (`/womenHub`): Dashboard, My Business & Management, Kitchen Garden Planner, Home Enterprise Income — only these 4 are frontend-active.
-- **Agri Market Seller** (`/agriMarketSeller`): Dashboard, Shop Profile, My Products, Stock, Orders, Enquiries, Quotations, Offers & Discounts + routed extras (Earnings, Reviews, Reports, Insights) — uses the dedicated `/v1/agri-market-seller/*` API family.
+- **Agri Market Seller** (`/agriMarketSeller`): Dashboard, Shop Profile, My Products, Stock Management, Orders Received, Enquiry Management, Quotation Management, Offers & Discounts + routed extras (Earnings, Reviews, Reports, Insights) — uses the dedicated `/v1/agri-market-seller/*` API family.
 - **Gurukul Instructor** (`/instructor`): Dashboard, Academic Studio, Course Builder, Batches & Questions + routed tools (Enrollment Requests, Students, Teacher Chat, Batches, Assignments, Certificates).
 
 ### Web Design Tokens (match `images_reference/` theme)
@@ -161,12 +163,12 @@ Replicating `images_reference/farmer_personna/Gemini_Generated_Image_cc0kuxcc0ku
 
 #### C. "All Services" 3x2 Grid (Integrated with 65.20.92.22:8000)
 Six distinct rounded pastel cards (`BorderRadius.circular(18)`), each equipped with custom circular iconography, contextual badge indicators, and integrated with live endpoints on `http://65.20.92.22:8000`:
-1. **Farmer Cockpit (शेतकरी कॉकपिट / किसान कॉकपिट)**: Soft emerald green (`#EBF7EE`), `Icons.speed_rounded`, badge `Live Hub`. Opens live farm telemetry, active land area (5.5 Acres), soil health index (88%), standing crop count, AgriCoins (1,250), and today's urgent field tasks. Connected to `/v1/users/me/dashboard/farmer` and `/v1/dashboard/home`.
+1. **Farmer Cockpit (शेतकरी कॉकपिट / किसान कॉकपिट)**: Soft emerald green (`#EBF7EE`), `Icons.speed_rounded`, badge `Live Hub`. Web `/farmer` (FarmerHome) parity: identity badge + live telemetry, overview cards (Active Lots, Mandi Rates with live commodity count, Booked Transport, Coins & Rewards balance), quick actions (AI Crop Doctor, Post Crop Lot, Book a Vehicle, Rent Yantra, Farm Diary), Buyers Are Looking For Your Crops, Nearby Mandi Live Rates, Today's Farm Action checklist (complete/dismiss, KYC-upload tasks), and the Agronomist Advisory box. Connected to `/v1/users/me/dashboard/farmer`, `/v1/dashboard/home`, `/v1/mandi/vyapari-rates`, `/v1/intelligence`, and `/v1/tasks/*`.
 2. **My Crops (माझी पिके / मेरी फसलें)**: Soft warm peach (`#FFF3E3`), `Icons.grass_rounded`, badge `Standing`. Displays active crop cycles (Roma Tomato, Nashik Red Onion, Yellow Soybean) with progress bars, elapsed days, health score badges, irrigation timers, and an interactive `+ Add Crop` action. Connected to `/v1/farmer/crops` and `/v1/pnl/crops`.
-3. **AI Crop Plan (AI पीक नियोजन / AI फसल योजना)**: Soft cyan-blue (`#EBF5FE`), `Icons.psychology_rounded`, badge `90-Day AI`. Interactive crop advisor providing seasonal 90-day roadmaps, NPK fertigation schedule, expected yields, estimated net profits (e.g. ₹1,37,500 - ₹2,00,000 for Onion/Tomato), and ROI. Connected to `/v1/advisory/crop-plan`.
-4. **AI Crop Doctor (AI पीक डॉक्टर / AI फसल डॉक्टर)**: Soft rose pink (`#FCEEEF`), `Icons.health_and_safety_rounded`, badge `Leaf Scan`. Camera photo scan trigger with instant AI disease diagnosis (Early Blight 87-96.4%, Purple Blotch 92.8%, Pink Bollworm 88.5%), bio treatments (Trichoderma), and chemical sprays (Mancozeb 75% WP). Connected to `/v1/advisory/disease-scans` and `POST /v1/advisory/disease-scan`.
-5. **Live Mandi Prices (थेट बाजार भाव / लाइव मंडी भाव)**: Soft pastel gold (`#FFFCE6`), `Icons.storefront_rounded`, badge `APMC Live`. Real-time APMC wholesale price board from Open Government Data Platform India (APMC Manmad Onion at ₹3,850/qtl, APMC Pimpalgaon Baswant Pomegranate at ₹11,000/qtl) with arrival volumes and daily rate delta (+/-). Connected to `/v1/mandi/live`, `/v1/mandi/live/filters`, and `/v1/mandi/live/refresh`.
-6. **Sell Produce Lots (शेतमाल विक्री लॉट / फसल लॉट बेचें)**: Soft terracotta pastel (`#F8EFEA`), `Icons.sell_rounded`, badge `Vyapari`. Connects farmers directly to certified APMC vyaparis and FPOs, displays active harvest lots with top bids, and provides an interactive form to list new produce lots. Connected to `/v1/market/lots/browse` and `/v1/market/lots`.
+3. **AI Crop Plan (AI पीक नियोजन / AI फसल योजना)**: Soft violet (`#F5F3FF`), `Icons.auto_awesome_rounded`, badge `Gemini AI`. Two tabs matching the web `/farmer/crop-plan`: **Plan My Season** (soil, irrigation, plot size, district, season auto-detect, crop-history chips → live Gemini plan options with variety, rationale, cost/yield/duration tiles, risks, task checklist + Profit/Revenue/Cost comparison bars, then Confirm Plan) and **My AI Plans** (confirmed planner cycles with stage, Duration/Yield/Est. Profit tiles, expandable details). Connected to `POST /v1/advisory/crop-plan`, `POST /v1/advisory/crop-plan/confirm`, and `GET /v1/farmer/crops` (`fromPlanner == true`).
+4. **AI Doctor (AI पीक डॉक्टर / AI फसल डॉक्टर)** — canonical sidebar label per `docs/13`; app tile & web cockpit quick action use "AI Crop Doctor": Soft rose pink (`#FCEEEF`), `Icons.health_and_safety_rounded`, badge `Leaf Scan`. Camera photo scan trigger with instant AI disease diagnosis (Early Blight 87-96.4%, Purple Blotch 92.8%, Pink Bollworm 88.5%), bio treatments (Trichoderma), and chemical sprays (Mancozeb 75% WP). Connected to `/v1/advisory/disease-scans` and `POST /v1/advisory/disease-scan`.
+5. **Mandi Prices / बाजारभाव** (canonical label per `docs/13`; app tile currently "Live Mandi Prices"): Soft pastel gold (`#FFFCE6`), `Icons.storefront_rounded`, badge `APMC Live`. Real-time APMC wholesale price board from Open Government Data Platform India (APMC Manmad Onion at ₹3,850/qtl, APMC Pimpalgaon Baswant Pomegranate at ₹11,000/qtl) with arrival volumes and daily rate delta (+/-). Connected to `/v1/mandi/live`, `/v1/mandi/live/filters`, and `/v1/mandi/live/refresh`.
+6. **My Produce / माझे उत्पादन** (canonical label per `docs/13`; app tile currently "Sell Produce Lots"): Soft terracotta pastel (`#F8EFEA`), `Icons.sell_rounded`, badge `Vyapari`. Connects farmers directly to certified APMC vyaparis and FPOs, displays active harvest lots with top bids, and provides an interactive form to list new produce lots. Connected to `/v1/market/lots/browse` and `/v1/market/lots`.
 7. **All Services Hub (सर्व पहा / See all)**: Header action opening a comprehensive 6-card interactive hub with direct routing to any service in the canonical 1-to-6 order.
 
 #### D. Active Farm Profile Context Card
@@ -190,7 +192,7 @@ Integrating the 6 core agricultural services directly into the **All Services (�
 | :---: | :---: | :---: | :---: |
 | ![All Services Grid](screenshots/all_services_grid_canonical.png) | ![All Services Hub](screenshots/all_services_hub_canonical.png) | ![Farmer Cockpit](screenshots/service_01_cockpit_chrome.png) | ![My Crops](screenshots/service_02_crops_chrome.png) |
 
-| 5. AI Crop Plan | 6. AI Crop Doctor | 7. Live Mandi Prices | 8. Sell Produce Lots |
+| 5. AI Crop Plan | 6. AI Doctor | 7. Mandi Prices | 8. My Produce |
 | :---: | :---: | :---: | :---: |
 | ![AI Crop Plan](screenshots/service_03_crop_plan_chrome.png) | ![AI Crop Doctor](screenshots/service_04_crop_doctor_chrome.png) | ![Live Mandi Prices](screenshots/service_05_mandi_prices_chrome.png) | ![Sell Produce Lots](screenshots/service_06_sell_lots_chrome.png) |
 
@@ -200,13 +202,55 @@ Integrating the 6 core agricultural services directly into the **All Services (�
 
 | # | Service Name | Marathi / Hindi Title | Icon & Pastel Theme | Backend Endpoints (`65.20.92.22:8000`) | Core Capabilities & UI Features |
 | :---: | :--- | :--- | :---: | :--- | :--- |
-| **1** | **Farmer Cockpit** | **शेतकरी कॉकपिट**<br>`(किसान कॉकपिट)` | `Icons.speed_rounded`<br>Bg: `#EBF7EE`<br>Badge: `Live Hub` | `GET /v1/users/me/dashboard/farmer`<br>`GET /v1/dashboard/home` | • Live farm telemetry grid: 5.5 Acres land, 3 Standing crop cycles, 88% Soil health, 1,250 AgriCoins.<br>• Today's prioritized tasks with priority tags (Drip fertigation, Mandi high alert).<br>• Real-time server sync indicator connecting to `65.20.92.22:8000`. |
+| **1** | **Farmer Cockpit** | **शेतकरी कॉकपिट**<br>`(किसान कॉकपिट)` | `Icons.speed_rounded`<br>Bg: `#EBF7EE`<br>Badge: `Live Hub` | `GET /v1/users/me/dashboard/farmer`<br>`GET /v1/dashboard/home`<br>`GET /v1/mandi/vyapari-rates`<br>`POST /v1/tasks/{id}/done\|dismiss` | • Web `/farmer` FarmerHome parity: overview cards — Active Lots ("My Lots"), Mandi Rates (live "N Commodities"), Booked Transport ("Book a Vehicle"), Coins & Rewards (live balance) — each navigating to its module page.<br>• Quick actions: AI Crop Doctor, Post Crop Lot, Book a Vehicle, Rent Yantra, Farm Diary (opens `FarmDiaryPage` P&L + cashbook).<br>• Buyers Are Looking For Your Crops (top-3 matched demands), Nearby Mandi Live Rates (top-3 vyapari rates + Full Analytics link; empty state when unseeded).<br>• Today's Farm Action: "N/M Done" counter, five newest server tasks (incl. KYC-upload tasks) with checkbox complete + dismiss; Agronomist Advisory box ("No advisory available right now." when empty). |
 | **2** | **My Crops** | **माझी पिके**<br>`(मेरी फसलें)` | `Icons.grass_rounded`<br>Bg: `#FFF3E3`<br>Badge: `Standing` | `GET /v1/farmer/crops`<br>`GET /v1/pnl/crops`<br>`POST /v1/farmer/crops` | • Live field monitoring of standing crops: Roma Hybrid Tomato (46/90 days), Nashik Red Onion (60/120 days), Yellow Soybean (82/95 days).<br>• Visual progress bar, health percentage (94-96%), next actionable recommendation.<br>• Interactive `+ Add Crop` dialog saving new crop cycles. |
-| **3** | **AI Crop Plan** | **AI पीक नियोजन**<br>`(AI फसल योजना)` | `Icons.psychology_rounded`<br>Bg: `#EBF5FE`<br>Badge: `90-Day AI` | `POST /v1/advisory/crop-plan`<br>`POST /v1/advisory/crop-plan/confirm` | • Interactive crop advisor with live server recommendation generation (`Rabi Onion` / Bhima Kiran: ₹2,50,000 revenue, ₹1,37,500 profit; `Chickpea` / Digvijay: ₹1,25,000 revenue, ₹87,500 profit).<br>• Multi-phase chronological roadmap, task timelines, and market risk forecasts.<br>• Role auth handled transparently via `ensureMarketAuth()`. |
-| **4** | **AI Crop Doctor** | **AI पीक डॉक्टर**<br>`(AI फसल डॉक्टर)` | `Icons.health_and_safety_rounded`<br>Bg: `#FCEEEF`<br>Badge: `Leaf Scan` | `GET /v1/advisory/disease-scans`<br>`POST /v1/advisory/disease-scan` | • Multipart image diagnosis sending crop photos & `cropHint` to ML inference engine.<br>• Live diagnosis: Early Blight (*Alternaria solani*, 87% confidence), Purple Blotch (92.8%), with dual prescription (Trichoderma viride + Mancozeb 75% WP @ ₹450).<br>• Role auth handled transparently via `ensureMarketAuth()`. |
-| **5** | **Live Mandi Prices** | **थेट बाजार भाव**<br>`(लाइव मंडी भाव)` | `Icons.storefront_rounded`<br>Bg: `#FFFCE6`<br>Badge: `APMC Live` | `GET /v1/mandi/live?district=Nashik`<br>`GET /v1/mandi/live/filters`<br>`POST /v1/mandi/live/refresh` | • Real-time APMC wholesale auction price board for Nashik district powered by Open Government Data Platform India.<br>• Live rates: APMC Manmad Onion at ₹3,850/qtl (Modal), APMC Pimpalgaon Baswant Pomegranate at ₹11,000/qtl, Lasalgaon Onion (₹2,450/qtl).<br>• Role auth handled transparently via `ensureMarketAuth()`. |
-| **6** | **Sell Produce Lots** | **शेतमाल विक्री लॉट**<br>`(फसल लॉट बेचें)` | `Icons.sell_rounded`<br>Bg: `#F8EFEA`<br>Badge: `Vyapari` | `GET /v1/market/lots/browse`<br>`POST /v1/market/lots` | • Farmer-to-Vyapari harvest marketplace connecting certified buyers & FPOs.<br>• Displays active lots with base reserve price, highest live bids, pickup villages, and escrow badges.<br>• Interactive `Publish Lot` dialog allowing farmers to list harvest quantity (quintals), grade, and minimum expected rate. |
+| **3** | **AI Crop Plan** | **AI पीक नियोजन**<br>`(AI फसल योजना)` | `Icons.auto_awesome_rounded`<br>Bg: `#F5F3FF`<br>Badge: `Gemini AI` | `POST /v1/advisory/crop-plan`<br>`POST /v1/advisory/crop-plan/confirm`<br>`GET /v1/farmer/crops` | • **Plan My Season** tab: soil + irrigation + plot size + district + season (calendar auto-detect) + crop-history chips → live Gemini plan options (verified: `Rabi Onion`/Bhima Kiran ₹1,20,000 cost, 120 qtl/acre, 120 days; `Chickpea`/Digvijay ₹36,000; `Sweet Corn`/Sugar 75 ₹50,000) with risks, task checklists, and Profit/Revenue/Cost comparison bars (model may return profit/revenue = 0 — rendered as-is).<br>• Confirm Plan creates a real crop cycle + scheduled tasks; **My AI Plans** tab lists planner cycles (`fromPlanner == true`) with stage chip, Duration/Yield/Est. Profit tiles, expandable details, and "Update stage in My Crops" link.<br>• Stats row: plan count, auto-detected season, total planned profit (indicative); AI upstream 60–90 s live (app timeout 150 s; repeats server-cached). |
+| **4** | **AI Doctor** (app tile: AI Crop Doctor) | **AI पीक डॉक्टर**<br>`(AI फसल डॉक्टर)` | `Icons.health_and_safety_rounded`<br>Bg: `#FCEEEF`<br>Badge: `Leaf Scan` | `GET /v1/advisory/disease-scans`<br>`POST /v1/advisory/disease-scan` | • Multipart image diagnosis sending crop photos & `cropHint` to ML inference engine.<br>• Live diagnosis: Early Blight (*Alternaria solani*, 87% confidence), Purple Blotch (92.8%), with dual prescription (Trichoderma viride + Mancozeb 75% WP @ ₹450).<br>• Role auth handled transparently via `ensureMarketAuth()`. |
+| **5** | **Mandi Prices / बाजारभाव** (app tile: Live Mandi Prices) | **थेट बाजार भाव**<br>`(लाइव मंडी भाव)` | `Icons.storefront_rounded`<br>Bg: `#FFFCE6`<br>Badge: `APMC Live` | `GET /v1/mandi/live?district=Nashik`<br>`GET /v1/mandi/live/filters`<br>`POST /v1/mandi/live/refresh` | • Real-time APMC wholesale auction price board for Nashik district powered by Open Government Data Platform India.<br>• Live rates: APMC Manmad Onion at ₹3,850/qtl (Modal), APMC Pimpalgaon Baswant Pomegranate at ₹11,000/qtl, Lasalgaon Onion (₹2,450/qtl).<br>• Role auth handled transparently via `ensureMarketAuth()`. |
+| **6** | **My Produce / माझे उत्पादन** (app tile: Sell Produce Lots) | **शेतमाल विक्री लॉट**<br>`(फसल लॉट बेचें)` | `Icons.sell_rounded`<br>Bg: `#F8EFEA`<br>Badge: `Vyapari` | `GET /v1/market/lots/browse`<br>`POST /v1/market/lots` | • Farmer-to-Vyapari harvest marketplace connecting certified buyers & FPOs.<br>• Displays active lots with base reserve price, highest live bids, pickup villages, and escrow badges.<br>• Interactive `Publish Lot` dialog allowing farmers to list harvest quantity (quintals), grade, and minimum expected rate. |
 | **7** | **All Services Hub** | **सर्व सेवा हब**<br>`(All Services Hub)` | `Icons.grid_view_rounded`<br>Bg: `#FFFFFF`<br>Trigger: `See all` | `/all-services-hub` | • Comprehensive 6-module dashboard accessible via the "सर्व पहा (See all)" button next to All Services.<br>• Arranged in the exact canonical 1-to-6 sequence with single-tap navigation into any service sheet. |
+
+---
+
+## 🚜 Farmer Module Pages (dedicated pages — full web parity)
+
+Every farmer-menu tile now pushes a **dedicated page** (`lib/screens/farmer/`, shared `FarmerPageScaffold` — emerald-gradient app bar, back navigation, header **refresh button** that re-fetches the page's live data, `● Live` badge, pill tab bars, EN/HI/MR strings). Bottom-sheet modals were replaced in the Dec-2026 parity pass. Each page mirrors the tabs/options of its agrovercity web counterpart (`65.20.92.22:5173`), including the web's routed extras (Agri Export desk, Post to Buyers, Kisan Coins) as a fifth landing-tile row.
+
+### 1. Visual Walkthrough
+
+| 1. Rent Machinery — Find Equipment | 2. Machinery — Post Request | 3. Vyapari — Demands + Apply | 4. Vyapari — My Applications |
+| :---: | :---: | :---: | :---: |
+| ![Rent Machinery](screenshots/page_05_rent_machinery.png) | ![Post Request](screenshots/page_05c_machinery_post_request.png) | ![Vyapari Apply](screenshots/page_07c_vyapari_apply.png) | ![Applications](screenshots/page_07b_vyapari_applications.png) |
+
+| 5. Rent Land | 6. My Connections | 7. Mandi — My Alerts | 8. Book Vehicle — Filters |
+| :---: | :---: | :---: | :---: |
+| ![Rent Land](screenshots/page_08_rent_land.png) | ![Connections](screenshots/page_09_my_connections.png) | ![Mandi Alerts](screenshots/page_10b_mandi_alerts.png) | ![Vehicle Filters](screenshots/page_11b_vehicle_filters.png) |
+
+| 9. Agri Export — Opportunities | 10. Export — Readiness | 11. Post to Buyers | 12. Kisan Coins |
+| :---: | :---: | :---: | :---: |
+| ![Export](screenshots/page_12_agri_export.png) | ![Readiness](screenshots/page_12b_export_readiness.png) | ![Post to Buyers](screenshots/page_13_post_to_buyers.png) | ![Coins](screenshots/page_14_coins.png) |
+
+### 2. Pages & API Mapping (`65.20.92.22:8000`)
+
+| Page (file in `lib/screens/farmer/`) | Tabs / Options (web parity) | Backend Endpoints |
+| :--- | :--- | :--- |
+| `FarmerCockpitPage` | Overview cards (Active Lots / Mandi Rates / Booked Transport / Coins & Rewards), quick actions (AI Crop Doctor · Post Crop Lot · Book a Vehicle · Rent Yantra · Farm Diary), Buyers Are Looking, Nearby Mandi Live Rates, Today's Farm Action (N/M Done, complete/dismiss), Agronomist Advisory | `GET /v1/users/me/dashboard/farmer`, `GET /v1/dashboard/home`, `GET /v1/mandi/vyapari-rates`, `GET /v1/intelligence`, `GET /v1/tasks/today`, `POST /v1/tasks/{id}/done\|dismiss` |
+| `FarmDiaryPage` | P&L cards (income / expense / net), recent entries, Add Diary Entry dialog (8 types), delete | `GET /v1/diary/analytics/summary`, `GET/POST/DELETE /v1/diary/entries*` |
+| `MyCropsPage` | **My Crops · NPK Calculator** tabs — crop cycles, + Add Crop, Fertiliser Recommendation (NPK) form → Urea/DAP/MOP per-acre result | `GET /v1/farmer/crops`, `PATCH /v1/farmer/crops/{id}`, `POST /v1/advisory/npk` |
+| `AiCropPlanPage` | **Plan My Season · My AI Plans** tabs — plan form → option cards + comparison bars, confirm → crop cycle + tasks, planner-cycle list with expandable details | `POST /v1/advisory/crop-plan`, `POST /v1/advisory/crop-plan/confirm`, `GET /v1/farmer/crops` |
+| `AiCropDoctorPage` | Photo scan, history, pest radar | `POST /v1/advisory/disease-scan`, `GET /v1/advisory/disease-scans` |
+| `RentMachineryPage` | **Find Equipment · My Requests** + Post Equipment Request | `GET /v1/equipment*`, `POST .../slots/{id}/book`, `GET /v1/equipment/my-bookings`, `POST/GET/DELETE /v1/equipment/demand-posts*` |
+| `MyProducePage` | Lots CRUD, bids | `POST/GET /v1/market/lots*` |
+| `VyapariRequirementsPage` | **Demands · Matches · Applications · My Deals** + All/Industrial filter, Apply sheet (MPIN) | `GET /v1/demands/browse|matches`, `POST /v1/leads`, `GET /v1/leads/mine`, `GET/POST /v1/farmer/deals*` |
+| `RentLandPage` | **Browse Land · My Needs · My Leases** + Post Requirement, Pay Rent | `GET /v1/land/listings`, `POST /v1/land/requirements` (KYC-gated), `POST /v1/land/lease-requests`, `GET /v1/land/leases`, `POST .../payments` |
+| `MyConnectionsPage` | Trade partners, **Sent / Received** (leads), Following | `GET /v1/farmer/deals`, `GET /v1/leads/mine`, `GET /v1/users/me/follows` |
+| `MandiPricesPage` | **Prices · My Alerts** (watchlist) | `GET /v1/mandi/live*`, `GET/POST /v1/mandi/watchlist` |
+| `BookVehiclePage` + `TransportBookingDetailPage` | **All · Ongoing · Upcoming · Previous · Cancelled** chips, tracking stepper, POD OTP | `POST /v1/transport/fare-estimate`, `POST/GET /v1/transport/bookings*`, `GET .../pod-otp`, `POST .../confirm-delivery` |
+| `AgriExportPage` | **Opportunities · Applications · Connections · Readiness** | `GET /v1/exporter/opportunities`, `POST /v1/exporter/rfqs/{id}/applications`, `GET /v1/exporter/applications/mine`, `GET /v1/exporter/connections/mine`, `GET/PUT /v1/exporter/readiness/mine` |
+| `PostToBuyersPage` | Direct produce posts | `POST/GET /v1/market/lots` |
+| `CoinsPage` | Wallet, tier progress, streak, rewards, ledger | `GET /v1/gamification/status`, `GET /v1/gamification/ledger`, `GET /v1/gamification/rewards` |
+
+Dev routes for every page are registered in `lib/main.dart` (`/#/rent-machinery`, `/#/vyapari-requirements`, `/#/agri-export`, …) — the Playwright suite `test_farmer_pages.py` clicks through all of them.
 
 ---
 
@@ -237,7 +281,7 @@ Faithfully replicating `images_reference/menu/menu.png` with the modern AgriNest
 | **9** | **7/12 जमीन अभिलेख** | **7/12 Land Records** | 📄 `#E0F2F1` / `#00897B` | `GET /v1/land-records/search` | Instant Gat #312 land record search, Pimpalgaon Baswant, total acres, crop history & PDF extract. |
 | **10** | **नफा व तोटा** | **Profit & Loss** | 📈 `#FFF3E0` / `#FB8C00` | `GET /v1/pnl/dashboard` | Farm P&L statement: ₹3,45,000 Income, ₹1,82,000 Expense, ₹1,63,000 Net Profit (+47.2% Margin). |
 | **11** | **डायरी** | **Diary** | 📝 `#E1F5FE` / `#0288D1` | `GET /v1/diary/entries` | Drip fertigation logs, Gir cow morning milk collection slips (14L), and weeding labor expenses. |
-| **12** | **लाईव्ह मंडी भाव** | **Live Mandi Prices** | 🏪 `#FFEBEE` / `#D81B60` | `GET /v1/mandi/live`, `/v1/mandi/prices` | APMC tickers for Lasalgaon Onion (₹2,450/qtl), Pimpalgaon Tomato (₹1,850/crate), trend indicators. |
+| **12** | **लाईव्ह मंडी भाव** | **Mandi Prices / बाजारभाव** (canonical; app tile "Live Mandi Prices") | 🏪 `#FFEBEE` / `#D81B60` | `GET /v1/mandi/live`, `/v1/mandi/prices` | APMC tickers for Lasalgaon Onion (₹2,450/qtl), Pimpalgaon Tomato (₹1,850/crate), trend indicators. |
 | **13** | **जाहिरात** | **Advertiesment** | 📢 `#EDE7F6` / `#7E57C2` | `GET /v1/ads/active` | Tractor rental & onion crate classifieds, daily impressions, click tracking, and owner contact. |
 | **14** | **AI ॲनालिटिक्स** | **AI Analytics** | 📉 `#E0F7FA` / `#0097A7` | `GET /v1/advisory/pest-radar`, `POST /spray-window` | Optimal spray window (6:30 AM - 9:30 AM), wind speed, humidity, and local pest radar warnings. |
 | **15** | **AI स्कॅनर** | **AI scanner** | 🔲 `#E8EAF6` / `#3F51B5` | `GET /v1/advisory/disease-scans` | Plant doctor leaf scanner, Early Blight fungal detection with 96.4% confidence, and bio-treatment. |
@@ -398,7 +442,7 @@ Six new suites, all passing: `auth_strings_test`, `land_units_test`, `persona_un
 | `/v1/land-records/search` | `GET` | `Bearer Token` + `?query=...` (7/12 Land Records) | ✅ Verified Live |
 | `/v1/pnl/dashboard` | `GET` | `Bearer Token` (Profit & Loss) | ✅ Verified Live |
 | `/v1/diary/entries` | `GET` | `Bearer Token` (Daily Farm Diary) | ✅ Verified Live |
-| `/v1/mandi/live` | `GET` | `Market Token` + `?district=Nashik&commodity=...` (Live Mandi Prices) | ✅ Verified Live (Govt APMC Data) |
+| `/v1/mandi/live` | `GET` | `Market Token` + `?district=Nashik&commodity=...` (Mandi Prices / बाजारभाव) | ✅ Verified Live (Govt APMC Data) |
 | `/v1/mandi/live/filters` | `GET` | `Market Token` (Available Districts, Commodities, Mandis) | ✅ Verified Live |
 | `/v1/mandi/live/refresh` | `POST` | `Market Token` + `?district=Nashik` (Govt Cache Refresh) | ✅ Verified Live |
 | `/v1/ads/active` | `GET` | `Bearer Token` (Active Advertisements) | ✅ Verified Live |
@@ -409,9 +453,9 @@ Six new suites, all passing: `auth_strings_test`, `land_units_test`, `persona_un
 
 ---
 
-## 🏪 Live Mandi Prices into Live Data Integration (65.20.92.22:8000/docs)
+## 🏪 Mandi Prices / बाजारभाव (Live Mandi Prices) into Live Data Integration (65.20.92.22:8000/docs)
 
-The **Live Mandi Prices** functionality has been deeply integrated into both the **Live Data Hub** (`LiveDataPopupSheet`, `LiveDataScreen`) and the **All Services** suite (`LiveMandiPricesSheet`), connecting directly to the live server endpoints documented on `http://65.20.92.22:8000/docs`.
+The **Mandi Prices / बाजारभाव** functionality (canonical label per `docs/13`; app tile "Live Mandi Prices") has been deeply integrated into both the **Live Data Hub** (`LiveDataPopupSheet`, `LiveDataScreen`) and the **All Services** suite (`LiveMandiPricesSheet`), connecting directly to the live server endpoints documented on `http://65.20.92.22:8000/docs`.
 
 ### 1. Visual Verification & Screenshots
 

@@ -56,7 +56,7 @@ Web layout patterns to mirror on mobile: left **Sidebar** with per-persona secti
 | `#E0F2E9` mint | `#1E7B44` | Shopping Mall, Crop Health |
 | `#FFF3E0` / `#FFF3E3` peach | `#F57C00` | Courses, Vyapari, Market Prices, My Crops |
 | `#E1F5FE` sky | `#0288D1` | My Learning, Transporter, Diary, Weather Advisory |
-| `#FCE4EC` rose | `#C2185B` / `#D81B60` | News & Audio, Women Hub, Live Mandi Prices (`#FFEBEE`) |
+| `#FCE4EC` rose | `#C2185B` / `#D81B60` | Agriculture News & Audio, Woman Hub, Mandi Prices / बाजारभाव (`#FFEBEE`; app tile "Live Mandi Prices") |
 | `#E8F5E9` soft green | `#2E7D32` | Tree Plantation, Nursery |
 | `#FFF8E1` gold | `#FFA000` | Kisan Coins, Mandi ticker, promo banners (`#FFC107` family) |
 | `#EDE7F6` lavender | `#673AB7` / `#5E35B1` | Refer & Earn, Customer, AI Analytics (`#E0F7FA` / `#0097A7` alt) |
@@ -77,6 +77,7 @@ Web layout patterns to mirror on mobile: left **Sidebar** with per-persona secti
 
 - Trilingual: **EN / हिंदी / मराठी**, switchable on-the-fly via language pill (`🌐 मराठी ▾`, `english`, `MR`) pinned top-right.
 - Bilingual label pattern everywhere: **Devanagari title + English subtitle** (menu tiles, service cards, registration steps, buttons like `लॉगिन (Login)`).
+- **Feature/page label strings are canonical per `docs/13_web_canonical_labels.md`** (website `navItems.ts` verbatim — e.g. `My Crops / माझी पिके`, `Mandi Prices / बाजारभाव`, `AI Doctor`, `Vyapari Requirements / व्यापारी मागण्या`). Tile/page text must use those labels as-is; this doc governs only their visual styling.
 - Brand wordmark `AGROVERCITY` in bold caps; auth tagline `कृषी डिजिटल सेतू`; splash tagline `LEARN • GROW • FEED THE WORLD`.
 
 ---
@@ -87,7 +88,8 @@ Web layout patterns to mirror on mobile: left **Sidebar** with per-persona secti
 - **Cards:** white, 16–20 px radius, subtle border/shadow, pastel icon square (12 px radius); selected card gets mint fill + green outline.
 - **Buttons:** full-width emerald gradient pill with arrow suffix (`→ Secure Login`, `Send OTP →`); destructive = rose text; secondary = outlined.
 - **Inputs:** rounded 12–14 px outlined fields, leading icon in pastel circle; WhatsApp field with `+91` prefix; 4-digit MPIN with eye visibility toggle; OTP field with countdown/resend.
-- **Bottom sheets:** drag handle, title + close `×`, rounded top corners (All Tools, Profile Switcher, AI Bot, service sheets).
+- **Bottom sheets:** drag handle, title + close `×`, rounded top corners (All Tools, Profile Switcher, AI Bot, hub pickers).
+- **Farmer feature pages:** every farmer-menu tile pushes a dedicated page (`lib/screens/farmer/`) on the shared `FarmerPageScaffold` — emerald-gradient app bar (`#2E7D32 → #388E3C → #43A047`, bottom radius 24) with back button, icon + title/subtitle, header **refresh button** (spins while the page re-fetches live data; on all 16 farmer feature pages), `● Live` badge; body uses pill tab bars, pastel-bordered cards and status chips mirroring the web page's tabs/options.
 - **Grids:** 4-column All Tools grid (15 tiles); 3×2 pastel All Services grid on farmer landing.
 - **Step flows:** indicator chips (`1. मोबाईल ✓ → 2. MPIN सुरक्षा → 3. खेत व फसल`) reused for registration, lease flow, course builder.
 - **Bottom navigation (sculpted):** `Switch Persona` (left) | floating circular green **AI Bot** FAB with sparkles (center notch) | `All Tools` (right).

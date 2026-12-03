@@ -4,7 +4,7 @@ Base URL: `http://65.20.92.22:8000`
 Swagger docs: `http://65.20.92.22:8000/docs#/`
 OpenAPI spec: `http://65.20.92.22:8000/openapi.json`
 
-Shared by multiple modules (see files `00`–`10` for per-module detail).
+Shared by multiple modules (see files `00`–`10` for per-module detail). **Feature/page labels are canonical per `docs/13_web_canonical_labels.md` (website `navItems.ts` verbatim) — mandatory for all app UI.**
 
 ---
 
@@ -21,11 +21,11 @@ Shared by multiple modules (see files `00`–`10` for per-module detail).
 2. **Milk Vendor** (self-contained `/v1/milk-vendor/*`, clear screens: today → punch → bills → payments).
 3. **Farm Landlord** (`/v1/land/*` listings → requirements → lease requests).
 4. **Agri Vyapari** (`/v1/broker/*` + market lots browse + mandi vyapari-rates).
-5. **Farmer stubs** (Rent Machinery, Book Vehicle, Vyapari Requirement, Rent Land, My Connections) — reuse equipment/transport/land/broker endpoints above.
+5. ~~**Farmer stubs**~~ **Done (2026-12):** all 11 farmer-menu features are dedicated pages in `lib/screens/farmer/` (Rent Machinery, Book Vehicle, Vyapari Requirements, Rent Land, My Connections + the 6 core services) with full web parity — including the routed extras (Agri Export desk, Post to Buyers, Coins). See `02_farmer_module.md` for the farmer-facing endpoint corrections (`/v1/demands/*`, `/v1/land/listings`, `/v1/leads`).
 6. **Agri Market Seller** (`/v1/seller/*`).
 7. **Woman Hub** (`/v1/women/*` + `/v1/women-hub/*`).
 8. **Transporter & Gurukul Instructor** (`/v1/transport/*`, `/v1/courses*`).
-9. **Wire real data** into existing mock-backed common screens (payments, ratings, saved/following, AI advisor, climate & water).
+9. **Wire real data** into existing mock-backed common screens (payments, ratings, saved/following, AI Analysis, Climate — canonical labels per `docs/13`).
 
 ---
 

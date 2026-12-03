@@ -11,6 +11,8 @@ OpenAPI spec: `http://65.20.92.22:8000/openapi.json`
 
 App entry: stub grid in `lib/screens/persona_landing_screen.dart`.
 
+**Labeling (mandatory):** feature names use the website's exact sidebar labels from `docs/13_web_canonical_labels.md` §4 (verbatim, as-is); the app renders these labels.
+
 ---
 
 - [~] **Dashboard** (cockpit with 4 tabs: **Load Board**, **Live Trips**, **Bilty**, **Trip P&L** + Trip Detail view) — `GET /v1/users/me/dashboard/transporter`, `GET/PUT /v1/transport/profile`
@@ -42,7 +44,7 @@ The web **Transporter** menu defines the active options — mobile persona grid 
 | :--- | :--- | :--- |
 | Dashboard cockpit — tabs: **Load Board** (available loads), **Live Trips** (active trip management), **Bilty** (digital consignment notes), **Trip P&L** (per-trip profit & loss) | `/transporter` (`/loads`, `/trips`, `/bilty`, `/settlements` as tab routes) | Dashboard with 4 tabs |
 | Trip Detail view | `/transporter/trips/:id` | Trip detail sheet |
-| Vehicles & Drivers — fleet management | `/transporter/fleet` | Vehicles and Drivers |
+| Vehicles and Drivers — fleet management | `/transporter/fleet` | Vehicles and Drivers |
 | Booking Requests — job inbox | `/transporter/inbox` | Booking Requests |
 | My Connections | `/transporter/connections` | My Connections |
 

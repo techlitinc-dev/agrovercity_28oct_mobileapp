@@ -11,6 +11,8 @@ OpenAPI spec: `http://65.20.92.22:8000/openapi.json`
 
 App entry: stub grid in `lib/screens/persona_landing_screen.dart` (menu in `lib/models/persona_menu.dart`).
 
+**Labeling (mandatory):** feature names use the website's exact sidebar labels from `docs/13_web_canonical_labels.md` §8 (verbatim, as-is); the app renders these labels.
+
 ---
 
 **Active scope (frontend-active per `mainfeatures.md` §3.7):**

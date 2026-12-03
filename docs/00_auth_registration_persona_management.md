@@ -13,6 +13,8 @@ Feature scope source: `mainfeatures.md` (finalized personas & frontend features)
 
 **Auth note:** all endpoints need `Authorization: Bearer <token>` from `POST /v1/auth/login` (persona + MPIN) or OTP flow. Persona activation: `POST /v1/users/me/profiles/{profile_type}/activate` with `profile_type` ∈ `farmer`, `seller`, `transporter`, `womenShg`, `equipmentOwner`, `instructor`, `landlord`, `milkVendor`, `vyapari`.
 
+**Persona display labels (mandatory — website `PERSONA_LABELS` verbatim, full table in `docs/13_web_canonical_labels.md` §1):** Farmer / Kisan · Farm Landlord · Transporter / Gadi · Agri Vyapari · Equipment Owner · Woman Hub · Agri Market Seller · Milk Vendor / Doodh Vala · Gurukul Instructor (finalized 9, `mainfeatures.md` §1). The persona switcher, registration wizard and profile screens must render these exact strings.
+
 ---
 
 - [x] Phone check / login / MPIN — `POST /v1/auth/check`, `POST /v1/auth/login`, `POST /v1/auth/mpin/verify` — ✅ **done successfully** (verified live 2026-11-28: check/login return tokens; `mpin/verify` → `{"ok":true}`; wired in `lib/services/api_service.dart` → `checkPhone`, `loginWithPhoneMpin`, `verifyMpin`)

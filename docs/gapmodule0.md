@@ -1,0 +1,130 @@
+# Gap Analysis — Module 00 (Auth, Registration & Persona Management)
+
+> **Date:** 2026-12-01
+> **Analyzed document:** `docs/00_auth_registration_persona_management.md` (incl. Implementation Notes 2026-11-28 + 2026-12-01, commit `ca0d240`)
+> **Scope reference:** `mainfeatures.md` §1 (finalized 9 personas), §2.1 (Account & Access), §2.4 (Public / Pre-login)
+> **Code verified:** `lib/models/persona_option.dart`, `lib/services/api_service.dart`, `lib/services/storage_service.dart`, `lib/screens/registration_wizard_screen.dart`, `lib/widgets/profile_switcher_sheet.dart`, `lib/l10n/auth_strings.dart`
+> **Verification run for this analysis:** `flutter analyze` → **No issues found** (12.2s, 2026-12-01)
+
+**Severity legend:** 🔴 high (user-facing / blocks a finalized persona) · 🟡 medium (partial feature or risk) · 🟢 low (polish / docs)
+
+---
+
+## Gap Summary
+
+| # | Gap | Severity | Area |
+|---|-----|----------|------|
+| 1 | `agriMarketSeller` persona missing from the app | 🔴 | Persona roster |
+| 2 | Duplicate "Vyapari" tiles (`seller` vs `vyapari`→server `broker`, a v2-removed persona) | 🔴 | Persona roster |
+| 3 | No manual persona hide / unlink UI | 🟡 | Persona lifecycle |
+| 4 | Public surfaces missing: legal pages, landing page, Track Delivery, public Milk Bill | 🟡 | §2.4 parity |
+| 5 | DigiLocker return path is poll-only (no deep-link callback) | 🟡 | KYC |
+| 6 | pendingKyc queues: fire-and-forget, no retry / no sync-status UI / last-write-wins | 🟡 | Offline sync |
+| 7 | Pending avatar stored in system temp — OS may purge before flush | 🟡 | Offline sync |
+| 8 | Profile-completion meter is farmer-centric | 🟡 | Profile completion |
+| 9 | `/v1/auth/register` (Firebase) implemented but unusable | 🟡 | Registration |
+| 10 | `registration/complete` latency >15 s, time-boxed 12 s (ambiguous state risk) | 🟡 | Registration |
+| 11 | KYC receipt upload silently skips during fresh registration | 🟡 | KYC |
+| 12 | Language coverage: 3 of 9 web languages (en/hi/mr only) | 🟡 | Localization |
+| 13 | "Transpoter" typo + English-only strings on 3 persona tiles | 🟢 | Localization / UI |
+| 14 | Server↔app persona-name mapping is fragile (4 aliases, 2 directions) | 🟢 | Tech debt |
+| 15 | `docs/summary.md` Profile Switcher section is stale (old 8-persona roster) | 🟢 | Documentation |
+
+---
+
+## A. Persona Roster Gaps (vs `mainfeatures.md` §1 finalized 9)
+
+### 1. 🔴 `agriMarketSeller` is not selectable in the app
+Finalized persona #8 (**Agri Market Seller** 🛍️, web `/agriMarketSeller`) has **no tile** in `PersonaOption.allPersonas` (`lib/models/persona_option.dart:25`) and no activation mapping. `docs/04_agri_market_seller_module.md` documents its API family, but a user cannot register as, switch to, or activate this persona in the app.
+**Action:** add tile + `serverProfileType` mapping + wizard selector entry (server type per backend contract, likely `agriMarketSeller`).
+
+### 2. 🔴 Duplicate "Vyapari" — one tile maps to a removed persona
+The switcher/wizard carry **two** trade personas:
+- `seller` — titled **"Vyapari"** (`persona_option.dart:57`)
+- `vyapari` — titled **"Agri Vyapari"** (`persona_option.dart:107`), normalized to server **`broker`** (`findByKey`, line 124)
+
+On the web, finalized `seller` **is** "Agri Vyapari"; `broker` (Agri Broker / Dalal) was **pulled from v1** (`personas.ts` v2 note, `mainfeatures.md` §4). So the app ships an out-of-scope persona and a label collision that confuses which tile is the real Vyapari.
+**Action:** keep one tile (`seller` → "Agri Vyapari"), drop or defer `vyapari`/broker until v2.
+
+### 3. 🟡 No manual persona hide / unlink UI
+`ApiService.unlinkProfile` (`DELETE /v1/users/me/profiles/{type}`) exists but is only called programmatically (auto-linked-farmer cleanup in `kyc_pending_screen.dart` / wizard). The switcher (`profile_switcher_sheet.dart`) offers **link + activate only** — the user cannot remove or hide a persona. Web parity: settings surface hides personas via `disabledPersonas` (display switch).
+**Action:** add hide/unlink affordance to the switcher or profile settings.
+
+---
+
+## B. Feature Gaps (web-parity scope §2.1 / §2.4)
+
+### 4. 🟡 Public / pre-login surfaces missing
+- **Legal pages** — no privacy/terms screens anywhere in `lib/` (grep-verified). Web: `/legal`.
+- **Landing page** — web has a public landing; mobile boots straight to login (acceptable deviation, recorded here for completeness).
+- **Track Delivery** (`/track/:token`, public) — deferred by `docs/00` to module 06, but `docs/06_transporter_module.md`'s parity table does **not** track it → currently owned by nobody.
+- **Public Milk Bill** (`/public/milk-bills/:token`) — exists only as a dependency inside the `[~]` Customer Passbook stub (`docs/09`), no standalone public view.
+
+### 5. 🟡 DigiLocker return path is poll-only
+Web has `/kyc/callback`; mobile opens `authorizationUrl` in the system browser and **polls** `POST .../refresh` with a 3-minute timeout — no deep-link/universal-link back into the app. If the user lingers on the browser page past the timeout, the flow appears to fail even when verification succeeded server-side.
+**Action:** app-link callback or a manual "I've completed verification — check status" button.
+
+---
+
+## C. Technical Debt & Risks (from the doc's own notes + code)
+
+### 6. 🟡 pendingKyc sync queues are fire-and-forget
+`flushPendingProfileUpdate()` / `flushPendingAvatar()` have **no retry/backoff** and **no user-visible pending state**; a failed flush leaves the queued payload silently stored. Conflicts resolve last-write-wins with no server-state merge.
+**Action:** retry with backoff + a "profile sync pending" indicator; surface flush failures.
+
+### 7. 🟡 Pending avatar lives in the system temp dir
+`_materializeAvatar` writes to `Directory.systemTemp` — the OS may purge it before the post-KYC flush, losing the photo silently.
+**Action:** store under app documents directory instead.
+
+### 8. 🟡 Profile-completion meter is farmer-centric
+`ProfileCompletion` (`profile_completion_badge.dart`) counts land area, soil type, irrigation type and active crops for **every** persona — a transporter or instructor can never meaningfully reach 100%.
+**Action:** persona-aware field sets (or scope the badge to farmer-like personas).
+
+### 9. 🟡 `/v1/auth/register` (Firebase) unusable
+Implemented in `ApiService.registerWithFirebase` but the server requires a genuine Firebase `idToken`; the app depends on the OTP/onboard path. Dead code path unless Firebase is provisioned.
+
+### 10. 🟡 `registration/complete` latency
+Server success path can exceed 15 s; the app time-boxes to 12 s and treats timeout as non-fatal → the account may actually be completed while the UI proceeds as if not (mitigated by the home-screen flush safety net, but the user gets no confirmation).
+
+### 11. 🟡 KYC receipt upload skips silently during fresh registration
+`/v1/kyc/cases` requires a full token; during onboarding the receipt upload silently skips and "can be re-run later" — but nothing in the app reminds or re-triggers it.
+
+### 12. 🟡 Language coverage: 3 of 9
+Web ships a **9-language** selector (`mainfeatures.md` §2.2); `AuthStrings` covers **en/hi/mr** only. The remaining six are acknowledged in `auth_strings.dart`'s doc comment but unscheduled.
+
+---
+
+## D. Polish & Documentation
+
+### 13. 🟢 Persona tile text issues
+- Typo: **"Transpoter"** (title + `marathiTitle`, `persona_option.dart:38-39`) → "Transporter".
+- `landlord`, `milkVendor`, `vyapari` tiles have English text in the Marathi title/subtitle fields — inconsistent with the other six tiles.
+
+### 14. 🟢 Persona-name mapping fragility
+Four server↔app aliases (`broker`↔`vyapari`, `dairyManager`↔`milkVendor`, `farmLandlord`↔`landlord`, `womenHub`↔`womenShg`) mapped by hand in `ApiService.serverProfileType` / `appPersonaKey` / `PersonaOption.findByKey`. Every new persona or endpoint must update all three places; a miss produces `INVALID_PROFILE_TYPE` / `PROFILE_NOT_LINKED`.
+**Action:** single shared mapping table + a test asserting round-trip for every persona.
+
+### 15. 🟢 `docs/summary.md` switcher section is stale
+The Profile Switcher table still documents the **old 8-persona roster** (incl. Customer + Nursery and a `customer` activate endpoint). Code now has the 9-tile roster (landlord/milkVendor/vyapari in; Customer/Nursery out). `docs/12` already carries the correct scope note.
+**Action:** re-sync the summary table with `PersonaOption.allPersonas`.
+
+---
+
+## E. Verification Status (as of 2026-12-01)
+
+| Check | Result |
+|---|---|
+| `flutter analyze` | ✅ **No issues found** (re-run during this analysis) |
+| 6 new module-00 test suites (`auth_strings`, `land_units`, `persona_unlink`, `profile_completion`, `profile_photo`, `profile_update_queue`) | ✅ pass (per commit `ca0d240`; not re-run here) |
+| Full `flutter test` (incl. pre-existing suites) | ⚠️ not re-run after `ca0d240` — recommended before sign-off |
+| Live API sweep after 2026-12-01 changes (uploads, unlink, persona-setup) | ⚠️ marked "Wired" in `docs/summary.md`, **not yet "Verified Live"** like the 11-28 endpoints |
+| `flutter build web --release` | ⚠️ last verified 2026-11-28; re-run recommended |
+
+## Recommended Priority Order
+
+1. **#1 + #2** — fix the persona roster (add `agriMarketSeller`, resolve the Vyapari duplicate) — this is the finalized-persona contract.
+2. **#6 + #7** — make pendingKyc sync reliable (retry, app-documents storage, user-visible state).
+3. **#4** — assign owners for Track Delivery (module 06) and public Milk Bill (module 09); add legal pages.
+4. **#3 + #5** — persona hide/unlink UI; KYC deep-link return.
+5. **#15 + #13** — doc re-sync and tile text cleanup (cheap).
+6. Run the full test suite + live sweep for the 2026-12-01 endpoints and upgrade their status to "Verified Live".

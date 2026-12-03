@@ -11,6 +11,8 @@ OpenAPI spec: `http://65.20.92.22:8000/openapi.json`
 
 **Auth note:** all endpoints need `Authorization: Bearer <token>` from `POST /v1/auth/login` (persona + MPIN) or OTP flow.
 
+**Labeling (mandatory):** feature names below use the website's exact `ECOSYSTEM_ITEMS` labels from `docs/13_web_canonical_labels.md` §15; app tile names are noted in parentheses where they differ.
+
 App entry: menu sheet (`lib/models/menu_tool_item.dart` → `lib/widgets/menu_feature_views.dart`) + profile screens.
 
 ---
@@ -27,11 +29,11 @@ App entry: menu sheet (`lib/models/menu_tool_item.dart` → `lib/widgets/menu_fe
   - [ ] Wire real data: `POST /v1/ratings`, `GET /v1/ratings/mine`, `GET /v1/ratings/given`, `GET /v1/ratings/pending`, `POST /v1/ratings/{rating_id}/reply`
 - [x] **Saved & Following** (profile screen)
   - [ ] Wire real data: `GET /v1/users/me/follows`, `POST/GET /v1/saved-searches`, `POST /v1/saved-searches/{search_id}/alerts`
-- [~] **AI Advisor** (tile "AI Analytics" + farmer AI Bot sheet)
+- [~] **AI Analysis** (web canonical label; doc previously "AI Advisor", app tile "AI Analytics" + farmer AI Bot sheet)
   - `POST /v1/chatbot/messages`, `GET /v1/chatbot/history`, `GET /v1/chatbot/experts`, `POST /v1/chatbot/expert-handoff`, `GET/POST /v1/chatbot/expert-tickets/{ticket_id}/messages`
   - `GET /v1/advisory/articles`, `GET /v1/advisory/pest-radar`, `POST /v1/ai-power/advisory/spray-window`, `GET /v1/ai-analysis`
 - [x] **Government Schemes** — `GET /v1/schemes`, `GET /v1/schemes/matches`, `GET /v1/schemes/{scheme_id}`, `POST /v1/schemes/{scheme_id}/apply`, `POST /v1/schemes/deadline-reminders`
-- [~] **Climate & Water** (stub tile added)
+- [~] **Climate** (web canonical label; doc previously "Climate & Water", stub tile added)
   - `GET /v1/weather`, `GET /v1/water/schedule`, `GET /v1/water/groundwater`, `GET /v1/water/canal-rotation`, `POST /v1/water/pmksy-calculator`
   - `GET /v1/climate/carbon-potential`, `GET /v1/climate/resilient-varieties`, `POST /v1/climate/enrollments`
 - [x] **My Land Records (7/12)** — `GET /v1/land-records/search`, `GET /v1/land-records/{record_id}/pdf`, `POST /v1/land-records/{record_id}/import`
@@ -71,7 +73,7 @@ Reference images: `images_reference/menu/menu.png` (All Tools grid), `images_ref
 | Courses (Gurukul Academy catalog — student side) | `/academy`, `/academy/my-learning` | Courses / My Learning tiles |
 | Agriculture News & Audio | `/community/news` | News & Audio tile |
 | Government Schemes | `/farmer/schemes` | Govt Schemes tile |
-| Climate (water/weather) | `/farmer/water` | Climate & Water tile |
+| **Climate** (water/weather) | `/farmer/water` | Climate & Water tile (to be renamed "Climate" per `docs/13`) |
 | My Land Records (7/12) | `/farmer/712` | 7/12 Land Records tile |
 | My Diary | `/farmer/diary` | Diary tile |
 | Tree Plantation | `/community/trees` | Tree Plantation Hub tile |

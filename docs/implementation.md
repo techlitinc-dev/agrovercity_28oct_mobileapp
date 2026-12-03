@@ -62,11 +62,11 @@ App entry: menu sheet (`lib/models/menu_tool_item.dart` → `lib/widgets/menu_fe
   - [ ] Wire real data: `POST /v1/ratings`, `GET /v1/ratings/mine`, `GET /v1/ratings/given`, `GET /v1/ratings/pending`, `POST /v1/ratings/{rating_id}/reply`
 - [x] **Saved & Following** (profile screen)
   - [ ] Wire real data: `GET /v1/users/me/follows`, `POST/GET /v1/saved-searches`, `POST /v1/saved-searches/{search_id}/alerts`
-- [~] **AI Advisor** (tile "AI Analytics" + farmer AI Bot sheet)
+- [~] **AI Analysis** (web canonical label; doc previously "AI Advisor", app tile "AI Analytics" + farmer AI Bot sheet)
   - `POST /v1/chatbot/messages`, `GET /v1/chatbot/history`, `GET /v1/chatbot/experts`, `POST /v1/chatbot/expert-handoff`, `GET/POST /v1/chatbot/expert-tickets/{ticket_id}/messages`
   - `GET /v1/advisory/articles`, `GET /v1/advisory/pest-radar`, `POST /v1/ai-power/advisory/spray-window`, `GET /v1/ai-analysis`
 - [x] **Government Schemes** — `GET /v1/schemes`, `GET /v1/schemes/matches`, `GET /v1/schemes/{scheme_id}`, `POST /v1/schemes/{scheme_id}/apply`, `POST /v1/schemes/deadline-reminders`
-- [~] **Climate & Water** (stub tile added)
+- [~] **Climate** (web canonical label; doc previously "Climate & Water", stub tile added)
   - `GET /v1/weather`, `GET /v1/water/schedule`, `GET /v1/water/groundwater`, `GET /v1/water/canal-rotation`, `POST /v1/water/pmksy-calculator`
   - `GET /v1/climate/carbon-potential`, `GET /v1/climate/resilient-varieties`, `POST /v1/climate/enrollments`
 - [x] **My Land Records (7/12)** — `GET /v1/land-records/search`, `GET /v1/land-records/{record_id}/pdf`, `POST /v1/land-records/{record_id}/import`
@@ -84,26 +84,34 @@ App entry: menu sheet (`lib/models/menu_tool_item.dart` → `lib/widgets/menu_fe
 
 ## 2. Farmer Module (persona key: `farmer`)
 
-App entry: `lib/screens/farmer_landing_screen.dart` + `lib/widgets/farmer_all_services_modals.dart`.
+App entry: `lib/screens/farmer_landing_screen.dart` — every tile pushes a dedicated page under `lib/screens/farmer/` (shared scaffold `farmer_page_common.dart`, whose app bar carries a refresh button wired to each page's `onRefresh` reload); bottom-sheet modals were replaced by pages in the Dec-2026 parity pass.
 
-- [x] **Dashboard** (Farmer Cockpit) — `GET /v1/users/me/dashboard/farmer`, `GET /v1/weather`
-- [x] **My Crops** — `GET /v1/farmer/crops`, `PATCH /v1/farmer/crops/{cycle_id}`
-- [x] **AI Crop Plan** — `POST /v1/advisory/crop-plan`, `POST /v1/advisory/crop-plan/confirm`, `POST /v1/advisory/sowing-intent`
-- [x] **AI Doctor** — `POST /v1/advisory/disease-scan`, `GET /v1/advisory/disease-scans`, `POST /v1/advisory/npk`, `GET /v1/advisory/pest-radar`
-- [~] **Rent Machinery** (stub card added)
+- [x] **Dashboard** (Farmer Cockpit) — `FarmerCockpitPage` — web `/farmer` (FarmerHome) parity: overview cards (Active Lots / Mandi Rates N-Commodities / Booked Transport / Coins & Rewards), quick actions (AI Crop Doctor, Post Crop Lot, Book a Vehicle, Rent Yantra, Farm Diary), Buyers Are Looking For Your Crops (top-3 `GET /v1/demands/matches`), Nearby Mandi Live Rates (top-3 + Full Analytics link), Today's Farm Action (N/M Done; `POST /v1/tasks/{id}/done|dismiss`; KYC-upload tasks surface here), Agronomist Advisory — one-shot `GET /v1/dashboard/home` with `/v1/mandi/vyapari-rates`, `/v1/intelligence`, `/v1/tasks/today` fallbacks + identity/telemetry from `GET /v1/users/me/dashboard/farmer`
+- [x] **Farm Diary** (`FarmDiaryPage`, cockpit quick action, web `/farmer/diary`) — P&L cards from `GET /v1/diary/analytics/summary`, entries from `GET /v1/diary/entries`, Add Entry dialog (8 types, per-type categories, trade crop/party) → `POST /v1/diary/entries`, delete → `DELETE /v1/diary/entries/{id}`
+- [x] **My Crops** — `MyCropsPage` (tabs My Crops / NPK Calculator) — `GET /v1/farmer/crops`, `PATCH /v1/farmer/crops/{cycle_id}`
+  - Fertiliser Recommendation (NPK): N/P/K (kg/ha) + crop + soil form → `POST /v1/advisory/npk` → Urea/DAP/MOP kg-per-acre result card (web parity: `/farmer/crops` NPK Calculator tab)
+- [x] **AI Crop Plan** — `AiCropPlanPage` (tabs Plan My Season / My AI Plans)
+  - Plan My Season: soil + irrigation + plot size + district + season (calendar auto-detect) + crop-history chips → `POST /v1/advisory/crop-plan` → 2–3 option cards (variety, rationale, profit, sowing window / duration / water / yield / cost / market outlook, risks, task checklist) + Profit/Revenue/Cost comparison bars; confirm via `POST /v1/advisory/crop-plan/confirm` → real crop cycle + scheduled tasks
+  - My AI Plans: `GET /v1/farmer/crops` where `fromPlanner == true` — stage chip, Duration/Yield/Est. Profit tiles, expandable plan details, "Update stage in My Crops" link; stats row (plan count, season, Σ planned profit). AI upstream 60–90 s live (timeout 150 s, repeats server-cached); old static mock removed
+- [x] **AI Doctor** — `AiCropDoctorPage` — `POST /v1/advisory/disease-scan`, `GET /v1/advisory/disease-scans`, `GET /v1/advisory/pest-radar`
+- [x] **Rent Machinery** (`RentMachineryPage`, tabs Find Equipment / My Requests)
   - Browse/book: `GET /v1/equipment`, `GET /v1/equipment/{equipment_id}/slots`, `POST /v1/equipment/{equipment_id}/quote`, `POST /v1/equipment/slots/{slot_id}/book`, `POST /v1/equipment/slots/{slot_id}/waitlist`
   - My side: `GET /v1/equipment/my-bookings`, `POST /v1/equipment/bookings/{booking_id}/cancel`
-- [x] **My Products** (Sell Produce Lots) — `POST/GET /v1/market/lots`, `GET /v1/market/lots/{lot_id}`, `PUT /v1/market/lots/{lot_id}`, `POST /v1/market/lots/{lot_id}/submit-for-review`, `POST /v1/market/lots/{lot_id}/mark-sold`, `POST /v1/market/lots/{lot_id}/relist`, `GET /v1/market/lots/{lot_id}/offers`, `POST /v1/offers/{offer_id}/accept`, `POST /v1/offers/{offer_id}/reject`
-- [~] **Vyapari Requirement** (stub card added)
-  - `GET /v1/broker/buyer-requirements` (browse demands), respond via deals: `GET /v1/farmer/deals`, `POST /v1/farmer/deals/{deal_id}/accept`, `POST /v1/farmer/deals/{deal_id}/respond`, `GET/POST /v1/farmer/deals/{deal_id}/messages`
-- [~] **Rent Land** (stub card added)
-  - Browse: `GET /v1/land/requirements/browse`, `POST /v1/land/requirements`, `GET /v1/land/requirements/mine`, `POST /v1/land/requirements/{requirement_id}/respond`
+  - Post Equipment Request (web parity): `POST /v1/equipment/demand-posts`, `GET /v1/equipment/demand-posts/mine`, `DELETE /v1/equipment/demand-posts/{post_id}`
+- [x] **My Produce / माझे उत्पादन** (web canonical label; app tile currently "My Products") — `MyProducePage` — `POST/GET /v1/market/lots`, `GET /v1/market/lots/{lot_id}`, `PUT /v1/market/lots/{lot_id}`, `POST /v1/market/lots/{lot_id}/submit-for-review`, `POST /v1/market/lots/{lot_id}/mark-sold`, `POST /v1/market/lots/{lot_id}/relist`, `GET /v1/market/lots/{lot_id}/offers`, `POST /v1/offers/{offer_id}/accept`, `POST /v1/offers/{offer_id}/reject`
+- [x] **Vyapari Requirements / व्यापारी मागण्या** (`VyapariRequirementsPage`, tabs Demands / Matches / Applications / My Deals + industrial filter; app tile currently singular "Vyapari Requirement")
+  - Browse demands: `GET /v1/demands/browse` + `GET /v1/demands/matches` (farmer-facing boards; `GET /v1/broker/buyer-requirements` is broker-role only), apply via `POST /v1/leads` + `GET /v1/leads/mine`, respond via deals: `GET /v1/farmer/deals`, `POST /v1/farmer/deals/{deal_id}/accept`, `POST /v1/farmer/deals/{deal_id}/respond`, `GET/POST /v1/farmer/deals/{deal_id}/messages`
+- [x] **Rent Land** (`RentLandPage`, tabs Browse Land / My Needs / My Leases)
+  - Browse: `GET /v1/land/listings` (farmer-facing; `/v1/land/requirements/browse` is landlord-only), post needs: `POST /v1/land/requirements` (KYC-gated), `GET /v1/land/requirements/mine`
   - Lease flow: `POST /v1/land/lease-requests`, `GET /v1/land/lease-requests/mine`, `GET /v1/land/leases`, `POST /v1/land/leases/{lease_id}/payments`
-- [~] **My Connections** (stub card added)
-  - `GET /v1/farmer/deals`, `GET /v1/users/me/follows`, chat rooms via `POST /v1/broker/deals/{deal_id}/chat-room`
-- [x] **Mandi Prices** — `GET /v1/mandi/live`, `GET /v1/mandi/live/filters`, `POST /v1/mandi/live/refresh`, `GET /v1/mandi/prices`, `GET /v1/mandi/prices/history`, `GET /v1/mandi/compare`, `GET /v1/mandi/forecast`, `GET/POST /v1/mandi/watchlist`
-- [~] **Book Vehicle** (stub card added)
-  - `POST /v1/transport/fare-estimate`, `POST/GET /v1/transport/bookings`, `GET/PATCH /v1/transport/bookings/{booking_id}`, `GET /v1/transport/bookings/{booking_id}/pod-otp`, `POST /v1/transport/bookings/{booking_id}/confirm-delivery`
+- [x] **My Connections** (`MyConnectionsPage`)
+  - `GET /v1/farmer/deals`, `GET /v1/leads/mine` (sent/received — web `MyConnectionsView` parity), `GET /v1/users/me/follows`, chat rooms via `POST /v1/broker/deals/{deal_id}/chat-room`
+- [x] **Mandi Prices** (`MandiPricesPage`, tabs Prices / My Alerts) — `GET /v1/mandi/live`, `GET /v1/mandi/live/filters`, `POST /v1/mandi/live/refresh`, `GET /v1/mandi/prices`, `GET /v1/mandi/prices/history`, `GET /v1/mandi/compare`, `GET /v1/mandi/forecast`, `GET/POST /v1/mandi/watchlist`
+- [x] **Book Vehicle** (`BookVehiclePage` + `TransportBookingDetailPage`, status chips All/Ongoing/Upcoming/Previous/Cancelled)
+  - `POST /v1/transport/fare-estimate` (indicative local estimate while the server fare table is unseeded), `POST/GET /v1/transport/bookings`, `GET/PATCH /v1/transport/bookings/{booking_id}`, `GET /v1/transport/bookings/{booking_id}/pod-otp`, `POST /v1/transport/bookings/{booking_id}/confirm-delivery`, `POST /v1/transport/bookings/{booking_id}/cancel`
+- [x] **Agri Export desk** (`AgriExportPage`, tabs Opportunities / Applications / Connections / Readiness) — `GET /v1/exporter/opportunities`, `POST /v1/exporter/rfqs/{rfq_id}/applications`, `GET /v1/exporter/applications/mine`, `GET /v1/exporter/connections/mine`, `GET/PUT /v1/exporter/readiness/mine`
+- [x] **Post to Buyers** (`PostToBuyersPage`) — `POST/GET /v1/market/lots`
+- [x] **Coins** (`CoinsPage`) — `GET /v1/gamification/status`, `GET /v1/gamification/ledger`, `GET /v1/gamification/rewards`
 
 ---
 
@@ -130,9 +138,9 @@ App entry: stub grid in `lib/screens/persona_landing_screen.dart` (menu in `lib/
 
 App entry: stub grid in `lib/screens/persona_landing_screen.dart`.
 
-- [~] **Seller Dashboard** — `GET /v1/seller/dashboard`, `GET /v1/seller/cashflow`, `GET /v1/seller/forecast`
-- [~] **Seller Profile & Shop KYC** — `GET/PUT /v1/seller/profile` + common KYC (`/v1/kyc/*`)
-- [~] **My Products / Inventory** — `POST/GET /v1/seller/products`, `PUT /v1/seller/products/{product_id}`
+- [~] **Dashboard** (web canonical label; doc previously "Seller Dashboard") — `GET /v1/seller/dashboard`, `GET /v1/seller/cashflow`, `GET /v1/seller/forecast`
+- [~] **Shop Profile** (web canonical label; doc previously "Seller Profile & Shop KYC") — `GET/PUT /v1/seller/profile` + common KYC (`/v1/kyc/*`)
+- [~] **My Products** (web canonical label; doc previously "My Products / Inventory") — `POST/GET /v1/seller/products`, `PUT /v1/seller/products/{product_id}`
 - [~] **Stock Management** — `GET/POST /v1/seller/stock`, `POST /v1/seller/stock/{stock_id}/adjust`, `POST /v1/seller/stock/from-purchase/{purchase_id}`
 - [~] **Orders Received** — `GET /v1/seller/orders`, `PATCH /v1/seller/orders/{order_id}/status`, `POST/GET /v1/seller/bulk-orders`
 - [~] **Offers & Discounts** — `POST /v1/seller/rates`, `PATCH /v1/seller/rates/{rate_id}`, `GET /v1/seller/rates/my`
@@ -198,7 +206,7 @@ App entry: stub grid in `lib/screens/persona_landing_screen.dart`.
 App entry: stub grid in `lib/screens/persona_landing_screen.dart`. All under `/v1/milk-vendor/*`.
 
 - [~] **Dashboard** — `GET /v1/milk-vendor/today`, `GET /v1/milk-vendor/analytics`, `GET /v1/milk-vendor/profile` (`PUT` to update)
-- [~] **Today's Schedule** — `GET /v1/milk-vendor/today?date=`, record via `POST /v1/milk-vendor/deliveries` or `POST /v1/milk-vendor/deliveries/bulk` (one-call day save, idempotent)
+- [~] **Todays Schedule** (canonical web label, no apostrophe as-is; doc previously "Today's Schedule") — `GET /v1/milk-vendor/today?date=`, record via `POST /v1/milk-vendor/deliveries` or `POST /v1/milk-vendor/deliveries/bulk` (one-call day save, idempotent)
 - [~] **Clients** — `GET/POST /v1/milk-vendor/clients`, `GET/PATCH /v1/milk-vendor/clients/{client_id}`, `POST .../pause`, `POST .../resume`, `POST .../deactivate`, `GET .../calendar`
 - [~] **Bills & Payments** — `POST /v1/milk-vendor/bills/preview`, `POST/GET /v1/milk-vendor/bills`, `GET /v1/milk-vendor/bills/{bill_id}`, `GET .../pdf`, `POST .../share-link`, `GET/POST /v1/milk-vendor/payments`, `POST /v1/milk-vendor/payments/{payment_id}/void`
 - [~] **Milk and Rates** — `GET/POST /v1/milk-vendor/products`, `PATCH /v1/milk-vendor/products/{product_id}`, `GET/POST /v1/milk-vendor/rates` (append-only rate rules per product/client)
@@ -233,7 +241,7 @@ App entry: stub grid in `lib/screens/persona_landing_screen.dart`.
 2. **Milk Vendor** (self-contained `/v1/milk-vendor/*`, clear screens: today → punch → bills → payments).
 3. **Farm Landlord** (`/v1/land/*` listings → requirements → lease requests).
 4. **Agri Vyapari** (`/v1/broker/*` + market lots browse + mandi vyapari-rates).
-5. **Farmer stubs** (Rent Machinery, Book Vehicle, Vyapari Requirement, Rent Land, My Connections) — reuse equipment/transport/land/broker endpoints above.
+5. **Farmer stubs** (Rent Machinery, Book Vehicle, Vyapari Requirements, Rent Land, My Connections) — reuse equipment/transport/land/broker endpoints above.
 6. **Agri Market Seller** (`/v1/seller/*`).
 7. **Woman Hub** (`/v1/women/*` + `/v1/women-hub/*`).
 8. **Transporter & Gurukul Instructor** (`/v1/transport/*`, `/v1/courses*`).

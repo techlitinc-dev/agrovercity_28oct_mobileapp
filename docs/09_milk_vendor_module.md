@@ -11,10 +11,12 @@ OpenAPI spec: `http://65.20.92.22:8000/openapi.json`
 
 App entry: stub grid in `lib/screens/persona_landing_screen.dart`. All under `/v1/milk-vendor/*`.
 
+**Labeling (mandatory):** feature names use the website's exact sidebar labels from `docs/13_web_canonical_labels.md` §7 (verbatim, as-is); the app renders these labels.
+
 ---
 
 - [~] **Dashboard** — `GET /v1/milk-vendor/today`, `GET /v1/milk-vendor/analytics`, `GET /v1/milk-vendor/profile` (`PUT` to update)
-- [~] **Today's Schedule** — `GET /v1/milk-vendor/today?date=`, record via `POST /v1/milk-vendor/deliveries` or `POST /v1/milk-vendor/deliveries/bulk` (one-call day save, idempotent)
+- [~] **Todays Schedule** (canonical web label, no apostrophe as-is; doc previously "Today's Schedule") — `GET /v1/milk-vendor/today?date=`, record via `POST /v1/milk-vendor/deliveries` or `POST /v1/milk-vendor/deliveries/bulk` (one-call day save, idempotent)
 - [~] **Clients** — `GET/POST /v1/milk-vendor/clients`, `GET/PATCH /v1/milk-vendor/clients/{client_id}`, `POST .../pause`, `POST .../resume`, `POST .../deactivate`, `GET .../calendar`
 - [~] **Bills & Payments** — `POST /v1/milk-vendor/bills/preview`, `POST/GET /v1/milk-vendor/bills`, `GET /v1/milk-vendor/bills/{bill_id}`, `GET .../pdf`, `POST .../share-link`, `GET/POST /v1/milk-vendor/payments`, `POST /v1/milk-vendor/payments/{payment_id}/void`
 - [~] **Milk and Rates** — `GET/POST /v1/milk-vendor/products`, `PATCH /v1/milk-vendor/products/{product_id}`, `GET/POST /v1/milk-vendor/rates` (append-only rate rules per product/client)
@@ -45,7 +47,7 @@ The web **Milk Vendor / Doodh Vala** menu defines the active options — mobile 
 | Web option | Web route | Mobile tile |
 | :--- | :--- | :--- |
 | Dashboard | `/milkSeller/dashboard` | Dashboard |
-| **Vendor Desk:** Today's Schedule — daily delivery run | `/milkSeller/vendor` | Today's Schedule |
+| **Vendor Desk:** Todays Schedule — daily delivery run | `/milkSeller/vendor` | Today's Schedule (tile to be renamed "Todays Schedule" per `docs/13`) |
 | **Vendor Desk:** Clients management | `/milkSeller/vendor/clients` | Clients |
 | **Vendor Desk:** Bills & Payments | `/milkSeller/vendor/bills` | Bills & Payments |
 | **Vendor Desk:** Milk & Rates configuration | `/milkSeller/vendor/rates` | Milk and Rates |

@@ -11,6 +11,8 @@ OpenAPI spec: `http://65.20.92.22:8000/openapi.json`
 
 App entry: stub grid in `lib/screens/persona_landing_screen.dart`.
 
+**Labeling (mandatory):** feature names use the website's exact sidebar labels from `docs/13_web_canonical_labels.md` §3 (verbatim, as-is); the app renders these labels.
+
 ---
 
 - [~] **Dashboard** — `GET /v1/land/summary`, `GET /v1/land/analytics`, `GET /v1/land/rent/dues`, `GET /v1/land/profit-dashboard`

@@ -11,6 +11,8 @@ OpenAPI spec: `http://65.20.92.22:8000/openapi.json`
 
 App entry: stub grid in `lib/screens/persona_landing_screen.dart`.
 
+**Labeling (mandatory):** feature names use the website's exact sidebar labels from `docs/13_web_canonical_labels.md` §6 (verbatim, as-is); the app renders these labels.
+
 ---
 
 - [~] **Dashboard** — `GET /v1/equipment/owner/dashboard`, `GET /v1/equipment/owner/analytics`, `GET /v1/equipment/owner/maintenance`
@@ -43,7 +45,7 @@ The web **Equipment Owner** menu defines the active options — mobile persona g
 | Dashboard | `/equipment` (alias `/equipmentOwner`) | Dashboard |
 | My Equipment — machine registry | `/equipment/machines` | My Equipment |
 | Equipment Schedule — availability calendar | `/equipment/availability` | Equipment Schedule |
-| Booking Requests — incoming rental requests | `/equipment/requests` | Booking Request |
+| Booking Request — incoming rental requests (canonical label is singular) | `/equipment/requests` | Booking Request |
 | Progress Status — job tracking | `/equipment/jobs` | Progress Status |
 
 Damage-claim / settlement / contract endpoints in the checklist above back the Progress Status screen (in-flow, not separate menu entries).

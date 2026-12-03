@@ -12,6 +12,20 @@ import '../widgets/profile_completion_badge.dart';
 import '../widgets/user_avatar.dart';
 import '../widgets/live_data_popup.dart';
 import '../widgets/farmer_all_services_modals.dart';
+import 'farmer/farmer_cockpit_page.dart';
+import 'farmer/my_crops_page.dart';
+import 'farmer/ai_crop_plan_page.dart';
+import 'farmer/ai_crop_doctor_page.dart';
+import 'farmer/mandi_prices_page.dart';
+import 'farmer/my_produce_page.dart';
+import 'farmer/rent_machinery_page.dart';
+import 'farmer/vyapari_requirements_page.dart';
+import 'farmer/rent_land_page.dart';
+import 'farmer/my_connections_page.dart';
+import 'farmer/book_vehicle_page.dart';
+import 'farmer/agri_export_page.dart';
+import 'farmer/post_to_buyers_page.dart';
+import 'farmer/coins_page.dart';
 import 'persona_landing_screen.dart';
 import 'user_profile_screen.dart';
 
@@ -819,7 +833,7 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
                   titleEn: 'Rent\nMachinery',
                   titleHi: 'Rent\nMachinery',
                   titleMr: 'Rent\nMachinery',
-                  onTap: () => _showComingSoonSheet('Rent Machinery', Icons.agriculture_rounded, const Color(0xFF6D28D9)),
+                  onTap: () => _openFarmerPage(RentMachineryPage(lang: _currentLanguage)),
                 ),
               ),
               const SizedBox(width: 10),
@@ -832,7 +846,7 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
                   titleEn: 'Vyapari\nRequirement',
                   titleHi: 'Vyapari\nRequirement',
                   titleMr: 'Vyapari\nRequirement',
-                  onTap: () => _showComingSoonSheet('Vyapari Requirement', Icons.request_quote_rounded, const Color(0xFF0F766E)),
+                  onTap: () => _openFarmerPage(VyapariRequirementsPage(lang: _currentLanguage)),
                 ),
               ),
               const SizedBox(width: 10),
@@ -845,7 +859,7 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
                   titleEn: 'Rent\nLand',
                   titleHi: 'Rent\nLand',
                   titleMr: 'Rent\nLand',
-                  onTap: () => _showComingSoonSheet('Rent Land', Icons.map_rounded, const Color(0xFF92400E)),
+                  onTap: () => _openFarmerPage(RentLandPage(lang: _currentLanguage)),
                 ),
               ),
             ],
@@ -865,7 +879,7 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
                   titleEn: 'My\nConnections',
                   titleHi: 'My\nConnections',
                   titleMr: 'My\nConnections',
-                  onTap: () => _showComingSoonSheet('My Connections', Icons.people_alt_rounded, const Color(0xFF1D4ED8)),
+                  onTap: () => _openFarmerPage(MyConnectionsPage(lang: _currentLanguage)),
                 ),
               ),
               const SizedBox(width: 10),
@@ -878,11 +892,58 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
                   titleEn: 'Book\nVehicle',
                   titleHi: 'Book\nVehicle',
                   titleMr: 'Book\nVehicle',
-                  onTap: () => _showComingSoonSheet('Book Vehicle', Icons.local_shipping_rounded, const Color(0xFFBE123C)),
+                  onTap: () => _openFarmerPage(BookVehiclePage(lang: _currentLanguage)),
                 ),
               ),
               const SizedBox(width: 10),
               const Expanded(child: SizedBox()),
+            ],
+          ),
+
+          const SizedBox(height: 12),
+
+          // Row 5: web routed extras (mainfeatures.md §3.1) — Agri Export desk,
+          // Post to Buyers, Coins
+          Row(
+            children: [
+              Expanded(
+                child: _buildServiceCard(
+                  iconData: Icons.public_rounded,
+                  iconColor: const Color(0xFF0369A1),
+                  bgColor: AppColors.cardWeatherAdvisory,
+                  badgeText: 'Export',
+                  titleEn: 'Agri\nExport',
+                  titleHi: 'Agri\nExport',
+                  titleMr: 'Agri\nExport',
+                  onTap: () => _openFarmerPage(AgriExportPage(lang: _currentLanguage)),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _buildServiceCard(
+                  iconData: Icons.campaign_rounded,
+                  iconColor: const Color(0xFFC2410C),
+                  bgColor: AppColors.cardMarketPrices,
+                  badgeText: 'Direct',
+                  titleEn: 'Post to\nBuyers',
+                  titleHi: 'Post to\nBuyers',
+                  titleMr: 'Post to\nBuyers',
+                  onTap: () => _openFarmerPage(PostToBuyersPage(lang: _currentLanguage)),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _buildServiceCard(
+                  iconData: Icons.stars_rounded,
+                  iconColor: const Color(0xFFA16207),
+                  bgColor: AppColors.cardAgriLoans,
+                  badgeText: 'Rewards',
+                  titleEn: 'Kisan\nCoins',
+                  titleHi: 'Kisan\nCoins',
+                  titleMr: 'Kisan\nCoins',
+                  onTap: () => _openFarmerPage(CoinsPage(lang: _currentLanguage)),
+                ),
+              ),
             ],
           ),
         ],
@@ -1309,73 +1370,47 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
   }
 
   void _openServiceModal(String serviceType) {
+    Widget? page;
     switch (serviceType) {
       case 'farmer_cockpit':
-        showFarmerCockpitSheet(context, lang: _currentLanguage);
+        page = FarmerCockpitPage(lang: _currentLanguage);
         break;
       case 'my_crops':
-        showMyCropsSheet(context, lang: _currentLanguage);
+        page = MyCropsPage(lang: _currentLanguage);
         break;
       case 'ai_crop_plan':
-        showAiCropPlanSheet(context, lang: _currentLanguage);
+        page = AiCropPlanPage(lang: _currentLanguage);
         break;
       case 'ai_crop_doctor':
-        showAiCropDoctorSheet(context, lang: _currentLanguage);
+        page = AiCropDoctorPage(lang: _currentLanguage);
         break;
       case 'crop_health':
         _showCropHealthSheet();
-        break;
+        return;
       case 'live_mandi_prices':
-        showLiveMandiPricesSheet(context, lang: _currentLanguage);
+        page = MandiPricesPage(lang: _currentLanguage);
         break;
       case 'market_prices':
         _showMarketPricesSheet();
-        break;
+        return;
       case 'sell_produce_lots':
-        showSellProduceLotsSheet(context, lang: _currentLanguage);
+        page = MyProducePage(lang: _currentLanguage);
         break;
       case 'weather':
         _showWeatherAdvisorySheet();
-        break;
+        return;
       case 'govt_schemes':
         _showGovtSchemesSheet();
-        break;
+        return;
+    }
+    if (page != null) {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => page!));
     }
   }
 
-  // Stub sheet for finalized farmer-menu features not yet implemented
-  void _showComingSoonSheet(String title, IconData icon, Color color) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => _buildSheetContainer(
-        title: title,
-        icon: icon,
-        iconColor: color,
-        child: Column(
-          children: [
-            const SizedBox(height: 8),
-            Icon(icon, size: 44, color: color.withValues(alpha: 0.55)),
-            const SizedBox(height: 12),
-            Text(
-              'Coming Soon',
-              style: GoogleFonts.inter(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: const Color(0xFF1E293B),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'This feature is part of the finalized farmer menu and will be available soon.',
-              textAlign: TextAlign.center,
-              style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF64748B)),
-            ),
-            const SizedBox(height: 12),
-          ],
-        ),
-      ),
-    );
+  /// Push a farmer feature page (docs/02 — dedicated pages replace sheets).
+  void _openFarmerPage(Widget page) {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => page));
   }
 
   // 1. Crop Health Diagnostic Sheet

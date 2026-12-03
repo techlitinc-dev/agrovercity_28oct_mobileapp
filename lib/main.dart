@@ -17,6 +17,21 @@ import 'screens/menu_screen.dart';
 import 'screens/profile_switcher_screen.dart';
 import 'screens/live_data_screen.dart';
 import 'widgets/farmer_all_services_modals.dart';
+import 'screens/farmer/farmer_cockpit_page.dart';
+import 'screens/farmer/my_crops_page.dart';
+import 'screens/farmer/ai_crop_plan_page.dart';
+import 'screens/farmer/ai_crop_doctor_page.dart';
+import 'screens/farmer/mandi_prices_page.dart';
+import 'screens/farmer/my_produce_page.dart';
+import 'screens/farmer/rent_machinery_page.dart';
+import 'screens/farmer/vyapari_requirements_page.dart';
+import 'screens/farmer/rent_land_page.dart';
+import 'screens/farmer/my_connections_page.dart';
+import 'screens/farmer/book_vehicle_page.dart';
+import 'screens/farmer/agri_export_page.dart';
+import 'screens/farmer/post_to_buyers_page.dart';
+import 'screens/farmer/coins_page.dart';
+import 'screens/farmer/farm_diary_page.dart';
 import 'theme/app_colors.dart';
 
 void main() async {
@@ -84,22 +99,49 @@ class AgrovercityApp extends StatelessWidget {
         return const LiveDataScreen(initialTab: 'mandi');
       case '/cockpit':
       case '/farmer-cockpit':
-        return const Scaffold(backgroundColor: Color(0xFFF1F5F9), body: SafeArea(child: FarmerCockpitSheet(lang: 'mr')));
+        return const FarmerCockpitPage(lang: 'mr');
       case '/crops':
       case '/my-crops':
-        return const Scaffold(backgroundColor: Color(0xFFF1F5F9), body: SafeArea(child: MyCropsSheet(lang: 'mr')));
+        return const MyCropsPage(lang: 'mr');
       case '/crop-plan':
       case '/ai-crop-plan':
-        return const Scaffold(backgroundColor: Color(0xFFF1F5F9), body: SafeArea(child: AiCropPlanSheet(lang: 'mr')));
+        return const AiCropPlanPage(lang: 'mr');
       case '/crop-doctor':
       case '/ai-crop-doctor':
-        return const Scaffold(backgroundColor: Color(0xFFF1F5F9), body: SafeArea(child: AiCropDoctorSheet(lang: 'mr')));
+        return const AiCropDoctorPage(lang: 'mr');
       case '/mandi-prices':
       case '/live-mandi-prices':
-        return const Scaffold(backgroundColor: Color(0xFFF1F5F9), body: SafeArea(child: LiveMandiPricesSheet(lang: 'mr')));
+        return const MandiPricesPage(lang: 'mr');
       case '/sell-lots':
       case '/sell-produce-lots':
-        return const Scaffold(backgroundColor: Color(0xFFF1F5F9), body: SafeArea(child: SellProduceLotsSheet(lang: 'mr')));
+        return const MyProducePage(lang: 'mr');
+      case '/rent-machinery':
+      case '/farmer/equipment':
+        return const RentMachineryPage(lang: 'mr');
+      case '/vyapari-requirements':
+      case '/farmer/demands':
+        return const VyapariRequirementsPage(lang: 'mr');
+      case '/rent-land':
+      case '/farmer/land':
+        return const RentLandPage(lang: 'mr');
+      case '/my-connections':
+      case '/farmer/connections':
+        return const MyConnectionsPage(lang: 'mr');
+      case '/book-vehicle':
+      case '/farmer/transport':
+        return const BookVehiclePage(lang: 'mr');
+      case '/agri-export':
+      case '/farmer/export':
+        return const AgriExportPage(lang: 'mr');
+      case '/post-to-buyers':
+        return const PostToBuyersPage(lang: 'mr');
+      case '/coins':
+      case '/farmer/coins':
+        return const CoinsPage(lang: 'mr');
+      case '/farm-diary':
+      case '/diary':
+      case '/farmer/diary':
+        return const FarmDiaryPage(lang: 'mr');
       case '/all-services':
       case '/all-services-hub':
         return Scaffold(backgroundColor: const Color(0xFFF1F5F9), body: SafeArea(child: AllServicesHubSheet(lang: 'mr', onSelectService: (_) {})));
