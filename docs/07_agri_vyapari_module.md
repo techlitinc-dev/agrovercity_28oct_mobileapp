@@ -29,7 +29,7 @@ App entry: stub grid in `lib/screens/persona_landing_screen.dart`.
 
 Reference images: `images_reference/profile_switch/profile_switch.png` (Vyapari persona tile — amber `#F57C00` on `#FFF3E0`), `images_reference/menu/menu.png` (mandi gold `#FFF8E1` / `#FFA000`, ads lavender). Shared tokens: `docs/12_app_design_theme.md`.
 
-- **Persona identity:** amber accent for deals and commissions; mandi screens reuse the gold live-price language (Kisan Coins / Mandi tiles); shared emerald brand header.
+- **Persona identity:** amber accent for deals and commissions; mandi screens reuse the gold live-price language (Coins & Rewards / Mandi tiles); shared emerald brand header.
 - **Find Produce:** lot cards — crop image, quantity (qtl), grade chip, reserve price, highest bid in green bold, escrow badge, `Place Offer →` emerald gradient CTA.
 - **Post Requirement:** registration-card style form — rounded fields, step chips (quantity → price → delivery window).
 - **Deals:** milestone timeline with green completed / amber pending dots; commission summary card; receipt rows with PDF download (list-row style from `userprofile/user_profile.png`).

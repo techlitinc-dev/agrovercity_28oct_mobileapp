@@ -106,7 +106,7 @@ class _MyConnectionsPageState extends State<MyConnectionsPage> {
       context: context,
       onRefresh: _load,
       lang: widget.lang,
-      title: trLang(widget.lang, 'My Connections (मेरे संपर्क)', 'मेरे व्यापारिक संपर्क', 'माझे व्यावसायिक संपर्क'),
+      title: trLang(widget.lang, 'My Connections (माझे संपर्क)', 'मेरे संपर्क', 'माझे संपर्क'),
       subtitle: trLang(
         widget.lang,
         'Vyaparis, landlords & transporters you trade with',

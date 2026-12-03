@@ -21,7 +21,7 @@ Shared by multiple modules (see files `00`–`10` for per-module detail). **Feat
 2. **Milk Vendor** (self-contained `/v1/milk-vendor/*`, clear screens: today → punch → bills → payments).
 3. **Farm Landlord** (`/v1/land/*` listings → requirements → lease requests).
 4. **Agri Vyapari** (`/v1/broker/*` + market lots browse + mandi vyapari-rates).
-5. ~~**Farmer stubs**~~ **Done (2026-12):** all 11 farmer-menu features are dedicated pages in `lib/screens/farmer/` (Rent Machinery, Book Vehicle, Vyapari Requirements, Rent Land, My Connections + the 6 core services) with full web parity — including the routed extras (Agri Export desk, Post to Buyers, Coins). See `02_farmer_module.md` for the farmer-facing endpoint corrections (`/v1/demands/*`, `/v1/land/listings`, `/v1/leads`).
+5. ~~**Farmer stubs**~~ **Done (2026-12):** all 11 farmer-menu features are dedicated pages in `lib/screens/farmer/` (Rent Machinery, Book Vehicle, Vyapari Requirements, Rent Land, My Connections + the 6 core services) with full web parity. The web's routed extras (Agri Export desk, Post to Buyers, Coins) are intentionally **not** in the app — they are outside the web Farmer Menu. See `02_farmer_module.md` for the farmer-facing endpoint corrections (`/v1/demands/*`, `/v1/land/listings`, `/v1/leads`).
 6. **Agri Market Seller** (`/v1/seller/*`).
 7. **Woman Hub** (`/v1/women/*` + `/v1/women-hub/*`).
 8. **Transporter & Gurukul Instructor** (`/v1/transport/*`, `/v1/courses*`).

@@ -270,7 +270,7 @@ class _FarmDiaryPageState extends State<FarmDiaryPage> {
       context: context,
       onRefresh: _load,
       lang: widget.lang,
-      title: _t(en: 'Farm Diary (शेत डायरी)', hi: 'फार्म डायरी (Farm Diary)', mr: 'शेत डायरी (Farm Diary)'),
+      title: _t(en: 'My Diary (माझी डायरी)', hi: 'मेरी डायरी (My Diary)', mr: 'माझी डायरी (My Diary)'),
       subtitle: _t(
         en: 'Profit & Loss and cashbook',
         hi: 'लाभ-हानि व कैशबुक',

@@ -59,16 +59,17 @@
 | :--- | :--- |
 | My Crops (`/farmer/crops`) | **My Crops** · **NPK Calculator** ("Fertiliser Recommendation (NPK)") |
 | AI Crop Plan (`/farmer/crop-plan`) | **Plan My Season** · **My AI Plans** ("Generate AI Crop Plan", "Confirm Plan", "Update stage in My Crops") |
-| AI Doctor (`/farmer/crop-doctor`) | scan flow + history ("AI Crop Doctor" as in-page heading) |
-| Rent Machinery (`/farmer/equipment`) | **Find Equipment** · **My Requests** ("Post Equipment Request") |
-| Vyapari Requirements (`/farmer/demands`) | **Demands** · **Matches** · **Applications** · **My Deals** (All / Industrial audience filter) |
+| AI Doctor (`/farmer/crop-doctor`) | 3 steps — **What do you want to check? / क्या जांचना है?** (Leaf Disease · Insect / Pest · Nutrient Deficiency · Weed · Full Checkup) → **Add a clear photo / फोटो लें** (Take Photo / Upload File, JPEG/PNG ≤ 5 MB) → **Which crop? / कौन सी फसल?** (quick chips + ✏️ Others / अन्य) → **Diagnose / निदान करें**; "Doctor Desk Ready" empty state; Treatment Plan tabs (All / Biological / Chemical / Organic); **Recent Field Scans** ("AI Crop Doctor" as in-page heading) |
+| Rent Machinery (`/farmer/equipment`) | **Find Equipment** · **My Requests (N)** — toolbar: "Search machine or type…", All types, Any operator option (With/Without operator), District / area, mm/dd/yyyy date, sort (Latest / Rate: low → high / Rate: high → low / Next available); cards: Verified Owner, "location · by owner", ₹N/acre\|/hr, Operator row, Next Available ("Ask owner"), View Details + **Request Equipment**; request chips: All · Pending · Accepted / Upcoming · Completed · Declined / Cancelled ("No requests yet — find equipment and send one.") |
+| My Produce (`/farmer/lots`) | lot list + **Post New Produce Lot** ("List your harvested crop — buyers contact you directly as soon as you post"; Crop search · Variety · Quantity (q) · Quality Grade (Grade A (Export/Premium) / B (Standard) / C (Commercial) / Ungraded (Field run)) · Expected Price (₹/q) · Village / Taluka · Harvest Date · Pickup Location / Gate · Produce Photo "Upload Photo" · **Post Produce Lot**; edit mode: "Edit Produce Lot" / "Save Lot Changes") |
+| Vyapari Requirements (`/farmer/demands`) | **Matches your crops** · **All requirements** · **My Applications (N)** — toolbar: Crop, District, "One-time + recurring" (One-time only / Recurring only), Min q, Max q, mm/dd/yyyy supply date; applications: **Browse requirements**, chips All / Submitted / Contacted / Deal completed / Closed ("No applications here yet. Browse requirements and apply with your quote.") |
 | Rent Land (`/farmer/land`) | **Browse Land** · **My Needs** · **My Leases** ("Pay Rent") |
 | My Connections (`/farmer/connections`) | trade partners · **Sent Applications** · **Received Enquiries** · following list |
-| Mandi Prices (`/farmer/mandi`) | **Prices** · **My Alerts** (watchlist) |
+| Mandi Prices (`/farmer/mandi`) | **Prices** (count) · **My Alerts** (count) — meta strip (Reported · District · Source "Government open data" · Records "N · HH:MM" · Refresh), District + **Apply**, "Search commodity… / पीक शोधा", **All mandis / All varieties / All grades**, **Sort by** (Highest modal price …), Watchlist toggle, Clear filters; **My Price Alerts / माझे अलर्ट** ("Get notified when a reported mandi rate crosses your target.", **New Alert** → "Create Mandi Price Alert" / "Set Price Alert", HIT badge) |
 | Book Vehicle (`/farmer/transport`) | **Book Vehicle** · **My Bookings** (status chips: All · Ongoing · Upcoming · Previous · Cancelled) + booking detail (`/farmer/transport/:id`) |
 | Farm Diary (`/farmer/diary`) | "Profit & Loss" summary (Total Crop Income / Total Farm Expenses / Net Farm Profit (P&L)) · **Add Diary Entry** · "Recent Diary Entries" (sidebar label: **My Diary**; cockpit quick action: **Farm Diary**) |
-| Agri Export (`/farmer/export`) | **Opportunities** · **Applications** · **Connections** · **Readiness** |
-| Coins (`/farmer/coins`) | wallet · tier progress · streak · rewards · ledger (sidebar label: **Coins & Rewards**) |
+| Agri Export (`/farmer/export`) | **Opportunities** · **Applications** · **Connections** · **Readiness** (web-only — not implemented in the app) |
+| Coins (`/farmer/coins`) | wallet · tier progress · streak · rewards · ledger (sidebar label: **Coins & Rewards**) — web-only page; the app shows the balance as a display-only cockpit card |
 
 ## 3. Farm Landlord menu (`Farmland Leasing`, verbatim)
 
@@ -211,13 +212,14 @@
 
 ## Known app-vs-web label gaps (to fix in the app per this reference)
 
-| App today | Canonical (use this) | Where |
-| :--- | :--- | :--- |
-| AI Crop Doctor (tile/page title) | **AI Doctor** (sidebar); "AI Crop Doctor" kept as in-page heading / cockpit quick action | farmer menu |
-| My Products (Sell Produce Lots) | **My Produce / माझे उत्पादन** | farmer menu |
-| Vyapari Requirement | **Vyapari Requirements / व्यापारी मागण्या** | farmer tile |
-| Live Mandi Prices | **Mandi Prices / बाजारभाव** | farmer tile |
-| Farm Diary (page title) | **My Diary** (sidebar) / **Farm Diary** (cockpit quick action) | ecosystem + cockpit |
-| Farmer Cockpit | **Dashboard** (sidebar); cockpit page heading is fine in-page | farmer menu |
-| Today's Schedule | **Todays Schedule** (as-is) | milk vendor |
-| Booking Requests (equipment) | **Booking Request** (singular) | equipment owner |
+| App today | Canonical (use this) | Where | Status |
+| :--- | :--- | :--- | :--- |
+| AI Crop Doctor (tile/page title) | **AI Doctor** (sidebar); "AI Crop Doctor" kept as in-page heading / cockpit quick action | farmer menu | ✅ fixed — tile "AI Doctor", page title keeps "AI Crop Doctor" |
+| My Products (Sell Produce Lots) | **My Produce / माझे उत्पादन** | farmer menu | ✅ fixed — tile + page title aligned |
+| Vyapari Requirement | **Vyapari Requirements / व्यापारी मागण्या** | farmer tile | ✅ fixed — tile + page title aligned |
+| Live Mandi Prices | **Mandi Prices / बाजारभाव** | farmer tile | ✅ fixed — tile + page title aligned |
+| Farm Diary (page title) | **My Diary** (sidebar) / **Farm Diary** (cockpit quick action) | ecosystem + cockpit | ✅ fixed — page title "My Diary", quick action stays "Farm Diary" |
+| Farmer Cockpit | **Dashboard** (sidebar); cockpit page heading is fine in-page | farmer menu | ✅ fixed — tile "Dashboard", page heading "Farmer Cockpit" |
+| Kisan Coins (tile/page title) | **Coins & Rewards** (sidebar for `/farmer/coins`) | farmer menu | ✅ fixed — tile + page title aligned |
+| Today's Schedule | **Todays Schedule** (as-is) | milk vendor | ⬜ open (module not started) |
+| Booking Requests (equipment) | **Booking Request** (singular) | equipment owner | ⬜ open (module not started) |

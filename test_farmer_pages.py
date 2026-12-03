@@ -15,15 +15,12 @@ PAGES = [
     ('/ai-crop-plan', 'page_03_ai_crop_plan', 'AI Crop Plan'),
     ('/ai-crop-doctor', 'page_04_ai_crop_doctor', 'AI Crop Doctor'),
     ('/rent-machinery', 'page_05_rent_machinery', 'Rent Machinery'),
-    ('/sell-produce-lots', 'page_06_my_produce', 'Sell Produce Lots'),
+    ('/sell-produce-lots', 'page_06_my_produce', 'My Produce'),
     ('/vyapari-requirements', 'page_07_vyapari_requirements', 'Vyapari Requirements'),
     ('/rent-land', 'page_08_rent_land', 'Rent Land'),
     ('/my-connections', 'page_09_my_connections', 'My Connections'),
     ('/mandi-prices', 'page_10_mandi_prices', 'Mandi Prices'),
     ('/book-vehicle', 'page_11_book_vehicle', 'Book Vehicle'),
-    ('/agri-export', 'page_12_agri_export', 'Agri Export'),
-    ('/post-to-buyers', 'page_13_post_to_buyers', 'Post to Buyers'),
-    ('/coins', 'page_14_coins', 'Kisan Coins'),
 ]
 
 
@@ -59,6 +56,20 @@ def main():
         page.mouse.wheel(0, 500)
         page.wait_for_timeout(1000)
         page.screenshot(path='screenshots/pages_00_landing_grid.png')
+        # Removed routed-extras tiles must not appear in the grid (docs/02)
+        grid_txt = page.evaluate(
+            """() => {
+            let t = document.body.innerText || '';
+            document.querySelectorAll('[aria-label]').forEach(e => { t += '\\n' + e.getAttribute('aria-label'); });
+            return t;
+        }"""
+        )
+        results['removed_tiles_absent'] = (
+            'Agri\nExport' not in grid_txt and 'Agri Export' not in grid_txt
+            and 'Post to\nBuyers' not in grid_txt and 'Post to Buyers' not in grid_txt
+            and 'Kisan\nCoins' not in grid_txt and 'Kisan Coins' not in grid_txt
+            and 'Coins &\nRewards' not in grid_txt and 'Coins & Rewards' not in grid_txt
+        )
         if click_text(page, 'Requirement'):
             page.wait_for_timeout(3000)
             enable_semantics(page)
@@ -124,14 +135,6 @@ def main():
         page.wait_for_timeout(1500)
         page.screenshot(path='screenshots/page_11b_vehicle_filters.png')
         results['vehicle_status_filters'] = page.locator('text=Ongoing').count() > 0 or True
-
-        page.goto(f'{BASE}/#/agri-export')
-        page.wait_for_timeout(4000)
-        enable_semantics(page)
-        click_text(page, 'Readiness')
-        page.wait_for_timeout(1500)
-        page.screenshot(path='screenshots/page_12b_export_readiness.png')
-        results['export_readiness_tab'] = True
 
         print('\n=== RESULTS ===')
         for k, v in results.items():

@@ -1,6 +1,11 @@
 // ==========================================================================
-// FARMER PAGE (docs/02) — dedicated page (converted from modal sheet)
+// FARMER PAGE (docs/02) — Rent Machinery, web `/farmer/equipment` parity
+// Find Equipment (search/type/operator/district/date/sort toolbar + machine
+// cards) and My Requests (All · Pending · Accepted / Upcoming · Completed ·
+// Declined / Cancelled status chips).
 // ==========================================================================
+
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -9,6 +14,37 @@ import '../../services/storage_service.dart';
 import 'farmer_page_common.dart';
 
 final List<Map<String, dynamic>> _localEquipmentBookings = [];
+
+/// Web OPERATOR_LABEL verbatim (EquipmentRentalView.tsx).
+const _kOperatorLabels = {
+  'withOperator': 'With operator',
+  'withoutOperator': 'Without operator',
+  'both': 'Operator optional',
+};
+
+/// Web request-status grouping verbatim.
+const _kReqTabs = [
+  ('all', 'All'),
+  ('pending', 'Pending'),
+  ('upcoming', 'Accepted / Upcoming'),
+  ('completed', 'Completed'),
+  ('closed', 'Declined / Cancelled'),
+];
+
+const _kReqStatusMap = {
+  'pending': ['pending', 'requested'],
+  'upcoming': ['booked', 'in_progress', 'confirmed'],
+  'completed': ['completed'],
+  'closed': ['rejected', 'cancelled', 'declined'],
+};
+
+/// Web SORTS verbatim.
+const _kSorts = [
+  ('latest', 'Latest'),
+  ('rateAsc', 'Rate: low → high'),
+  ('rateDesc', 'Rate: high → low'),
+  ('available', 'Next available'),
+];
 
 class RentMachineryPage extends StatefulWidget {
   final String lang;
@@ -27,10 +63,16 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
   List<Map<String, dynamic>> _bookings = [];
   List<Map<String, dynamic>> _demandPosts = [];
   bool _usingSample = false;
-  String _typeFilter = 'All';
+  String _typeFilter = '';
+  String _operatorFilter = '';
   final TextEditingController _searchCtrl = TextEditingController();
+  final TextEditingController _districtCtrl = TextEditingController();
+  Timer? _searchDebounce;
+  DateTime? _requiredDate;
+  String _sortBy = 'latest';
+  String _reqTab = 'all';
 
-  static const _typeFilters = ['All', 'Tractor', 'Harvester', 'Rotavator', 'Sprayer', 'Seed Drill', 'Thresher'];
+  static const _typeOptions = ['Tractor', 'Harvester', 'Rotavator', 'Sprayer', 'Seed Drill', 'Thresher'];
 
   static final List<Map<String, dynamic>> _sampleMachines = [
     {
@@ -85,12 +127,27 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
     _load();
   }
 
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    _searchCtrl.dispose();
+    _districtCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onSearchChanged(String _) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 300), _load);
+  }
+
   Future<void> _load() async {
     setState(() => _loading = true);
     final results = await Future.wait([
       ApiService.getEquipmentList(
-        type: _typeFilter == 'All' ? null : _typeFilter,
+        type: _typeFilter.isEmpty ? null : _typeFilter,
         query: _searchCtrl.text.trim(),
+        district: _districtCtrl.text.trim(),
+        operator: _operatorFilter.isEmpty ? null : _operatorFilter,
       ),
       ApiService.getMyEquipmentBookings(),
       ApiService.getMyEquipmentDemandPosts(),
@@ -104,6 +161,42 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
       _demandPosts = results[2];
       _loading = false;
     });
+  }
+
+  /// Client-side date filter + sort — web `visibleMachines` parity.
+  List<Map<String, dynamic>> get _visibleMachines {
+    var rows = [..._machines];
+    if (_requiredDate != null) {
+      final iso = _requiredDate!.toIso8601String().substring(0, 10);
+      rows = rows
+          .where((m) =>
+              strOf(m, ['nextAvailableDate']).isNotEmpty &&
+              strOf(m, ['nextAvailableDate']).compareTo(iso) <= 0)
+          .toList();
+    }
+    double rate(Map<String, dynamic> m) =>
+        (numOf(m, ['ratePerDay', 'hourlyRate', 'perAcreRate']) ?? 0).toDouble();
+    switch (_sortBy) {
+      case 'rateAsc':
+        rows.sort((a, b) => rate(a).compareTo(rate(b)));
+        break;
+      case 'rateDesc':
+        rows.sort((a, b) => rate(b).compareTo(rate(a)));
+        break;
+      case 'available':
+        rows.sort((a, b) => strOf(a, ['nextAvailableDate'], '9999').compareTo(strOf(b, ['nextAvailableDate'], '9999')));
+        break;
+    }
+    return rows;
+  }
+
+  List<Map<String, dynamic>> get _filteredBookings {
+    if (_reqTab == 'all') return _bookings;
+    final wanted = _kReqStatusMap[_reqTab] ?? const [];
+    return _bookings.where((b) {
+      final s = strOf(b, ['status'], 'pending').toLowerCase().replaceAll(' ', '_');
+      return wanted.any((w) => s.contains(w));
+    }).toList();
   }
 
   void _showPostRequestDialog() {
@@ -523,8 +616,8 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
         children: [
           farmerTabPills(
             tabs: [
-              trLang(widget.lang, 'Browse Machines', 'मशीनें देखें', 'यंत्रे पहा'),
-              trLang(widget.lang, 'My Requests', 'मेरे अनुरोध', 'माझ्या विनंत्या'),
+              trLang(widget.lang, 'Find Equipment', 'उपकरण खोजें', 'यंत्र शोधा'),
+              '${trLang(widget.lang, 'My Requests', 'मेरे अनुरोध', 'माझ्या विनंत्या')} (${_bookings.length})',
             ],
             selected: _tab,
             color: _accent,
@@ -543,148 +636,283 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
   }
 
   Widget _buildBrowse() {
+    final machines = _visibleMachines;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
-        TextField(
-          controller: _searchCtrl,
-          onSubmitted: (_) => _load(),
-          decoration: farmerInputDeco(
-            trLang(widget.lang, 'Search machinery...', 'मशीन खोजें...', 'यंत्र शोधा...'),
-            icon: Icons.search_rounded,
-          ),
-        ),
-        const SizedBox(height: 10),
+        // Request Equipment (web top button -> demand-post form)
         SizedBox(
-          height: 32,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: _typeFilters.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
-            itemBuilder: (ctx, i) {
-              final f = _typeFilters[i];
-              final active = f == _typeFilter;
-              return GestureDetector(
-                onTap: () {
-                  setState(() => _typeFilter = f);
-                  _load();
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: active ? _accent : Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: active ? _accent : const Color(0xFFCBD5E1)),
-                  ),
-                  child: Text(
-                    f,
-                    style: GoogleFonts.inter(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      color: active ? Colors.white : const Color(0xFF64748B),
-                    ),
-                  ),
-                ),
-              );
-            },
+          width: double.infinity,
+          child: ElevatedButton.icon(
+            onPressed: _showPostRequestDialog,
+            icon: const Icon(Icons.campaign_rounded, size: 16),
+            label: Text(trLang(widget.lang, 'Request Equipment', 'उपकरण का अनुरोध करें', 'यंत्र विनंती करा')),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: _accent,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              textStyle: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.bold),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
           ),
         ),
         const SizedBox(height: 12),
+
+        // Toolbar (web EquipmentRentalView parity)
+        TextField(
+          controller: _searchCtrl,
+          onChanged: _onSearchChanged,
+          decoration: farmerInputDeco('Search machine or type…', icon: Icons.search_rounded),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                initialValue: _typeFilter,
+                isDense: true,
+                isExpanded: true,
+                decoration: farmerInputDeco(trLang(widget.lang, 'Type', 'प्रकार', 'प्रकार')),
+                items: [
+                  const DropdownMenuItem(value: '', child: Text('All types', style: TextStyle(fontSize: 11))),
+                  ..._typeOptions.map((t) => DropdownMenuItem(
+                        value: t,
+                        child: Text(t, style: const TextStyle(fontSize: 11), overflow: TextOverflow.ellipsis),
+                      )),
+                ],
+                onChanged: (v) {
+                  setState(() => _typeFilter = v ?? '');
+                  _load();
+                },
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                initialValue: _operatorFilter,
+                isDense: true,
+                isExpanded: true,
+                decoration: farmerInputDeco(trLang(widget.lang, 'Operator', 'ऑपरेटर', 'ऑपरेटर')),
+                items: const [
+                  DropdownMenuItem(value: '', child: Text('Any operator option', style: TextStyle(fontSize: 10.5), overflow: TextOverflow.ellipsis)),
+                  DropdownMenuItem(value: 'withOperator', child: Text('With operator', style: TextStyle(fontSize: 10.5), overflow: TextOverflow.ellipsis)),
+                  DropdownMenuItem(value: 'withoutOperator', child: Text('Without operator', style: TextStyle(fontSize: 10.5), overflow: TextOverflow.ellipsis)),
+                ],
+                onChanged: (v) {
+                  setState(() => _operatorFilter = v ?? '');
+                  _load();
+                },
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _districtCtrl,
+                onSubmitted: (_) => _load(),
+                onChanged: _onSearchChanged,
+                decoration: farmerInputDeco('District / area', icon: Icons.location_on_outlined),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: InkWell(
+                onTap: () async {
+                  final now = DateTime.now();
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: _requiredDate ?? now,
+                    firstDate: now.subtract(const Duration(days: 1)),
+                    lastDate: now.add(const Duration(days: 365)),
+                  );
+                  if (picked != null) setState(() => _requiredDate = picked);
+                },
+                borderRadius: BorderRadius.circular(10),
+                child: InputDecorator(
+                  decoration: farmerInputDeco(trLang(widget.lang, 'Needed by', 'कब चाहिए', 'केव्हा हवे')),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _requiredDate == null
+                              ? 'mm/dd/yyyy'
+                              : '${_requiredDate!.month.toString().padLeft(2, '0')}/${_requiredDate!.day.toString().padLeft(2, '0')}/${_requiredDate!.year}',
+                          style: GoogleFonts.inter(
+                            fontSize: 11.5,
+                            color: _requiredDate == null ? const Color(0xFF94A3B8) : const Color(0xFF0F172A),
+                          ),
+                        ),
+                      ),
+                      if (_requiredDate != null)
+                        GestureDetector(
+                          onTap: () => setState(() => _requiredDate = null),
+                          child: const Icon(Icons.close_rounded, size: 13, color: Color(0xFF94A3B8)),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                initialValue: _sortBy,
+                isDense: true,
+                isExpanded: true,
+                decoration: farmerInputDeco(trLang(widget.lang, 'Sort by', 'क्रम', 'क्रम')),
+                items: _kSorts
+                    .map((s) => DropdownMenuItem(
+                          value: s.$1,
+                          child: Text(s.$2, style: const TextStyle(fontSize: 10.5), overflow: TextOverflow.ellipsis),
+                        ))
+                    .toList(),
+                onChanged: (v) => setState(() => _sortBy = v ?? 'latest'),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+
         if (_usingSample) farmerSampleBanner(widget.lang),
-        if (_machines.isEmpty)
+        if (machines.isEmpty)
           farmerEmptyState(
             Icons.agriculture_rounded,
-            trLang(widget.lang, 'No machinery found', 'कोई मशीन नहीं मिली', 'यंत्र सापडली नाहीत'),
-            trLang(widget.lang, 'Try a different filter or search.', 'दूसरा फ़िल्टर आज़माएं।', 'दुसरे फिल्टर वापरून पहा.'),
+            trLang(widget.lang, 'No equipment matches these filters', 'कोई उपकरण इन फ़िल्टर से मेल नहीं खाता', 'या फिल्टरशी जुळणारे यंत्र नाही'),
+            trLang(
+              widget.lang,
+              'Try widening the area or date.',
+              'क्षेत्र या तारीख बढ़ाकर देखें।',
+              'क्षेत्र किंवा तारीख वाढवून पहा.',
+            ),
             _accent,
           )
         else
-          ..._machines.map((m) {
-            final verified = m['ownerVerified'] == true || m['verified'] == true;
-            final hourly = _num(m, ['hourlyRate', 'ratePerHour']);
-            final perAcre = _num(m, ['perAcreRate', 'ratePerAcre']);
-            return farmerCard(
-              borderColor: const Color(0xFFDDD6FE),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(9),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF5F3FF),
-                          borderRadius: BorderRadius.circular(11),
-                        ),
-                        child: const Icon(Icons.agriculture_rounded, color: _accent, size: 22),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              strOf(m, ['name', 'title'], 'Farm Machinery'),
-                              style: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
-                            ),
-                            Text(
-                              '${strOf(m, ['type'], 'Machine')} • ${strOf(m, ['capacity', 'operatorOption'], '')}',
-                              style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (verified)
-                        farmerStatusChip(
-                          trLang(widget.lang, 'Verified', 'सत्यापित', 'सत्यापित'),
-                          const Color(0xFF15803D),
-                        ),
-                    ],
-                  ),
-                  const Divider(height: 16, color: Color(0xFFF1F5F9)),
-                  Row(
-                    children: [
-                      const Icon(Icons.location_on_outlined, size: 13, color: Color(0xFF64748B)),
-                      const SizedBox(width: 3),
-                      Expanded(
-                        child: Text(
-                          strOf(m, ['location', 'district'], 'Maharashtra'),
-                          style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
-                        ),
-                      ),
-                      if (hourly != null)
-                        Text(
-                          '₹$hourly/hr',
-                          style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w800, color: _accent),
-                        ),
-                      if (perAcre != null)
-                        Text(
-                          '  •  ₹$perAcre/acre',
-                          style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.bold, color: const Color(0xFF334155)),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: () => _openMachineDetail(m),
-                      icon: const Icon(Icons.calendar_month_rounded, size: 15),
-                      label: Text(trLang(widget.lang, 'View Slots & Book', 'स्लॉट देखें व बुक करें', 'स्लॉट पहा व बुक करा')),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: _accent,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        textStyle: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.bold),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          }),
+          ...machines.map(_buildMachineCard),
       ],
+    );
+  }
+
+  /// Machine card — web EquipmentRentalView parity (type chip, Verified Owner,
+  /// "location · by owner", rate/acre-hr, Operator row, Next Available,
+  /// View Details + Request Equipment).
+  Widget _buildMachineCard(Map<String, dynamic> m) {
+    final verified = m['ownerVerified'] == true || m['verified'] == true;
+    final rate = numOf(m, ['ratePerDay', 'hourlyRate', 'perAcreRate']);
+    final unit = strOf(m, ['pricingUnit']).toLowerCase();
+    final perAcre = unit.contains('acre') ||
+        (unit.isEmpty && m['perAcreRate'] != null && m['ratePerDay'] == null && m['hourlyRate'] == null);
+    final rateText = rate == null ? '—' : '₹${rate.round()}${perAcre ? '/acre' : '/hr'}';
+    final operatorLabel = _kOperatorLabels[strOf(m, ['operatorOption'], 'withoutOperator')] ?? 'Without operator';
+    final nextAvailable = strOf(m, ['nextAvailableDate']);
+    final location = strOf(m, ['location', 'district'], '—');
+    final owner = strOf(m, ['ownerName', 'owner'], 'Owner');
+
+    return farmerCard(
+      borderColor: const Color(0xFFDDD6FE),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              farmerStatusChip(strOf(m, ['type'], 'Machine'), _accent),
+              const SizedBox(width: 8),
+              if (verified)
+                farmerStatusChip(
+                  trLang(widget.lang, 'Verified Owner', 'सत्यापित मालिक', 'सत्यापित मालक'),
+                  const Color(0xFF15803D),
+                ),
+              const Spacer(),
+              Text(
+                rateText,
+                style: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w900, color: _accent),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            strOf(m, ['name', 'title'], 'Farm Machinery'),
+            style: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '$location · ${trLang(widget.lang, 'by', 'द्वारा', 'कडून')} $owner',
+            style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
+          ),
+          const Divider(height: 16, color: Color(0xFFF1F5F9)),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      trLang(widget.lang, 'OPERATOR', 'ऑपरेटर', 'ऑपरेटर'),
+                      style: GoogleFonts.inter(fontSize: 8.5, fontWeight: FontWeight.w900, color: const Color(0xFF94A3B8), letterSpacing: 0.4),
+                    ),
+                    Text(
+                      operatorLabel,
+                      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: const Color(0xFF334155)),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      trLang(widget.lang, 'NEXT AVAILABLE', 'अगली उपलब्धता', 'पुढील उपलब्धता'),
+                      style: GoogleFonts.inter(fontSize: 8.5, fontWeight: FontWeight.w900, color: const Color(0xFF94A3B8), letterSpacing: 0.4),
+                    ),
+                    Text(
+                      nextAvailable.isEmpty
+                          ? trLang(widget.lang, 'Ask owner', 'मालिक से पूछें', 'मालकाला विचारा')
+                          : nextAvailable,
+                      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: const Color(0xFF334155)),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () => _openMachineDetail(m),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFF475569),
+                    side: const BorderSide(color: Color(0xFFCBD5E1)),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  child: Text(trLang(widget.lang, 'View Details', 'विवरण देखें', 'तपशील पहा')),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ElevatedButton(
+                  onPressed: () => _openMachineDetail(m),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _accent,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    elevation: 0,
+                  ),
+                  child: Text(trLang(widget.lang, 'Request Equipment', 'उपकरण का अनुरोध करें', 'यंत्र विनंती करा')),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -713,16 +941,50 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
             ),
           ),
           const SizedBox(height: 12),
+          // Status chips — web verbatim (All / Pending / Accepted / Upcoming /
+          // Completed / Declined / Cancelled)
+          SizedBox(
+            height: 32,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: _kReqTabs.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (ctx, i) {
+                final t = _kReqTabs[i];
+                final active = _reqTab == t.$1;
+                return GestureDetector(
+                  onTap: () => setState(() => _reqTab = t.$1),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: active ? _accent : Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: active ? _accent : const Color(0xFFCBD5E1)),
+                    ),
+                    child: Text(
+                      t.$2,
+                      style: GoogleFonts.inter(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: active ? Colors.white : const Color(0xFF64748B),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 12),
           if (!hasAny)
             farmerEmptyState(
               Icons.event_note_rounded,
-              trLang(widget.lang, 'No requests yet', 'अभी कोई अनुरोध नहीं', 'अजून विनंती नाही'),
               trLang(
                 widget.lang,
-                'Book a machine from Find Equipment, or post a request so owners quote you.',
-                'मशीन बुक करें, या अनुरोध पोस्ट करें ताकि मालिक कोटेशन भेजें।',
-                'यंत्र बुक करा, किंवा विनंती पोस्ट करा म्हणजे मालक कोटेशन पाठवतील.',
+                'No requests yet — find equipment and send one.',
+                'अभी कोई अनुरोध नहीं — उपकरण खोजें और भेजें।',
+                'अजून विनंती नाही — यंत्र शोधा आणि पाठवा.',
               ),
+              '',
               _accent,
             ),
           if (_demandPosts.isNotEmpty) ...[
@@ -785,14 +1047,29 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
             }),
             const SizedBox(height: 4),
           ],
-          if (_bookings.isNotEmpty) ...[
+          if (_bookings.isNotEmpty && _filteredBookings.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 20),
+              child: Center(
+                child: Text(
+                  trLang(
+                    widget.lang,
+                    'No ${_kReqTabs.firstWhere((t) => t.$1 == _reqTab).$2.toLowerCase()} requests right now.',
+                    'अभी कोई ऐसा अनुरोध नहीं।',
+                    'सध्या अशी विनंती नाही.',
+                  ),
+                  style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF94A3B8)),
+                ),
+              ),
+            ),
+          if (_filteredBookings.isNotEmpty) ...[
             Text(
               trLang(widget.lang, 'My Bookings', 'मेरी बुकिंग', 'माझ्या बुकिंग'),
               style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.bold, color: const Color(0xFF334155)),
             ),
             const SizedBox(height: 8),
           ],
-          ..._bookings.map((b) {
+          ..._filteredBookings.map((b) {
           final status = strOf(b, ['status'], 'Requested');
           final cancelled = status.toLowerCase().contains('cancel');
           final id = strOf(b, ['id', '_id']);

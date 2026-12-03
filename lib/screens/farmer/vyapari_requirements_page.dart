@@ -5,7 +5,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
-import '../../services/storage_service.dart';
 import 'farmer_page_common.dart';
 import 'my_produce_page.dart';
 
@@ -21,14 +20,23 @@ class VyapariRequirementsPage extends StatefulWidget {
 class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
   static const Color _accent = Color(0xFF0F766E);
 
-  int _tab = 0;
+  int _tab = 0; // web order: 0 Matches your crops · 1 All requirements · 2 My Applications
   bool _loading = true;
   List<Map<String, dynamic>> _demands = [];
   List<Map<String, dynamic>> _matches = [];
-  List<Map<String, dynamic>> _deals = [];
   List<Map<String, dynamic>> _applications = [];
   bool _usingSample = false;
-  bool _industrialOnly = false;
+
+  // Filter toolbar (web BuyerDemandsView parity -> /v1/demands/browse params)
+  final TextEditingController _cropCtrl = TextEditingController();
+  final TextEditingController _districtCtrl = TextEditingController();
+  String _supplyType = 'all'; // all | oneTime | recurring
+  final TextEditingController _minQtyCtrl = TextEditingController();
+  final TextEditingController _maxQtyCtrl = TextEditingController();
+  DateTime? _supplyDate;
+
+  // My Applications status filter (web MyIndustrialApplicationsView parity)
+  String _appFilter = 'all';
 
   static final List<Map<String, dynamic>> _sampleDemands = [
     {
@@ -69,22 +77,42 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
     _load();
   }
 
+  @override
+  void dispose() {
+    _cropCtrl.dispose();
+    _districtCtrl.dispose();
+    _minQtyCtrl.dispose();
+    _maxQtyCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
     setState(() => _loading = true);
-    final demands = ApiService.getBuyerDemands();
-    final matches = ApiService.getMatchedDemands();
-    final deals = ApiService.getFarmerDeals();
-    final leads = ApiService.getMyLeads();
-    final results = await Future.wait([demands, matches, deals]);
-    final leadsResult = await leads;
+    final results = await Future.wait([
+      ApiService.getBuyerDemands(
+        crop: _cropCtrl.text.trim(),
+        district: _districtCtrl.text.trim(),
+        supplyType: _supplyType,
+        quantityMin: num.tryParse(_minQtyCtrl.text.trim()),
+        quantityMax: num.tryParse(_maxQtyCtrl.text.trim()),
+        supplyDate: _supplyDate?.toIso8601String().substring(0, 10),
+      ),
+      ApiService.getMatchedDemands(),
+      ApiService.getDemandApplications(),
+    ]);
     if (!mounted) return;
     final demandList = results[0];
+    final filtersActive = _cropCtrl.text.trim().isNotEmpty ||
+        _districtCtrl.text.trim().isNotEmpty ||
+        _supplyType != 'all' ||
+        _minQtyCtrl.text.trim().isNotEmpty ||
+        _maxQtyCtrl.text.trim().isNotEmpty ||
+        _supplyDate != null;
     setState(() {
-      _usingSample = demandList.isEmpty;
-      _demands = demandList.isEmpty ? _sampleDemands : demandList;
+      _usingSample = demandList.isEmpty && !filtersActive;
+      _demands = _usingSample ? _sampleDemands : demandList;
       _matches = results[1];
-      _deals = results[2];
-      _applications = leadsResult['sent'] ?? [];
+      _applications = results[2];
       _loading = false;
     });
   }
@@ -283,138 +311,13 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
     );
   }
 
-  void _showDealChat(Map<String, dynamic> deal) {
-    final dealId = strOf(deal, ['id', '_id']);
-    final title = strOf(deal, ['commodity', 'crop'], trLang(widget.lang, 'Deal Chat', 'सौदा चैट', 'दिल कृषी चॅट'));
-    final msgCtrl = TextEditingController();
-    var messages = <Map<String, dynamic>>[];
-    var sending = false;
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) {
-          Future<void> refresh() async {
-            final m = await ApiService.getDealMessages(dealId);
-            setSheet(() => messages = m);
-          }
-
-          if (messages.isEmpty && !sending) {
-            sending = true;
-            refresh().then((_) => sending = false);
-          }
-
-          return Container(
-            height: MediaQuery.of(ctx).size.height * 0.75,
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-            ),
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 14, 10, 8),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.chat_bubble_rounded, color: _accent, size: 20),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          title,
-                          style: GoogleFonts.inter(fontSize: 14.5, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
-                        ),
-                      ),
-                      IconButton(onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close_rounded, size: 20)),
-                    ],
-                  ),
-                ),
-                const Divider(height: 1),
-                Expanded(
-                  child: messages.isEmpty
-                      ? Center(
-                          child: Text(
-                            trLang(widget.lang, 'No messages yet — say namaste!', 'अभी कोई संदेश नहीं — नमस्ते कहें!', 'अजून संदेश नाहीत — नमस्कार करा!'),
-                            style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF94A3B8)),
-                          ),
-                        )
-                      : ListView.builder(
-                          padding: const EdgeInsets.all(14),
-                          itemCount: messages.length,
-                          itemBuilder: (ctx, i) {
-                            final msg = messages[i];
-                            final mine = strOf(msg, ['senderRole'], 'farmer') == 'farmer';
-                            return Align(
-                              alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-                              child: Container(
-                                margin: const EdgeInsets.only(bottom: 8),
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                constraints: BoxConstraints(maxWidth: MediaQuery.of(ctx).size.width * 0.7),
-                                decoration: BoxDecoration(
-                                  color: mine ? _accent : const Color(0xFFF1F5F9),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  strOf(msg, ['text', 'message']),
-                                  style: GoogleFonts.inter(
-                                    fontSize: 12.5,
-                                    color: mine ? Colors.white : const Color(0xFF1E293B),
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                ),
-                SafeArea(
-                  top: false,
-                  child: Padding(
-                    padding: EdgeInsets.only(
-                      left: 12,
-                      right: 12,
-                      bottom: MediaQuery.of(ctx).viewInsets.bottom + 10,
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: msgCtrl,
-                            decoration: farmerInputDeco(trLang(widget.lang, 'Type a message...', 'संदेश लिखें...', 'संदेश लिहा...')),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        IconButton(
-                          style: IconButton.styleFrom(backgroundColor: _accent, foregroundColor: Colors.white),
-                          onPressed: () async {
-                            final text = msgCtrl.text.trim();
-                            if (text.isEmpty) return;
-                            msgCtrl.clear();
-                            final user = await StorageService.getUser();
-                            await ApiService.sendDealMessage(dealId, text, senderName: user?.name ?? 'Farmer');
-                            await refresh();
-                          },
-                          icon: const Icon(Icons.send_rounded, size: 18),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return FarmerPageScaffold(
       context: context,
       onRefresh: _load,
       lang: widget.lang,
-      title: trLang(widget.lang, 'Vyapari Requirements (व्यापारी ज़रूरतें)', 'व्यापारी की मांगें', 'व्यापारी गरजा'),
+      title: trLang(widget.lang, 'Vyapari Requirements (व्यापारी मागण्या)', 'व्यापारी मांगें', 'व्यापारी मागण्या'),
       subtitle: trLang(
         widget.lang,
         'Live buyer demands board — respond and close deals directly',
@@ -428,10 +331,9 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
         children: [
           farmerTabPills(
             tabs: [
-              trLang(widget.lang, 'Demands', 'मांगें', 'गरजा'),
-              trLang(widget.lang, 'Matches', 'मैच', 'जुळणी'),
-              trLang(widget.lang, 'Applications', 'आवेदन', 'अर्ज'),
-              trLang(widget.lang, 'My Deals', 'मेरे सौदे', 'माझे दिल'),
+              trLang(widget.lang, 'Matches your crops', 'आपकी फसलों से मैच', 'तुमच्या पिकांशी जुळणी'),
+              trLang(widget.lang, 'All requirements', 'सभी ज़रूरतें', 'सर्व गरजा'),
+              '${trLang(widget.lang, 'My Applications', 'मेरे आवेदन', 'माझे अर्ज')} (${_applications.length})',
             ],
             selected: _tab,
             color: _accent,
@@ -441,12 +343,10 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
             child: _loading
                 ? const Center(child: CircularProgressIndicator(color: _accent))
                 : _tab == 0
-                    ? _buildDemands(_demands, showSample: _usingSample)
+                    ? _buildDemands(_matches, showSample: false, isMatches: true)
                     : _tab == 1
-                        ? _buildDemands(_matches, showSample: false, isMatches: true)
-                        : _tab == 2
-                            ? _buildApplications()
-                            : _buildDeals(),
+                        ? _buildDemands(_demands, showSample: _usingSample)
+                        : _buildApplications(),
           ),
         ],
       ),
@@ -454,29 +354,41 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
   }
 
   Widget _buildDemands(List<Map<String, dynamic>> items, {required bool showSample, bool isMatches = false}) {
-    final visible = (!_industrialOnly || isMatches)
-        ? items
-        : items.where((d) => (d['audience'] ?? '').toString().toLowerCase().contains('industrial')).toList();
+    final visible = items;
     if (visible.isEmpty) {
-      return Column(
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
-          if (!isMatches) _audienceFilter(),
-          Expanded(
-            child: farmerEmptyState(
-              Icons.campaign_rounded,
-              _industrialOnly
-                  ? trLang(widget.lang, 'No industrial demands', 'कोई औद्योगिक मांग नहीं', 'औद्योगिक गरजा नाहीत')
-                  : trLang(widget.lang, 'No open demands', 'कोई खुली मांग नहीं', 'सध्या गरजा नाहीत'),
-              isMatches
-                  ? trLang(
-                      widget.lang,
-                      'Demands matching your crops will appear here.',
-                      'आपकी फसलों से मिलती मांगें यहां दिखेंगी।',
-                      'तुमच्या पिकांशी जुळणाऱ्या गरजा येथे दिसतील.',
-                    )
-                  : trLang(widget.lang, 'New buyer posts will appear here live.', 'खरीदारों की नई मांगें यहां लाइव दिखेंगी।', 'खरेदीदारांच्या नव्या गरजा येथे लाइव्ह दिसतील.'),
-              _accent,
-            ),
+          if (!isMatches) _filterToolbar(),
+          farmerEmptyState(
+            Icons.campaign_rounded,
+            isMatches
+                ? trLang(
+                    widget.lang,
+                    'No open requirements match your crops yet.',
+                    'अभी कोई खुली ज़रूरत आपकी फसलों से मेल नहीं खाती।',
+                    'अजून कोणतीही गरज तुमच्या पिकांशी जुळत नाही.',
+                  )
+                : trLang(
+                    widget.lang,
+                    'No open requirements match these filters.',
+                    'कोई खुली ज़रूरत इन फ़िल्टर से मेल नहीं खाती।',
+                    'या फिल्टरशी जुळणारी गरज नाही.',
+                  ),
+            isMatches
+                ? trLang(
+                    widget.lang,
+                    'Try the "All requirements" tab or add crops to your profile.',
+                    '"सभी ज़रूरतें" टैब देखें या प्रोफ़ाइल में फसलें जोड़ें।',
+                    '"सर्व गरजा" टॅब पहा किंवा प्रोफाइलमध्ये पिके जोडा.',
+                  )
+                : trLang(
+                    widget.lang,
+                    'Try widening the crop, area or quantity.',
+                    'फसल, क्षेत्र या मात्रा बढ़ाकर देखें।',
+                    'पीक, क्षेत्र किंवा प्रमाण वाढवून पहा.',
+                  ),
+            _accent,
           ),
         ],
       );
@@ -487,7 +399,7 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
-          if (!isMatches) _audienceFilter(),
+          if (!isMatches) _filterToolbar(),
           if (showSample) farmerSampleBanner(widget.lang),
           ...visible.map((d) {
             final buyer = d['buyer'] is Map ? Map<String, dynamic>.from(d['buyer'] as Map) : <String, dynamic>{};
@@ -626,247 +538,322 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
     );
   }
 
-  /// Audience filter — web parity (industrial applications tab on /farmer/demands)
-  Widget _audienceFilter() {
+  /// Filter toolbar — web BuyerDemandsView parity (Crop / District /
+  /// One-time + recurring / Min q / Max q / Supply date -> browse params).
+  Widget _filterToolbar() {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: Row(
-        children: [
-          _audienceChip(
-            trLang(widget.lang, 'All buyers', 'सभी खरीदार', 'सर्व खरेदीदार'),
-            !_industrialOnly,
-            () => setState(() => _industrialOnly = false),
-          ),
-          const SizedBox(width: 8),
-          _audienceChip(
-            trLang(widget.lang, 'Industrial', 'औद्योगिक', 'औद्योगिक'),
-            _industrialOnly,
-            () => setState(() => _industrialOnly = true),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _audienceChip(String label, bool active, VoidCallback onTap) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: active ? _accent : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: active ? _accent : const Color(0xFFCBD5E1)),
-        ),
-        child: Text(
-          label,
-          style: GoogleFonts.inter(
-            fontSize: 11,
-            fontWeight: FontWeight.bold,
-            color: active ? Colors.white : const Color(0xFF64748B),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// My Applications — leads the farmer sent (GET /v1/leads/mine `sent`).
-  Widget _buildApplications() {
-    if (_applications.isEmpty) {
-      return farmerEmptyState(
-        Icons.assignment_turned_in_rounded,
-        trLang(widget.lang, 'No applications yet', 'अभी कोई आवेदन नहीं', 'अजून अर्ज नाहीत'),
-        trLang(
-          widget.lang,
-          'Apply to a buyer demand — your applications appear here.',
-          'खरीदार की मांग पर आवेदन करें — आपके आवेदन यहां दिखेंगे।',
-          'खरेदीदाराच्या गरजेवर अर्ज करा — तुमचे अर्ज येथे दिसतील.',
-        ),
-        _accent,
-      );
-    }
-    return RefreshIndicator(
-      color: _accent,
-      onRefresh: _load,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-        children: _applications.map((a) {
-          final status = strOf(a, ['status'], 'sent');
-          final industrial = (a['audience'] ?? '').toString().toLowerCase().contains('industrial');
-          return farmerCard(
-            borderColor: const Color(0xFF99F6E4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: farmerCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        strOf(a, ['commodity', 'crop', 'demandTitle', 'title'], trLang(widget.lang, 'Demand Application', 'मांग आवेदन', 'गरज अर्ज')),
-                        style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
-                      ),
-                    ),
-                    if (industrial) ...[
-                      farmerStatusChip(trLang(widget.lang, 'Industrial', 'औद्योगिक', 'औद्योगिक'), const Color(0xFF6D28D9)),
-                      const SizedBox(width: 6),
-                    ],
-                    farmerStatusChip(
-                      status.toUpperCase(),
-                      status.toLowerCase().contains('accept') || status.toLowerCase().contains('deal')
-                          ? const Color(0xFF15803D)
-                          : status.toLowerCase().contains('reject') || status.toLowerCase().contains('declin')
-                              ? const Color(0xFFB91C1C)
-                              : const Color(0xFFB45309),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  [
-                    if (a['quantity'] != null) '${a['quantity']} Qtl',
-                    if (a['pricePerUnit'] != null) '₹${a['pricePerUnit']}/Qtl',
-                    if (strOf(a, ['supplyBasis']).isNotEmpty)
-                      strOf(a, ['supplyBasis']) == 'recurring'
-                          ? trLang(widget.lang, 'Recurring supply', 'नियमित आपूर्ति', 'नियमित पुरवठा')
-                          : trLang(widget.lang, 'One-time', 'एकमुश्त', 'एकदाच'),
-                    if (strOf(a, ['supplyLocation']).isNotEmpty) strOf(a, ['supplyLocation']),
-                  ].join(' • '),
-                  style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
-                ),
-                if (strOf(a, ['message']).isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      strOf(a, ['message']),
-                      style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF475569), fontStyle: FontStyle.italic),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                Expanded(
+                  child: TextField(
+                    controller: _cropCtrl,
+                    onSubmitted: (_) => _load(),
+                    decoration: farmerInputDeco(trLang(widget.lang, 'Crop', 'फसल', 'पीक'), icon: Icons.grass_rounded),
                   ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: TextField(
+                    controller: _districtCtrl,
+                    onSubmitted: (_) => _load(),
+                    decoration: farmerInputDeco('District', icon: Icons.location_on_outlined),
+                  ),
+                ),
               ],
             ),
-          );
-        }).toList(),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              initialValue: _supplyType,
+              isDense: true,
+              isExpanded: true,
+              decoration: farmerInputDeco(trLang(widget.lang, 'Supply basis', 'आपूर्ति आधार', 'पुरवठा आधार')),
+              items: const [
+                DropdownMenuItem(value: 'all', child: Text('One-time + recurring', style: TextStyle(fontSize: 11))),
+                DropdownMenuItem(value: 'oneTime', child: Text('One-time only', style: TextStyle(fontSize: 11))),
+                DropdownMenuItem(value: 'recurring', child: Text('Recurring only', style: TextStyle(fontSize: 11))),
+              ],
+              onChanged: (v) {
+                setState(() => _supplyType = v ?? 'all');
+                _load();
+              },
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _minQtyCtrl,
+                    keyboardType: TextInputType.number,
+                    onSubmitted: (_) => _load(),
+                    decoration: farmerInputDeco('Min q'),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: TextField(
+                    controller: _maxQtyCtrl,
+                    keyboardType: TextInputType.number,
+                    onSubmitted: (_) => _load(),
+                    decoration: farmerInputDeco('Max q'),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: InkWell(
+                    onTap: () async {
+                      final now = DateTime.now();
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: _supplyDate ?? now,
+                        firstDate: now.subtract(const Duration(days: 1)),
+                        lastDate: now.add(const Duration(days: 365)),
+                      );
+                      if (picked != null) {
+                        setState(() => _supplyDate = picked);
+                        _load();
+                      }
+                    },
+                    borderRadius: BorderRadius.circular(10),
+                    child: InputDecorator(
+                      decoration: farmerInputDeco(trLang(widget.lang, 'Supply date', 'आपूर्ति तिथि', 'पुरवठा तारीख')),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              _supplyDate == null
+                                  ? 'mm/dd/yyyy'
+                                  : '${_supplyDate!.month.toString().padLeft(2, '0')}/${_supplyDate!.day.toString().padLeft(2, '0')}/${_supplyDate!.year}',
+                              style: GoogleFonts.inter(
+                                fontSize: 11,
+                                color: _supplyDate == null ? const Color(0xFF94A3B8) : const Color(0xFF0F172A),
+                              ),
+                            ),
+                          ),
+                          if (_supplyDate != null)
+                            GestureDetector(
+                              onTap: () {
+                                setState(() => _supplyDate = null);
+                                _load();
+                              },
+                              child: const Icon(Icons.close_rounded, size: 13, color: Color(0xFF94A3B8)),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildDeals() {
-    if (_deals.isEmpty) {
-      return farmerEmptyState(
-        Icons.handshake_rounded,
-        trLang(widget.lang, 'No deals yet', 'अभी कोई सौदा नहीं', 'अजून दिल नाही'),
-        trLang(
-          widget.lang,
-          'When a vyapari responds to your lot, the deal appears here.',
-          'जब व्यापारी आपके लॉट पर जवाब देगा, सौदा यहां दिखेगा।',
-          'व्यापारी तुमच्या लॉटवर उत्तर दिल्यावर दिल येथे दिसेल.',
-        ),
-        _accent,
-      );
+  /// My Applications — web MyIndustrialApplicationsView parity
+  /// (GET /v1/leads/mine?filter=received&source=demand).
+  static const _appFilters = [
+    ('all', 'All'),
+    ('submitted', 'Submitted'),
+    ('contacted', 'Contacted'),
+    ('dealDone', 'Deal completed'),
+    ('closed', 'Closed'),
+  ];
+
+  int _appCount(String key) {
+    if (key == 'all') return _applications.length;
+    if (key == 'closed') {
+      return _applications
+          .where((a) => ['dismissed', 'withdrawn', 'rejected'].contains(strOf(a, ['status']).toLowerCase()))
+          .length;
     }
+    return _applications.where((a) => strOf(a, ['status']).toLowerCase() == key.toLowerCase()).length;
+  }
+
+  List<Map<String, dynamic>> get _visibleApplications {
+    if (_appFilter == 'all') return _applications;
+    if (_appFilter == 'closed') {
+      return _applications
+          .where((a) => ['dismissed', 'withdrawn', 'rejected'].contains(strOf(a, ['status']).toLowerCase()))
+          .toList();
+    }
+    return _applications
+        .where((a) => strOf(a, ['status']).toLowerCase() == _appFilter.toLowerCase())
+        .toList();
+  }
+
+  Widget _buildApplications() {
+    final visible = _visibleApplications;
     return RefreshIndicator(
       color: _accent,
       onRefresh: _load,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-        children: _deals.map((deal) {
-          final id = strOf(deal, ['id', '_id']);
-          final status = strOf(deal, ['status'], 'open');
-          final pending = status.toLowerCase().contains('pending') || status.toLowerCase() == 'open';
-          return farmerCard(
-            borderColor: const Color(0xFF99F6E4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        strOf(deal, ['commodity', 'crop', 'title'], trLang(widget.lang, 'Trade Deal', 'व्यापार सौदा', 'व्यापार दिल')),
-                        style: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${trLang(widget.lang, 'My Applications', 'मेरे आवेदन', 'माझे अर्ज')} (${_applications.length})',
+                  style: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w800, color: const Color(0xFF1E293B)),
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => setState(() => _tab = 1),
+                icon: const Icon(Icons.search_rounded, size: 15),
+                label: Text(
+                  trLang(widget.lang, 'Browse requirements', 'ज़रूरतें देखें', 'गरजा पहा'),
+                  style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: _accent,
+                  side: const BorderSide(color: _accent),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 32,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: _appFilters.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (ctx, i) {
+                final f = _appFilters[i];
+                final active = _appFilter == f.$1;
+                return GestureDetector(
+                  onTap: () => setState(() => _appFilter = f.$1),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: active ? _accent : Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: active ? _accent : const Color(0xFFCBD5E1)),
+                    ),
+                    child: Text(
+                      '${f.$2} (${_appCount(f.$1)})',
+                      style: GoogleFonts.inter(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: active ? Colors.white : const Color(0xFF64748B),
                       ),
                     ),
-                    farmerStatusChip(status.toUpperCase(), pending ? const Color(0xFFB45309) : const Color(0xFF15803D)),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '${strOf(deal, ['counterpartyName', 'vyapariName', 'buyerName'], trLang(widget.lang, 'Vyapari', 'व्यापारी', 'व्यापारी'))} • '
-                  '${deal['quantityQuintals'] ?? deal['quantity'] ?? '—'} Qtl @ ₹${deal['rate'] ?? deal['price'] ?? '—'}',
-                  style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
-                ),
-                const SizedBox(height: 10),
-                Row(
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (visible.isEmpty)
+            farmerEmptyState(
+              Icons.assignment_turned_in_rounded,
+              trLang(
+                widget.lang,
+                'No applications here yet.',
+                'अभी यहां कोई आवेदन नहीं।',
+                'इथे अजून अर्ज नाहीत.',
+              ),
+              trLang(
+                widget.lang,
+                'Browse requirements and apply with your quote.',
+                'ज़रूरतें देखें और अपनी कोटेशन के साथ आवेदन करें।',
+                'गरजा पहा आणि तुमच्या कोटेशनसह अर्ज करा.',
+              ),
+              _accent,
+            )
+          else
+            ...visible.map((a) {
+              final status = strOf(a, ['status'], 'submitted');
+              final id = strOf(a, ['id', '_id', 'leadId']);
+              final withdrawable = ['submitted', 'contacted', 'new'].contains(status.toLowerCase());
+              return farmerCard(
+                borderColor: const Color(0xFF99F6E4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (pending) ...[
-                      Expanded(
-                        child: ElevatedButton(
-                          onPressed: () async {
-                            final ok = await ApiService.acceptFarmerDeal(id);
-                            if (mounted) {
-                              farmerToast(
-                                context,
-                                ok
-                                    ? trLang(widget.lang, 'Deal accepted!', 'सौदा स्वीकार हुआ!', 'दिल स्वीकारले!')
-                                    : trLang(widget.lang, 'Could not accept right now', 'अभी स्वीकार नहीं हो सका', 'आत्ता स्वीकार करू शकलो नाही'),
-                                ok ? const Color(0xFF15803D) : Colors.red.shade700,
-                              );
-                              if (ok) _load();
-                            }
-                          },
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF15803D),
-                            foregroundColor: Colors.white,
-                            textStyle: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.bold),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            strOf(a, ['commodity', 'crop', 'demandTitle', 'title'],
+                                trLang(widget.lang, 'Demand Application', 'मांग आवेदन', 'गरज अर्ज')),
+                            style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
                           ),
-                          child: Text(trLang(widget.lang, 'Accept', 'स्वीकारें', 'स्वीकारा')),
+                        ),
+                        farmerStatusChip(
+                          status.toUpperCase(),
+                          status.toLowerCase() == 'dealdone'
+                              ? const Color(0xFF15803D)
+                              : ['rejected', 'dismissed', 'withdrawn'].contains(status.toLowerCase())
+                                  ? const Color(0xFFB91C1C)
+                                  : const Color(0xFFB45309),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      [
+                        if (strOf(a, ['buyerCompany', 'buyerName']).isNotEmpty)
+                          strOf(a, ['buyerCompany', 'buyerName']),
+                        if (a['pricePerUnit'] != null) '₹${a['pricePerUnit']}/q ${trLang(widget.lang, 'offered', 'ऑफर', 'ऑफर')}',
+                        if (a['quantity'] != null) '${a['quantity']} q',
+                        if (strOf(a, ['supplyBasis']).isNotEmpty)
+                          strOf(a, ['supplyBasis']) == 'recurring'
+                              ? trLang(widget.lang, 'Recurring supply', 'नियमित आपूर्ति', 'नियमित पुरवठा')
+                              : trLang(widget.lang, 'One-time', 'एकमुश्त', 'एकदाच'),
+                      ].join(' • '),
+                      style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
+                    ),
+                    if (strOf(a, ['message']).isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          strOf(a, ['message']),
+                          style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF475569), fontStyle: FontStyle.italic),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton(
+                    if (withdrawable && id.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: OutlinedButton.icon(
                           onPressed: () async {
-                            final ok = await ApiService.respondFarmerDeal(id, 'reject');
+                            final ok = await ApiService.updateLeadStatus(id, 'withdrawn');
                             if (mounted) {
                               farmerToast(
                                 context,
                                 ok
-                                    ? trLang(widget.lang, 'Deal declined', 'सौदा अस्वीकार हुआ', 'दिल नाकारले')
-                                    : trLang(widget.lang, 'Could not respond right now', 'अभी जवाब नहीं दे सके', 'आत्ता उत्तर देऊ शकलो नाही'),
+                                    ? trLang(widget.lang, 'Application withdrawn', 'आवेदन वापस लिया गया', 'अर्ज मागे घेतला')
+                                    : trLang(widget.lang, 'Could not withdraw', 'वापस नहीं ले सके', 'मागे घेऊ शकलो नाही'),
                                 ok ? const Color(0xFFB91C1C) : Colors.red.shade700,
                               );
                               if (ok) _load();
                             }
                           },
+                          icon: const Icon(Icons.undo_rounded, size: 14),
+                          label: Text(trLang(widget.lang, 'Withdraw', 'वापस लें', 'मागे घ्या')),
                           style: OutlinedButton.styleFrom(
                             foregroundColor: const Color(0xFFB91C1C),
                             side: const BorderSide(color: Color(0xFFFCA5A5)),
-                            textStyle: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.bold),
+                            textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
                           ),
-                          child: Text(trLang(widget.lang, 'Decline', 'अस्वीकार', 'नाकारा')),
                         ),
                       ),
-                      const SizedBox(width: 8),
                     ],
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => _showDealChat(deal),
-                        icon: const Icon(Icons.chat_bubble_outline_rounded, size: 15),
-                        label: Text(trLang(widget.lang, 'Chat', 'चैट', 'चॅट')),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: _accent,
-                          side: const BorderSide(color: _accent),
-                          textStyle: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ),
                   ],
                 ),
-              ],
-            ),
-          );
-        }).toList(),
+              );
+            }),
+        ],
       ),
     );
   }

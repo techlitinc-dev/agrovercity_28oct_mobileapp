@@ -31,7 +31,7 @@ Out of frontend scope (not listed in `mainfeatures.md` §3.8): Bulk Pricing & Pr
 
 ## App Design & Theme
 
-Reference images: `images_reference/profile_switch/profile_switch.png` (Vyapari persona tile — amber `#F57C00` on `#FFF3E0`), `images_reference/menu/menu.png` (Mandi Prices / बाजारभाव tile — canonical per `docs/13`, app tile "Live Mandi Prices" — `#D81B60` / `#FFEBEE`, Profit & Loss tile `#FB8C00` / `#FFF3E0`). Shared tokens: `docs/12_app_design_theme.md`.
+Reference images: `images_reference/profile_switch/profile_switch.png` (Vyapari persona tile — amber `#F57C00` on `#FFF3E0`), `images_reference/menu/menu.png` (Mandi Prices / बाजारभाव tile — canonical per `docs/13`, app tile aligned — `#D81B60` / `#FFEBEE`, Profit & Loss tile `#FB8C00` / `#FFF3E0`). Shared tokens: `docs/12_app_design_theme.md`.
 
 - **Persona identity:** warm amber/orange accent (`#F57C00` / `#FFF3E0`) for seller CTAs and highlights; shared emerald brand header.
 - **Dashboard:** stat cards (today's sales, pending orders, stock alerts) as pastel tiles; yellow promo-style banner (`Hot Offer` pattern) for offers & discounts.

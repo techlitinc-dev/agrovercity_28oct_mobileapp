@@ -2230,6 +2230,10 @@ class ApiService {
     Map<String, dynamic> filters = <String, dynamic>{};
     String reportedDate = '';
     String source = '';
+    String serverDistrict = '';
+    String fetchedAt = '';
+    bool stale = false;
+    int total = 0;
 
     // 1. Fetch live filters
     try {
@@ -2253,13 +2257,13 @@ class ApiService {
           commodity.toLowerCase() != 'all' &&
           commodity.toLowerCase() != 'सर्व';
       final query = hasCommodity
-          ? '$baseUrl/v1/mandi/live?district=$district&commodity=$commodity'
-          : '$baseUrl/v1/mandi/live?district=$district';
+          ? '$baseUrl/v1/mandi/live?district=$district&commodity=$commodity&limit=200'
+          : '$baseUrl/v1/mandi/live?district=$district&limit=200';
 
       final res = await http.get(
         Uri.parse(query),
         headers: {..._headers, 'Authorization': 'Bearer $token'},
-      ).timeout(const Duration(milliseconds: 2500));
+      ).timeout(const Duration(seconds: 10));
 
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
@@ -2274,6 +2278,10 @@ class ApiService {
           if (data['source'] != null) {
             source = data['source'].toString();
           }
+          if (data['district'] != null) serverDistrict = data['district'].toString();
+          if (data['fetchedAt'] != null) fetchedAt = data['fetchedAt'].toString();
+          if (data['stale'] is bool) stale = data['stale'] as bool;
+          total = (data['total'] as num?)?.toInt() ?? serverItems.length;
         }
       }
     } catch (_) {}
@@ -2282,28 +2290,49 @@ class ApiService {
     return {
       'data': serverItems,
       'count': serverItems.length,
-      'total': serverItems.length,
+      'total': total > 0 ? total : serverItems.length,
       'serverCount': serverItems.length,
-      'district': district,
+      'district': serverDistrict.isNotEmpty ? serverDistrict : district,
       'reportedDate': reportedDate,
       'source': source,
+      'stale': stale,
       'filters': filters,
       'endpoint': '/v1/mandi/live',
-      'fetchedAt': DateTime.now().toIso8601String(),
+      'fetchedAt': fetchedAt.isNotEmpty ? fetchedAt : DateTime.now().toIso8601String(),
     };
   }
 
   /// Trigger real-time cache refresh on 65.20.92.22:8000 (POST /v1/mandi/live/refresh)
+  /// Web parity: the refresh response itself carries the fresh rows + meta.
   static Future<Map<String, dynamic>> refreshLiveMandiData({
     String district = 'Nashik',
   }) async {
     final token = await ensureMarketAuth();
     try {
-      await http.post(
-        Uri.parse('$baseUrl/v1/mandi/live/refresh?district=$district'),
+      final res = await http.post(
+        Uri.parse('$baseUrl/v1/mandi/live/refresh?district=$district&limit=200'),
         headers: {..._headers, 'Authorization': 'Bearer $token'},
-        body: jsonEncode({}),
-      ).timeout(const Duration(milliseconds: 3000));
+      ).timeout(const Duration(seconds: 15));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map && data['data'] is List) {
+          final list = data['data'] as List;
+          final items = list
+              .map((e) => _mapServerMandiRecord(e as Map<String, dynamic>))
+              .toList();
+          return {
+            'data': items,
+            'count': items.length,
+            'total': (data['total'] as num?)?.toInt() ?? items.length,
+            'district': (data['district'] ?? district).toString(),
+            'reportedDate': (data['reportedDate'] ?? '').toString(),
+            'source': (data['source'] ?? '').toString(),
+            'stale': data['stale'] == true,
+            'fetchedAt': (data['fetchedAt'] ?? DateTime.now().toIso8601String()).toString(),
+            'endpoint': '/v1/mandi/live/refresh',
+          };
+        }
+      }
     } catch (_) {}
     return getLiveMandiDataWithMeta(district: district);
   }
@@ -2586,73 +2615,111 @@ class ApiService {
     return newCrop;
   }
 
-  /// 4. AI Crop Doctor (/v1/advisory/disease-scans, /v1/advisory/disease-scan)
-  static Future<Map<String, dynamic>> getAiCropDoctorData() async {
-    final token = await ensureMarketAuth();
-    List<Map<String, dynamic>> serverScans = [];
-
+  /// 4. AI Crop Doctor (web `/farmer/crop-doctor` parity — docs/02)
+  /// Scan history — GET /v1/advisory/disease-scans
+  static Future<List<Map<String, dynamic>>> getDiseaseScans() async {
+    final token = await ensureAuth();
     try {
       final res = await http.get(
         Uri.parse('$baseUrl/v1/advisory/disease-scans'),
         headers: {..._headers, 'Authorization': 'Bearer $token'},
-      ).timeout(const Duration(milliseconds: 2000));
+      ).timeout(const Duration(seconds: 10));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
-        if (data is Map && data['data'] is List && (data['data'] as List).isNotEmpty) {
-          serverScans = List<Map<String, dynamic>>.from(data['data']);
-        }
+        final list = data is List ? data : (data is Map ? data['data'] : null);
+        if (list is List) return List<Map<String, dynamic>>.from(list);
       }
     } catch (_) {}
-
-    return {
-      'scans': serverScans,
-      'serverCount': serverScans.length,
-    };
+    return [];
   }
 
-  /// Perform AI Crop Doctor instant scan via live ML backend
-  static Future<Map<String, dynamic>> diagnoseCropPhoto({
-    required String cropName,
-    String? symptomNotes,
+  /// Delete one scan report — DELETE /v1/advisory/disease-scans/{scan_id}
+  static Future<bool> deleteDiseaseScan(String scanId) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http.delete(
+        Uri.parse('$baseUrl/v1/advisory/disease-scans/$scanId'),
+        headers: {..._headers, 'Authorization': 'Bearer $token'},
+      ).timeout(const Duration(seconds: 10));
+      return res.statusCode == 200 || res.statusCode == 204;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Crop autocomplete — GET /v1/reference/crops-suggest?q=&limit=8
+  static Future<List<Map<String, dynamic>>> cropSuggest(String q, {int limit = 8}) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http.get(
+        Uri.parse('$baseUrl/v1/reference/crops-suggest?q=${Uri.encodeQueryComponent(q)}&limit=$limit'),
+        headers: {..._headers, 'Authorization': 'Bearer $token'},
+      ).timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final list = data is List ? data : (data is Map ? (data['items'] ?? data['data']) : null);
+        if (list is List) return List<Map<String, dynamic>>.from(list);
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /// Diagnose a leaf photo — POST /v1/advisory/disease-scan (multipart).
+  /// Vision calls are slow on a cold model, hence the 90 s timeout (web parity).
+  /// Returns the raw response map — may carry `retake` ({en, hi}), `results`
+  /// (list of diagnoses) or a single `diagnosis`.
+  static Future<Map<String, dynamic>> scanCropDisease({
+    required List<int> imageBytes,
+    required String filename,
+    String? cropHint,
+    String? scanMode,
+    String? plotId,
   }) async {
-    final token = await ensureMarketAuth();
+    final token = await ensureAuth();
+    final ext = filename.contains('.') ? filename.split('.').last.toLowerCase() : 'jpg';
+    const mimeByExt = <String, String>{
+      'jpg': 'jpeg',
+      'jpeg': 'jpeg',
+      'png': 'png',
+      'webp': 'webp',
+      'heic': 'heic',
+    };
     try {
       final request = http.MultipartRequest(
         'POST',
         Uri.parse('$baseUrl/v1/advisory/disease-scan'),
       );
-      request.headers.addAll({..._headers, 'Authorization': 'Bearer $token'});
-      request.fields['cropHint'] = cropName;
-      request.fields['scanMode'] = 'general';
+      request.headers['Authorization'] = 'Bearer $token';
+      if (cropHint != null && cropHint.isNotEmpty) request.fields['cropHint'] = cropHint;
+      if (scanMode != null && scanMode.isNotEmpty) request.fields['scanMode'] = scanMode;
+      if (plotId != null && plotId.isNotEmpty) request.fields['plotId'] = plotId;
       request.files.add(http.MultipartFile.fromBytes(
         'image',
-        [0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46],
-        filename: 'leaf.jpg',
+        imageBytes,
+        filename: filename,
+        contentType: MediaType('image', mimeByExt[ext] ?? 'jpeg'),
       ));
-      final streamedResponse = await request.send().timeout(const Duration(milliseconds: 3000));
-      final response = await http.Response.fromStream(streamedResponse);
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data is Map && data['results'] is List && (data['results'] as List).isNotEmpty) {
-          final res0 = data['results'][0];
-          return {
-            'crop': cropName,
-            'disease': '${res0['diseaseName'] ?? ''} (${res0['pathogen'] ?? ''})',
-            'confidence': (((res0['confidence'] as num?)?.toDouble() ?? 0.0) * 100).roundToDouble(),
-            'severity': (res0['severity'] ?? '').toString().toUpperCase(),
-            'prescribedSpray': '${res0['chemicalTreatment'] ?? ''} @ ${res0['dosage'] ?? ''}',
-            'organicAlternative': res0['organicTreatment'] ?? '',
-            'symptoms': res0['symptoms'] ?? '',
-            'estimatedCost': res0['estimatedCost'] != null ? '₹${res0['estimatedCost']}' : '',
-            'scanId': data['scanId'] ?? '',
-            'scannedAt': 'Just now (Live ML Model)',
-            'endpoint': '/v1/advisory/disease-scan',
-          };
-        }
+      final streamed = await request.send().timeout(const Duration(seconds: 90));
+      final res = await http.Response.fromStream(streamed);
+      if (res.statusCode == 200 || res.statusCode == 201) {
+        final data = jsonDecode(res.body);
+        if (data is Map<String, dynamic>) return data;
+        if (data is Map) return Map<String, dynamic>.from(data);
+        throw ApiException('Unexpected diagnosis response');
       }
-    } catch (_) {}
-
-    throw ApiException('Crop diagnosis failed — please try again');
+      String message = 'Diagnosis scan could not be completed (${res.statusCode})';
+      try {
+        final err = jsonDecode(res.body);
+        if (err is Map) {
+          message = (err['detail'] ?? err['message'] ?? message).toString();
+        }
+      } catch (_) {}
+      throw ApiException(message);
+    } on ApiException {
+      rethrow;
+    } catch (e) {
+      throw ApiException('Diagnosis scan could not be completed. Please try again.');
+    }
   }
 
   /// 6. Sell Produce Lots (/v1/market/lots/browse, /v1/market/lots)
@@ -2677,43 +2744,43 @@ class ApiService {
   }
 
   /// Create Produce Lot for certified vyaparis
+  /// Post New Produce Lot — POST /v1/market/lots (LotRequest).
+  /// Web parity: ProduceLotsView "Post New Produce Lot" form. Returns the
+  /// server-created lot; throws [ApiException] with the server message
+  /// (e.g. KYC_REQUIRED) on rejection — no local fake lots.
   static Future<Map<String, dynamic>> createSellProduceLot(Map<String, dynamic> lotData) async {
     final token = await ensureAuth();
     try {
-      await http.post(
+      final res = await http.post(
         Uri.parse('$baseUrl/v1/market/lots'),
         headers: {..._headers, 'Authorization': 'Bearer $token'},
         body: jsonEncode({
           'crop': lotData['crop'],
-          'variety': lotData['variety'],
-          'quantityQuintals': lotData['quantityQuintals'] ?? 20.0,
-          'expectedRate': lotData['expectedRate'] ?? 2000,
-          'village': lotData['village'] ?? 'Dindori, Nashik',
-          'grade': lotData['grade'] ?? 'Grade A',
-          'submitForReview': true,
+          if (lotData['variety'] != null) 'variety': lotData['variety'],
+          if (lotData['quantityQuintal'] != null)
+            'quantityQuintal': lotData['quantityQuintal'],
+          if (lotData['grade'] != null) 'grade': lotData['grade'],
+          if (lotData['expectedPricePerQuintal'] != null)
+            'expectedPricePerQuintal': lotData['expectedPricePerQuintal'],
+          if (lotData['location'] != null) 'location': lotData['location'],
+          if (lotData['village'] != null) 'village': lotData['village'],
+          if (lotData['harvestDate'] != null) 'harvestDate': lotData['harvestDate'],
+          if (lotData['photos'] is List) 'photos': lotData['photos'],
+          'submitForReview': lotData['submitForReview'] == true,
         }),
-      );
-    } catch (_) {}
-
-    final newLot = {
-      'id': 'lot_${DateTime.now().millisecondsSinceEpoch}',
-      'crop': lotData['crop'] ?? 'Agricultural Produce',
-      'variety': lotData['variety'] ?? 'Farm Harvest Grade A',
-      'grade': lotData['grade'] ?? 'Grade A',
-      'quantity': '${lotData['quantityQuintals'] ?? 30} Quintals',
-      'expectedRate': '₹${lotData['expectedRate'] ?? 2400} / Qtl',
-      'minPrice': (lotData['expectedRate'] as num?)?.toInt() ?? 2400,
-      'highestBid': 'Awaiting Vyapari Offers',
-      'status': 'Live for Bidding (सक्रिय)',
-      'bidsCount': 0,
-      'village': lotData['village'] ?? 'Dindori, Nashik',
-      'pickupDistance': 'Direct Farm Gate Pickup',
-      'escrowSecured': true,
-      'postedDate': 'Just now',
-    };
-
-    _localCreatedLots.insert(0, newLot);
-    return newLot;
+      ).timeout(const Duration(seconds: 15));
+      final data = jsonDecode(res.body);
+      if ((res.statusCode == 200 || res.statusCode == 201) && data is Map) {
+        final lot = data['lot'] is Map ? data['lot'] : data;
+        return Map<String, dynamic>.from(lot as Map);
+      }
+      throw _parseError(data, res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException('Could not post the produce lot — please try again');
+    }
   }
 
   // ==========================================
@@ -2725,6 +2792,7 @@ class ApiService {
     String? type,
     String? query,
     String? district,
+    String? operator,
   }) async {
     final token = await ensureAuth();
     try {
@@ -2732,6 +2800,7 @@ class ApiService {
       if (type != null && type.isNotEmpty) params['type'] = type;
       if (query != null && query.isNotEmpty) params['q'] = query;
       if (district != null && district.isNotEmpty) params['district'] = district;
+      if (operator != null && operator.isNotEmpty) params['operator'] = operator;
       final res = await http
           .get(
             Uri.parse('$baseUrl/v1/equipment')
@@ -2905,6 +2974,10 @@ class ApiService {
     String? crop,
     String? district,
     String? state,
+    String? supplyType,
+    num? quantityMin,
+    num? quantityMax,
+    String? supplyDate,
   }) async {
     final token = await ensureAuth();
     try {
@@ -2912,6 +2985,12 @@ class ApiService {
       if (crop != null && crop.isNotEmpty) params['crop'] = crop;
       if (district != null && district.isNotEmpty) params['district'] = district;
       if (state != null && state.isNotEmpty) params['state'] = state;
+      if (supplyType != null && supplyType.isNotEmpty && supplyType != 'all') {
+        params['supplyType'] = supplyType;
+      }
+      if (quantityMin != null) params['quantityMin'] = '$quantityMin';
+      if (quantityMax != null) params['quantityMax'] = '$quantityMax';
+      if (supplyDate != null && supplyDate.isNotEmpty) params['supplyDate'] = supplyDate;
       final res = await http
           .get(
             Uri.parse('$baseUrl/v1/demands/browse')
@@ -2930,8 +3009,7 @@ class ApiService {
   }
 
   /// 8b. "Matches your crops" — GET /v1/demands/matches
-  static Future<List<Map<String, dynamic>>> getMatchedDemands() async {
-    final token = await ensureAuth();
+  static Future<List<Map<String, dynamic>>> getMatchedDemands() async {    final token = await ensureAuth();
     try {
       final res = await http
           .get(
@@ -3573,6 +3651,45 @@ class ApiService {
     return empty;
   }
 
+  /// My demand applications — GET /v1/leads/mine?filter=received&source=demand
+  /// (exactly what the web's MyIndustrialApplicationsView requests).
+  static Future<List<Map<String, dynamic>>> getDemandApplications() async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/v1/leads/mine?filter=received&source=demand'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final list = data is List
+            ? data
+            : (data is Map ? (data['data'] ?? data['received'] ?? data['items']) : null);
+        if (list is List) return List<Map<String, dynamic>>.from(list);
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /// Withdraw / update a lead — PATCH /v1/leads/{lead_id} ({status, finalRate?}).
+  static Future<bool> updateLeadStatus(String leadId, String status) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .patch(
+            Uri.parse('$baseUrl/v1/leads/$leadId'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({'status': status}),
+          )
+          .timeout(const Duration(seconds: 8));
+      return res.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
   // ==========================================
   // FARMER PAGES — EQUIPMENT DEMAND POSTS (docs/02)
   // ==========================================
@@ -3653,158 +3770,7 @@ class ApiService {
   }
 
   // ==========================================
-  // FARMER PAGES — AGRI EXPORT DESK (docs/02 extras)
-  // ==========================================
-
-  /// 14a. Export opportunities (RFQs) — GET /v1/exporter/opportunities
-  static Future<List<Map<String, dynamic>>> getExportOpportunities({
-    String? crop,
-    String? district,
-    String? state,
-  }) async {
-    final token = await ensureAuth();
-    try {
-      final params = <String, String>{};
-      if (crop != null && crop.isNotEmpty) params['crop'] = crop;
-      if (district != null && district.isNotEmpty) params['district'] = district;
-      if (state != null && state.isNotEmpty) params['state'] = state;
-      final res = await http
-          .get(
-            Uri.parse('$baseUrl/v1/exporter/opportunities')
-                .replace(queryParameters: params.isEmpty ? null : params),
-            headers: {..._headers, 'Authorization': 'Bearer $token'},
-          )
-          .timeout(const Duration(milliseconds: 2500));
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        if (data is Map && data['data'] is List) {
-          return List<Map<String, dynamic>>.from(data['data']);
-        }
-      }
-    } catch (_) {}
-    return [];
-  }
-
-  /// 14b. Apply to an export RFQ — POST /v1/exporter/rfqs/{rfqId}/applications
-  static Future<Map<String, dynamic>> applyToExportRfq(
-    String rfqId, {
-    required double quantityOffered,
-    String quantityUnit = 'quintal',
-    required double price,
-    String priceUnit = 'per_quintal',
-    String currency = 'INR',
-    String availableDate = '',
-    String supplyLocation = '',
-    String qualityDetails = '',
-  }) async {
-    final token = await ensureAuth();
-    try {
-      final res = await http
-          .post(
-            Uri.parse('$baseUrl/v1/exporter/rfqs/$rfqId/applications'),
-            headers: {..._headers, 'Authorization': 'Bearer $token'},
-            body: jsonEncode({
-              'quantityOffered': quantityOffered,
-              'quantityUnit': quantityUnit,
-              'price': price,
-              'priceUnit': priceUnit,
-              'currency': currency,
-              'availableDate': availableDate,
-              'supplyLocation': supplyLocation,
-              'qualityDetails': qualityDetails,
-              'termsAccepted': true,
-            }),
-          )
-          .timeout(const Duration(milliseconds: 4000));
-      final data = jsonDecode(res.body);
-      if ((res.statusCode == 200 || res.statusCode == 201) && data is Map) {
-        return Map<String, dynamic>.from(data);
-      }
-      throw _parseError(data, res.statusCode);
-    } on ApiException {
-      rethrow;
-    } catch (_) {
-      throw ApiException('Export application failed — please try again');
-    }
-  }
-
-  /// 14c. My export applications — GET /v1/exporter/applications/mine
-  static Future<List<Map<String, dynamic>>> getMyExportApplications() async {
-    final token = await ensureAuth();
-    try {
-      final res = await http
-          .get(
-            Uri.parse('$baseUrl/v1/exporter/applications/mine'),
-            headers: {..._headers, 'Authorization': 'Bearer $token'},
-          )
-          .timeout(const Duration(milliseconds: 2500));
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        if (data is Map && data['data'] is List) {
-          return List<Map<String, dynamic>>.from(data['data']);
-        }
-      }
-    } catch (_) {}
-    return [];
-  }
-
-  /// 14d. My export connections — GET /v1/exporter/connections/mine
-  static Future<List<Map<String, dynamic>>> getMyExportConnections() async {
-    final token = await ensureAuth();
-    try {
-      final res = await http
-          .get(
-            Uri.parse('$baseUrl/v1/exporter/connections/mine'),
-            headers: {..._headers, 'Authorization': 'Bearer $token'},
-          )
-          .timeout(const Duration(milliseconds: 2500));
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        if (data is Map && data['data'] is List) {
-          return List<Map<String, dynamic>>.from(data['data']);
-        }
-      }
-    } catch (_) {}
-    return [];
-  }
-
-  /// 14e. Export readiness profile — GET /v1/exporter/readiness/mine
-  static Future<Map<String, dynamic>> getExportReadiness() async {
-    final token = await ensureAuth();
-    try {
-      final res = await http
-          .get(
-            Uri.parse('$baseUrl/v1/exporter/readiness/mine'),
-            headers: {..._headers, 'Authorization': 'Bearer $token'},
-          )
-          .timeout(const Duration(milliseconds: 2500));
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        if (data is Map) return Map<String, dynamic>.from(data);
-      }
-    } catch (_) {}
-    return {};
-  }
-
-  /// 14f. Update export readiness — PUT /v1/exporter/readiness/mine
-  static Future<bool> updateExportReadiness(Map<String, dynamic> readiness) async {
-    final token = await ensureAuth();
-    try {
-      final res = await http
-          .put(
-            Uri.parse('$baseUrl/v1/exporter/readiness/mine'),
-            headers: {..._headers, 'Authorization': 'Bearer $token'},
-            body: jsonEncode(readiness),
-          )
-          .timeout(const Duration(milliseconds: 4000));
-      return res.statusCode == 200;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  // ==========================================
-  // FARMER PAGES — MANDI WATCHLIST + COINS (docs/02)
+  // FARMER PAGES — MANDI WATCHLIST (docs/02)
   // ==========================================
 
   /// 15a. Mandi price watchlist — GET /v1/mandi/watchlist
@@ -3847,45 +3813,89 @@ class ApiService {
     }
   }
 
-  /// 15c. Kisan Coins ledger — GET /v1/gamification/ledger
-  static Future<List<Map<String, dynamic>>> getKisanCoinsLedger() async {
-    final token = await ensureAuth();
+  /// 15c. Remove commodity from watchlist — DELETE /v1/mandi/watchlist/{slug}
+  static Future<bool> removeMandiWatch(String slug) async {
+    final token = await ensureMarketAuth();
+    try {
+      final res = await http
+          .delete(
+            Uri.parse('$baseUrl/v1/mandi/watchlist/${Uri.encodeComponent(slug)}'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(milliseconds: 3000));
+      return res.statusCode == 200 || res.statusCode == 204;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // ==========================================
+  // FARMER PAGES — MANDI PRICE ALERTS (docs/02, web "My Price Alerts")
+  // ==========================================
+
+  /// My price alerts — GET /v1/price-alerts
+  static Future<List<Map<String, dynamic>>> getPriceAlerts() async {
+    final token = await ensureMarketAuth();
     try {
       final res = await http
           .get(
-            Uri.parse('$baseUrl/v1/gamification/ledger'),
+            Uri.parse('$baseUrl/v1/price-alerts'),
             headers: {..._headers, 'Authorization': 'Bearer $token'},
           )
-          .timeout(const Duration(milliseconds: 2500));
+          .timeout(const Duration(seconds: 8));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
-        if (data is Map && data['data'] is List) {
-          return List<Map<String, dynamic>>.from(data['data']);
-        }
+        final list = data is List ? data : (data is Map ? (data['data'] ?? data['items']) : null);
+        if (list is List) return List<Map<String, dynamic>>.from(list);
       }
     } catch (_) {}
     return [];
   }
 
-  /// 15d. Kisan Coins rewards catalog — GET /v1/gamification/rewards
-  static Future<List<Map<String, dynamic>>> getKisanCoinRewards() async {
-    final token = await ensureAuth();
+  /// Create a price alert — POST /v1/price-alerts (PriceAlertCreate:
+  /// {crop, targetPrice, above, district?, mandi?}).
+  static Future<bool> createPriceAlert({
+    required String crop,
+    required double targetPrice,
+    bool above = true,
+    String? district,
+    String? mandi,
+  }) async {
+    final token = await ensureMarketAuth();
     try {
       final res = await http
-          .get(
-            Uri.parse('$baseUrl/v1/gamification/rewards'),
+          .post(
+            Uri.parse('$baseUrl/v1/price-alerts'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({
+              'crop': crop,
+              'targetPrice': targetPrice,
+              'above': above,
+              if (district != null && district.isNotEmpty) 'district': district,
+              if (mandi != null && mandi.isNotEmpty) 'mandi': mandi,
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
+      return res.statusCode == 200 || res.statusCode == 201;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Delete a price alert — DELETE /v1/price-alerts/{alert_id}
+  static Future<bool> deletePriceAlert(String alertId) async {
+    final token = await ensureMarketAuth();
+    try {
+      final res = await http
+          .delete(
+            Uri.parse('$baseUrl/v1/price-alerts/$alertId'),
             headers: {..._headers, 'Authorization': 'Bearer $token'},
           )
-          .timeout(const Duration(milliseconds: 2500));
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        if (data is Map && data['data'] is List) {
-          return List<Map<String, dynamic>>.from(data['data']);
-        }
-        if (data is List) return List<Map<String, dynamic>>.from(data);
-      }
-    } catch (_) {}
-    return [];
+          .timeout(const Duration(seconds: 8));
+      return res.statusCode == 200 || res.statusCode == 204;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// 12c. Fertiliser Recommendation (NPK) — POST /v1/advisory/npk

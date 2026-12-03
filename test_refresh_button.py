@@ -19,16 +19,13 @@ PAGES = [
     ('/ai-crop-plan', 'AI Crop Plan'),
     ('/ai-crop-doctor', 'AI Crop Doctor'),
     ('/rent-machinery', 'Rent Machinery'),
-    ('/sell-produce-lots', 'Sell Produce Lots'),
+    ('/sell-produce-lots', 'My Produce'),
     ('/vyapari-requirements', 'Vyapari Requirements'),
     ('/rent-land', 'Rent Land'),
     ('/my-connections', 'My Connections'),
     ('/mandi-prices', 'Mandi Prices'),
     ('/book-vehicle', 'Book Vehicle'),
-    ('/agri-export', 'Agri Export'),
-    ('/post-to-buyers', 'Post to Buyers'),
-    ('/coins', 'Kisan Coins'),
-    ('/farm-diary', 'Farm Diary'),
+    ('/farm-diary', 'My Diary'),
 ]
 
 REFRESH_SELECTOR = (

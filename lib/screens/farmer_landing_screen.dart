@@ -23,9 +23,6 @@ import 'farmer/vyapari_requirements_page.dart';
 import 'farmer/rent_land_page.dart';
 import 'farmer/my_connections_page.dart';
 import 'farmer/book_vehicle_page.dart';
-import 'farmer/agri_export_page.dart';
-import 'farmer/post_to_buyers_page.dart';
-import 'farmer/coins_page.dart';
 import 'persona_landing_screen.dart';
 import 'user_profile_screen.dart';
 
@@ -715,8 +712,8 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
 
   // ==========================================
   // "ALL SERVICES" 3x2 GRID
-  // 6 Services: Farmer Cockpit, My Crops, AI Crop Plan,
-  // AI Crop Doctor, Live Mandi Prices, Sell Produce Lots
+  // 6 Services: Dashboard, My Crops, AI Crop Plan,
+  // AI Doctor, Mandi Prices, My Produce
   // Integrated with 65.20.92.22:8000
   // ==========================================
   Widget _buildServicesGrid() {
@@ -724,7 +721,7 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 16.0),
       child: Column(
         children: [
-          // Row 1: Farmer Cockpit, My Crops, AI Crop Plan
+          // Row 1: Dashboard, My Crops, AI Crop Plan
           Row(
             children: [
               Expanded(
@@ -733,9 +730,9 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
                   iconColor: const Color(0xFF1E7B44),
                   bgColor: AppColors.cardCropHealth,
                   badgeText: 'Live Hub',
-                  titleEn: 'Farmer\nCockpit',
-                  titleHi: 'किसान\nकॉकपिट',
-                  titleMr: 'शेतकरी\nकॉकपिट',
+                  titleEn: 'Dashboard',
+                  titleHi: 'डैशबोर्ड',
+                  titleMr: 'डॅशबोर्ड',
                   onTap: () => _openServiceModal('farmer_cockpit'),
                 ),
               ),
@@ -772,47 +769,47 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
 
           const SizedBox(height: 12),
 
-          // Row 2: AI Crop Doctor, Live Mandi Prices, Sell Produce Lots
+          // Row 2: AI Doctor, Mandi Prices, My Produce
           Row(
             children: [
-              // Position 4: AI Crop Doctor
+              // Position 4: AI Doctor (in-page heading: AI Crop Doctor)
               Expanded(
                 child: _buildServiceCard(
                   iconData: Icons.health_and_safety_rounded,
                   iconColor: const Color(0xFFBE123C),
                   bgColor: AppColors.cardGovtSchemes,
                   badgeText: 'Leaf Scan',
-                  titleEn: 'AI Crop\nDoctor',
-                  titleHi: 'AI फसल\nडॉक्टर',
-                  titleMr: 'AI पीक\nडॉक्टर',
+                  titleEn: 'AI\nDoctor',
+                  titleHi: 'AI\nडॉक्टर',
+                  titleMr: 'AI\nडॉक्टर',
                   onTap: () => _openServiceModal('ai_crop_doctor'),
                 ),
               ),
               const SizedBox(width: 10),
-              // Position 5: Live Mandi Prices
+              // Position 5: Mandi Prices / बाजारभाव
               Expanded(
                 child: _buildServiceCard(
                   iconData: Icons.storefront_rounded,
                   iconColor: const Color(0xFFA16207),
                   bgColor: AppColors.cardAgriLoans,
                   badgeText: 'APMC Live',
-                  titleEn: 'Live Mandi\nPrices',
-                  titleHi: 'लाइव मंडी\nभाव',
-                  titleMr: 'थेट बाजार\nभाव',
+                  titleEn: 'Mandi\nPrices',
+                  titleHi: 'मंडी\nभाव',
+                  titleMr: 'बाजारभाव',
                   onTap: () => _openServiceModal('live_mandi_prices'),
                 ),
               ),
               const SizedBox(width: 10),
-              // Position 6: Sell Produce Lots
+              // Position 6: My Produce / माझे उत्पादन
               Expanded(
                 child: _buildServiceCard(
                   iconData: Icons.sell_rounded,
                   iconColor: const Color(0xFFC2410C),
                   bgColor: AppColors.cardSoilTesting,
                   badgeText: 'Vyapari',
-                  titleEn: 'Sell Produce\nLots',
-                  titleHi: 'फसल लॉट\nबेचें',
-                  titleMr: 'शेतमाल विक्री\nलॉट',
+                  titleEn: 'My\nProduce',
+                  titleHi: 'मेरी\nउपज',
+                  titleMr: 'माझे\nउत्पादन',
                   onTap: () => _openServiceModal('sell_produce_lots'),
                 ),
               ),
@@ -821,7 +818,7 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
 
           const SizedBox(height: 12),
 
-          // Row 3: Rent Machinery, Vyapari Requirement, Rent Land (stub entries from finalized farmer menu)
+          // Row 3: Rent Machinery, Vyapari Requirements, Rent Land
           Row(
             children: [
               Expanded(
@@ -831,8 +828,8 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
                   bgColor: AppColors.cardCropHealth,
                   badgeText: 'Rental',
                   titleEn: 'Rent\nMachinery',
-                  titleHi: 'Rent\nMachinery',
-                  titleMr: 'Rent\nMachinery',
+                  titleHi: 'कृषि यंत्र\nकिराए',
+                  titleMr: 'कृषी यंत्रे\nभाड्याने',
                   onTap: () => _openFarmerPage(RentMachineryPage(lang: _currentLanguage)),
                 ),
               ),
@@ -843,9 +840,9 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
                   iconColor: const Color(0xFF0F766E),
                   bgColor: AppColors.cardMarketPrices,
                   badgeText: 'Demand',
-                  titleEn: 'Vyapari\nRequirement',
-                  titleHi: 'Vyapari\nRequirement',
-                  titleMr: 'Vyapari\nRequirement',
+                  titleEn: 'Vyapari\nRequirements',
+                  titleHi: 'व्यापारी\nमांगें',
+                  titleMr: 'व्यापारी\nमागण्या',
                   onTap: () => _openFarmerPage(VyapariRequirementsPage(lang: _currentLanguage)),
                 ),
               ),
@@ -857,8 +854,8 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
                   bgColor: AppColors.cardWeatherAdvisory,
                   badgeText: 'Lease',
                   titleEn: 'Rent\nLand',
-                  titleHi: 'Rent\nLand',
-                  titleMr: 'Rent\nLand',
+                  titleHi: 'खेत किराए\nपर लें',
+                  titleMr: 'शेत जमीन\nभाड्याने',
                   onTap: () => _openFarmerPage(RentLandPage(lang: _currentLanguage)),
                 ),
               ),
@@ -877,8 +874,8 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
                   bgColor: AppColors.cardGovtSchemes,
                   badgeText: 'Network',
                   titleEn: 'My\nConnections',
-                  titleHi: 'My\nConnections',
-                  titleMr: 'My\nConnections',
+                  titleHi: 'मेरे\nसंपर्क',
+                  titleMr: 'माझे\nसंपर्क',
                   onTap: () => _openFarmerPage(MyConnectionsPage(lang: _currentLanguage)),
                 ),
               ),
@@ -890,60 +887,13 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
                   bgColor: AppColors.cardAgriLoans,
                   badgeText: 'Transport',
                   titleEn: 'Book\nVehicle',
-                  titleHi: 'Book\nVehicle',
-                  titleMr: 'Book\nVehicle',
+                  titleHi: 'वाहन\nबुक करें',
+                  titleMr: 'वाहन\nबुक करा',
                   onTap: () => _openFarmerPage(BookVehiclePage(lang: _currentLanguage)),
                 ),
               ),
               const SizedBox(width: 10),
               const Expanded(child: SizedBox()),
-            ],
-          ),
-
-          const SizedBox(height: 12),
-
-          // Row 5: web routed extras (mainfeatures.md §3.1) — Agri Export desk,
-          // Post to Buyers, Coins
-          Row(
-            children: [
-              Expanded(
-                child: _buildServiceCard(
-                  iconData: Icons.public_rounded,
-                  iconColor: const Color(0xFF0369A1),
-                  bgColor: AppColors.cardWeatherAdvisory,
-                  badgeText: 'Export',
-                  titleEn: 'Agri\nExport',
-                  titleHi: 'Agri\nExport',
-                  titleMr: 'Agri\nExport',
-                  onTap: () => _openFarmerPage(AgriExportPage(lang: _currentLanguage)),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _buildServiceCard(
-                  iconData: Icons.campaign_rounded,
-                  iconColor: const Color(0xFFC2410C),
-                  bgColor: AppColors.cardMarketPrices,
-                  badgeText: 'Direct',
-                  titleEn: 'Post to\nBuyers',
-                  titleHi: 'Post to\nBuyers',
-                  titleMr: 'Post to\nBuyers',
-                  onTap: () => _openFarmerPage(PostToBuyersPage(lang: _currentLanguage)),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _buildServiceCard(
-                  iconData: Icons.stars_rounded,
-                  iconColor: const Color(0xFFA16207),
-                  bgColor: AppColors.cardAgriLoans,
-                  badgeText: 'Rewards',
-                  titleEn: 'Kisan\nCoins',
-                  titleHi: 'Kisan\nCoins',
-                  titleMr: 'Kisan\nCoins',
-                  onTap: () => _openFarmerPage(CoinsPage(lang: _currentLanguage)),
-                ),
-              ),
             ],
           ),
         ],

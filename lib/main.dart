@@ -28,9 +28,6 @@ import 'screens/farmer/vyapari_requirements_page.dart';
 import 'screens/farmer/rent_land_page.dart';
 import 'screens/farmer/my_connections_page.dart';
 import 'screens/farmer/book_vehicle_page.dart';
-import 'screens/farmer/agri_export_page.dart';
-import 'screens/farmer/post_to_buyers_page.dart';
-import 'screens/farmer/coins_page.dart';
 import 'screens/farmer/farm_diary_page.dart';
 import 'theme/app_colors.dart';
 
@@ -130,14 +127,6 @@ class AgrovercityApp extends StatelessWidget {
       case '/book-vehicle':
       case '/farmer/transport':
         return const BookVehiclePage(lang: 'mr');
-      case '/agri-export':
-      case '/farmer/export':
-        return const AgriExportPage(lang: 'mr');
-      case '/post-to-buyers':
-        return const PostToBuyersPage(lang: 'mr');
-      case '/coins':
-      case '/farmer/coins':
-        return const CoinsPage(lang: 'mr');
       case '/farm-diary':
       case '/diary':
       case '/farmer/diary':

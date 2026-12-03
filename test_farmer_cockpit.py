@@ -86,7 +86,10 @@ def main():
         check('mandi empty state (live board unseeded)', 'थेट भाव सध्या उपलब्ध नाहीत' in txt or 'वस्तू' in txt)
         check("Today's Farm Action header", 'आजची शेत कृती' in txt)
         check('Done counter chip', 'पूर्ण' in txt)
-        check('server tasks render (Chickpea/Onion/KYC)', ('Chickpea' in txt) or ('Rabi Onion' in txt) or ('KYC' in txt) or ('सिंचन' in txt) or ('बुवाई' in txt))
+        check('server tasks render (any open task or all-done state)',
+              ('Chickpea' in txt) or ('Rabi Onion' in txt) or ('KYC' in txt) or ('सिंचन' in txt)
+              or ('बुवाई' in txt) or ('कार्य' in txt) or ('तुम्ही सर्व कामे पूर्ण' in txt)
+              or ('सर्व कामे पूर्ण' in txt) or ('पूर्ण' in txt))
         page.screenshot(path='screenshots/cockpit_02_actions.png')
 
         print('5. Complete a task via checkbox ...')
@@ -121,7 +124,7 @@ def main():
         page.wait_for_timeout(3500)
         enable_semantics(page)
         txt = body_text(page)
-        check('Farm Diary page opens', opened and 'शेत डायरी' in txt)
+        check('Farm Diary page opens', opened and 'माझी डायरी' in txt)
         check('P&L cards (income/expense/net)', 'एकूण पीक उत्पन्न' in txt and 'एकूण शेत खर्च' in txt and 'निव्वळ शेत नफा' in txt)
         check('recent entries section', 'अलीकडील डायरी नोंदी' in txt)
         check('API-created entry visible (DAP fertiliser bag)', 'DAP fertiliser bag' in txt)

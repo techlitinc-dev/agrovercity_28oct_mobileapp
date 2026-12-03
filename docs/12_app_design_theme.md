@@ -56,15 +56,15 @@ Web layout patterns to mirror on mobile: left **Sidebar** with per-persona secti
 | `#E0F2E9` mint | `#1E7B44` | Shopping Mall, Crop Health |
 | `#FFF3E0` / `#FFF3E3` peach | `#F57C00` | Courses, Vyapari, Market Prices, My Crops |
 | `#E1F5FE` sky | `#0288D1` | My Learning, Transporter, Diary, Weather Advisory |
-| `#FCE4EC` rose | `#C2185B` / `#D81B60` | Agriculture News & Audio, Woman Hub, Mandi Prices / बाजारभाव (`#FFEBEE`; app tile "Live Mandi Prices") |
+| `#FCE4EC` rose | `#C2185B` / `#D81B60` | Agriculture News & Audio, Woman Hub, Mandi Prices / बाजारभाव (`#FFEBEE`; app tile aligned) |
 | `#E8F5E9` soft green | `#2E7D32` | Tree Plantation, Nursery |
-| `#FFF8E1` gold | `#FFA000` | Kisan Coins, Mandi ticker, promo banners (`#FFC107` family) |
+| `#FFF8E1` gold | `#FFA000` | Coins & Rewards, Mandi ticker, promo banners (`#FFC107` family) |
 | `#EDE7F6` lavender | `#673AB7` / `#5E35B1` | Refer & Earn, Customer, AI Analytics (`#E0F7FA` / `#0097A7` alt) |
 | `#E0F7FA` cyan | `#0277BD` / `#0097A7` | Govt Schemes, Teacher |
 | `#E0F2F1` teal | `#00897B` | 7/12 Land Records, Landlord |
 | `#E8EAF6` indigo | `#3F51B5` | AI Scanner |
 | `#F3E5F5` lilac | `#7B1FA2` | Equipment Owner |
-| `#FCEEEF` / `#F8EFEA` rose/sand | — | AI Crop Doctor, Sell Produce Lots |
+| `#FCEEEF` / `#F8EFEA` rose/sand | — | AI Doctor, My Produce |
 
 ### Functional colors
 - Promo banner yellow with dark text (`Hot Offer · 50% OFF · Get Discount`)

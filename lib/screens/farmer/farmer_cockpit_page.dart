@@ -18,7 +18,6 @@ import '../../theme/app_colors.dart';
 import 'farmer_page_common.dart';
 import 'ai_crop_doctor_page.dart';
 import 'book_vehicle_page.dart';
-import 'coins_page.dart';
 import 'farm_diary_page.dart';
 import 'mandi_prices_page.dart';
 import 'my_produce_page.dart';
@@ -346,7 +345,9 @@ class _FarmerCockpitPageState extends State<FarmerCockpitPage> {
         _t(en: 'Redeemable on Agri Market', hi: 'एग्री मार्केट पर रिडीम करें', mr: 'अग्री मार्केटवर रिडीम करा'),
         Icons.stars_rounded,
         const Color(0xFFB45309),
-        () => _open(CoinsPage(lang: widget.lang)),
+        // Display-only: the standalone Coins page was removed from the farmer
+        // persona (web sidebar has no Coins entry); balance stays live.
+        null,
       ),
     ];
 

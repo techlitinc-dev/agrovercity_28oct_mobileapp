@@ -96,15 +96,17 @@ def main():
         print('4. Confirm first plan ...')
         page.mouse.wheel(0, 600)
         page.wait_for_timeout(600)
+        already = 'योजना निश्चित झाली' in body_text(page)
         confirmed = tap(page, 'योजना निश्चित करा')
-        check('tapped confirm plan', confirmed)
+        check('tapped confirm plan (or already confirmed)', confirmed or already)
         got_notice = False
-        for _ in range(20):
-            page.wait_for_timeout(1000)
-            if 'साठी निश्चित' in body_text(page):
-                got_notice = True
-                break
-        check('confirm notice shown', got_notice)
+        if confirmed:
+            for _ in range(20):
+                page.wait_for_timeout(1000)
+                if 'साठी निश्चित' in body_text(page):
+                    got_notice = True
+                    break
+        check('confirm notice shown (or already confirmed)', got_notice or already)
         check('plan marked confirmed', 'योजना निश्चित झाली' in body_text(page))
         page.screenshot(path='screenshots/aip_04_confirmed.png')
 
