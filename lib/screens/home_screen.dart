@@ -6,6 +6,9 @@ import '../services/storage_service.dart';
 import '../screens/kyc_pending_screen.dart';
 import 'farmer_landing_screen.dart';
 import 'persona_landing_screen.dart';
+import 'woman_hub/woman_hub_landing_screen.dart';
+import 'agri_market_seller/ams_landing_screen.dart';
+import 'landlord/landlord_landing_screen.dart';
 
 /// Main Entry Dashboard Screen.
 /// Routes to the Farmer landing page or the generic persona stub
@@ -73,6 +76,20 @@ class _HomeScreenState extends State<HomeScreen> {
     final persona = PersonaOption.findByKey(widget.user.activeProfile);
     if (persona.key == 'farmer') {
       return FarmerLandingScreen(user: widget.user);
+    }
+    if (persona.key == 'womenShg') {
+      // Woman Hub home = the farmer landing layout with WH features (docs/03).
+      return WomanHubLandingScreen(user: widget.user);
+    }
+    if (persona.key == 'agriMarketSeller') {
+      // Agri Market Seller home = the farmer landing layout with the 12 AMS
+      // surfaces (docs/04).
+      return AmsLandingScreen(user: widget.user);
+    }
+    if (persona.key == 'landlord') {
+      // Farm Landlord home = the farmer landing layout with the 5 landlord
+      // surfaces (docs/05).
+      return LandlordLandingScreen(user: widget.user);
     }
     return PersonaLandingScreen(user: widget.user);
   }

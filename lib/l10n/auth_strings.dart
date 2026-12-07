@@ -213,6 +213,11 @@ class AuthStrings {
   String get errVillage => _t('Please enter your village name',
       'कृपया अपने गांव का नाम दर्ज करें', 'कृपया तुमच्या गावाचे नाव टाका');
 
+  String get errAlreadyRegistered => _t(
+      'This number is already registered — please log in with your MPIN.',
+      'यह नंबर पहले से पंजीकृत है — कृपया अपने MPIN से लॉगिन करें।',
+      'हा क्रमांक आधीच नोंदणीकृत आहे — कृपया तुमच्या MPINने लॉगिन करा.');
+
   String identityVerified(String masked) => _t(
       'Identity verified: $masked',
       'पहचान सत्यापित: $masked',

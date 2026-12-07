@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -4945,15 +4946,14 @@ class ApiService {
   static Future<void> askCourseQuestion(String courseId, String question,
       {String? lessonId}) async {
     final token = await ensureAuth();
+    final payload = <String, dynamic>{'question': question};
+    if (lessonId != null && lessonId.isNotEmpty) payload['lessonId'] = lessonId;
     try {
       final res = await http
           .post(
             Uri.parse('$baseUrl/v1/courses/$courseId/questions'),
             headers: {..._headers, 'Authorization': 'Bearer $token'},
-            body: jsonEncode({
-              'question': question,
-              if (lessonId != null && lessonId.isNotEmpty) 'lessonId': lessonId,
-            }),
+            body: jsonEncode(payload),
           )
           .timeout(const Duration(milliseconds: 5000));
       if (res.statusCode == 200 || res.statusCode == 201) return;
@@ -5123,7 +5123,14 @@ class ApiService {
       'DELETE' => http.delete(uri, headers: headers),
       _ => http.get(uri, headers: headers),
     };
-    final res = await req.timeout(const Duration(milliseconds: 6000));
+    final http.Response res;
+    try {
+      // 12s: the dev server has slow moments; pages catch ApiException only,
+      // so a raw TimeoutException used to escape as an unhandled JS error.
+      res = await req.timeout(const Duration(seconds: 12));
+    } on TimeoutException {
+      throw ApiException('Request timed out — please try again');
+    }
     dynamic data;
     try {
       data = jsonDecode(res.body);
@@ -5355,6 +5362,205 @@ class ApiService {
       if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) return res.bodyBytes;
     } catch (_) {}
     return null;
+  }
+
+  // ==========================================
+  // FARM LANDLORD MODULE (docs/05) — /v1/land/* landlord console
+  // ==========================================
+
+  /// L1. Landlord summary — GET /v1/land/summary
+  /// ({acresOwned, acresLeased, activeLeases, rentDueThisMonthPaisa,
+  /// pendingRequests, expiringLeases, totalListings, plotOccupancy}).
+  static Future<Map<String, dynamic>> getLandlordSummary() async {
+    try {
+      final d = await _sendJson('GET', '/v1/land/summary');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// L2. Landlord analytics — GET /v1/land/analytics.
+  /// Premium-gated on the dev server (402 Payment Required) — degrades to {}.
+  static Future<Map<String, dynamic>> getLandlordAnalytics() async {
+    try {
+      final d = await _sendJson('GET', '/v1/land/analytics');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// L3. My rent dues — GET /v1/land/rent/dues.
+  /// Forbidden without tenancy data (403) — degrades to [].
+  static Future<List<Map<String, dynamic>>> getLandlordRentDues() async {
+    try {
+      return _listOf(await _sendJson('GET', '/v1/land/rent/dues'),
+          ['data', 'items', 'dues']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// L4. Profit dashboard — GET /v1/land/profit-dashboard
+  /// ({income{rentCollectedRupees, cropShareRupees, totalRupees},
+  /// expensesRupees, netProfitRupees, byLease[], byMonth[]}).
+  static Future<Map<String, dynamic>> getLandProfitDashboard() async {
+    try {
+      final d = await _sendJson('GET', '/v1/land/profit-dashboard');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// L5. My listings — GET /v1/land/listings/mine
+  /// Role-gated (403 "insufficient role" without the landlord persona) —
+  /// degrades to [] so the page renders its empty state.
+  static Future<List<Map<String, dynamic>>> getMyLandListings() async {
+    try {
+      return _listOf(await _sendJson('GET', '/v1/land/listings/mine'),
+          ['data', 'items', 'listings']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// L6. Create / update a listing — POST|PUT /v1/land/listings[/{id}].
+  /// Required: village, district, areaAcres, expectedRentRupees.
+  static Future<void> saveLandListing(Map<String, dynamic> payload,
+      {String? listingId}) async {
+    await _sendJson(listingId == null ? 'POST' : 'PUT',
+        '/v1/land/listings${listingId != null ? '/$listingId' : ''}', payload);
+  }
+
+  /// L7. Delete a listing — DELETE /v1/land/listings/{id}
+  static Future<void> deleteLandListing(String listingId) async =>
+      _sendJson('DELETE', '/v1/land/listings/$listingId');
+
+  /// L8. Listing photos — POST …/photos {url, caption?},
+  /// DELETE …/photos/{photo_id}
+  static Future<void> addLandListingPhoto(String listingId,
+      {required String url, String? caption}) async {
+    final payload = <String, dynamic>{'url': url};
+    if (caption != null && caption.isNotEmpty) payload['caption'] = caption;
+    await _sendJson('POST', '/v1/land/listings/$listingId/photos', payload);
+  }
+
+  static Future<void> deleteLandListingPhoto(
+          String listingId, String photoId) async =>
+      _sendJson('DELETE', '/v1/land/listings/$listingId/photos/$photoId');
+
+  /// L9. Set availability windows — PUT …/availability
+  /// `{windows: [{fromDate, toDate?, status: available|blocked}]}`
+  static Future<void> setLandListingAvailability(
+          String listingId, List<Map<String, dynamic>> windows) async =>
+      _sendJson('PUT', '/v1/land/listings/$listingId/availability',
+          {'windows': windows});
+
+  /// L10. Rent price suggestion — GET /v1/land/price-suggestion
+  /// (?district=&village=&acres= — village is required server-side).
+  static Future<Map<String, dynamic>> getLandPriceSuggestion({
+    required String district,
+    required String village,
+    required double acres,
+  }) async {
+    try {
+      final qs = [
+        'district=${Uri.encodeQueryComponent(district)}',
+        'village=${Uri.encodeQueryComponent(village)}',
+        'acres=$acres',
+      ].join('&');
+      final d = await _sendJson('GET', '/v1/land/price-suggestion?$qs');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// L11. Submit land documents — POST …/documents {urls: [...]}
+  static Future<void> submitLandDocuments(
+          String listingId, List<String> urls) async =>
+      _sendJson('POST', '/v1/land/listings/$listingId/documents', {'urls': urls});
+
+  /// L12. Verify land documents — POST …/verify-documents {approved, reason?}
+  static Future<void> verifyLandDocuments(String listingId,
+          {required bool approved, String? reason}) async =>
+      _sendJson('POST', '/v1/land/listings/$listingId/verify-documents',
+          {'approved': approved, if (reason != null && reason.isNotEmpty) 'reason': reason});
+
+  /// L13. Farmer requirements board — GET /v1/land/requirements/browse
+  /// Role-gated — degrades to [].
+  static Future<List<Map<String, dynamic>>> getLandRequirementsBoard() async {
+    try {
+      return _listOf(await _sendJson('GET', '/v1/land/requirements/browse'),
+          ['data', 'items', 'requirements']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// L14. Respond to a requirement — POST …/requirements/{id}/respond
+  /// {message, termsAccepted}
+  static Future<void> respondLandRequirement(String requirementId,
+          {required String message, bool termsAccepted = true}) async =>
+      _sendJson('POST', '/v1/land/requirements/$requirementId/respond',
+          {'message': message, 'termsAccepted': termsAccepted});
+
+  /// L15. Incoming lease requests — GET /v1/land/lease-requests
+  /// Role-gated — degrades to [].
+  static Future<List<Map<String, dynamic>>> getIncomingLeaseRequests() async {
+    try {
+      return _listOf(await _sendJson('GET', '/v1/land/lease-requests'),
+          ['data', 'items', 'requests']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// L16-L18. Accept / reject (reason?) / counter
+  /// ({counterRentRupees, note?, durationMonths?}) an incoming lease request.
+  static Future<void> acceptLeaseRequest(String requestId) async =>
+      _sendJson('POST', '/v1/land/lease-requests/$requestId/accept');
+
+  static Future<void> rejectLeaseRequest(String requestId,
+          {String? reason}) async =>
+      _sendJson('POST', '/v1/land/lease-requests/$requestId/reject',
+          {if (reason != null && reason.isNotEmpty) 'reason': reason});
+
+  static Future<void> counterLeaseRequest(String requestId,
+      {required double counterRentRupees,
+      String? note,
+      int? durationMonths}) async {
+    final payload = <String, dynamic>{'counterRentRupees': counterRentRupees};
+    if (note != null && note.isNotEmpty) payload['note'] = note;
+    if (durationMonths != null) payload['durationMonths'] = durationMonths;
+    await _sendJson('POST', '/v1/land/lease-requests/$requestId/counter', payload);
+  }
+
+  /// L19. My leads — GET /v1/land/leads ({data, byStatus{new, contacted,
+  /// negotiating, converted, dropped}}).
+  static Future<Map<String, dynamic>> getLandLeads() async {
+    try {
+      final d = await _sendJson('GET', '/v1/land/leads');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// L20-L21. Lead status — POST …/leads/{id}/status {status}; add note.
+  static Future<void> updateLandLeadStatus(String leadId, String status) async =>
+      _sendJson('POST', '/v1/land/leads/$leadId/status', {'status': status});
+
+  static Future<void> addLandLeadNote(String leadId, String note) async =>
+      _sendJson('POST', '/v1/land/leads/$leadId/notes', {'note': note});
+
+  /// L22. Open the lease chat room — POST /v1/land/leases/{id}/chat-room
+  /// (lazily created; returns {chatRoomId, ...}).
+  static Future<Map<String, dynamic>> openLeaseChatRoom(String leaseId) async {
+    final d = await _sendJson('POST', '/v1/land/leases/$leaseId/chat-room');
+    return d is Map ? Map<String, dynamic>.from(d) : {};
   }
 
   // ==========================================

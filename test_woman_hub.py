@@ -63,16 +63,40 @@ def tap(page, text, timeout=2500, last=False):
     return False
 
 
-def fill_field(page, label, value):
-    loc = page.locator(f'[aria-label*="{label}"]').last
-    try:
-        loc.click(timeout=2500)
-        page.wait_for_timeout(300)
-        page.keyboard.type(value, delay=20)
-        page.wait_for_timeout(200)
-        return True
-    except Exception:
-        return False
+def fill_field(page, label, value, tmo=8):
+    # Poll for the field — dialog open animations + live reloads can take
+    # well over a second on a debug web build; typing into a not-yet-rendered
+    # field used to fail silently and cascade into false FAILs downstream.
+    for _ in range(tmo * 2):
+        loc = page.locator(f'[aria-label*="{label}"]').last
+        try:
+            if loc.count() > 0:
+                loc.click(timeout=1500)
+                page.wait_for_timeout(300)
+                page.keyboard.type(value, delay=20)
+                page.wait_for_timeout(200)
+                return True
+        except Exception:
+            pass
+        page.wait_for_timeout(500)
+    return False
+
+
+def tap_when(page, text, tmo=8, last=False):
+    # Poll until the button exists (post-reload renders), then tap.
+    for _ in range(tmo):
+        if tap(page, text, last=last):
+            return True
+        page.wait_for_timeout(1000)
+    return False
+
+
+def wait_gone(page, s, tmo=8):
+    for _ in range(tmo):
+        if s not in body_text(page):
+            return True
+        page.wait_for_timeout(1000)
+    return False
 
 
 def goto(page, route, marker):
@@ -82,7 +106,37 @@ def goto(page, route, marker):
     return wait_text(page, marker, 15)
 
 
+def cleanup_leftover_qa_businesses():
+    """Failed runs leave 'QA Tiffin …' businesses behind; the delete step taps
+    the first matching card button, so leftovers make it delete the wrong one.
+    Remove them via the API before the browser run."""
+    import json
+    import urllib.request
+
+    def call(method, path, token=None, payload=None):
+        req = urllib.request.Request(
+            f'http://65.20.92.22:8000{path}',
+            method=method,
+            data=json.dumps(payload).encode() if payload is not None else None,
+            headers={'Content-Type': 'application/json',
+                     **({'Authorization': f'Bearer {token}'} if token else {})})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return json.loads(r.read() or b'{}')
+
+    try:
+        token = call('POST', '/v1/auth/quick-login',
+                     payload={'persona': 'womenShg', 'mpin': '1234'})['accessToken']
+        rows = call('GET', '/v1/women/businesses', token).get('data') or []
+        for b in rows:
+            if str(b.get('name', '')).startswith('QA '):
+                call('DELETE', f"/v1/women/businesses/{b.get('id') or b.get('_id')}", token)
+                print(f"  cleanup: deleted leftover '{b.get('name')}'")
+    except Exception as e:
+        print(f'  cleanup skipped: {e}')
+
+
 def main():
+    cleanup_leftover_qa_businesses()
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         page = browser.new_page(viewport={'width': 412, 'height': 892}, device_scale_factor=2)
@@ -133,11 +187,12 @@ def main():
             enable_semantics(page)
             wait_text(page, 'पाणी स्मरणपत्र', 6)
             # water reminder
-            if tap(page, 'पाणी स्मरणपत्र') or tap(page, 'Water reminder'):
-                page.wait_for_timeout(900)
+            if tap_when(page, 'पाणी स्मरणपत्र') or tap_when(page, 'Water reminder'):
+                wait_text(page, 'स्मरणपत्र सेट करा', 8)
                 enable_semantics(page)
                 tap(page, 'स्मरणपत्र सेट करा', last=True) or tap(page, 'Set Reminder', last=True)
-                page.wait_for_timeout(3000)
+                wait_gone(page, 'स्मरणपत्र सेट करा', 8)
+                page.wait_for_timeout(2000)
                 enable_semantics(page)
                 t = body_text(page)
                 check('water reminder added (live POST /reminders)',
@@ -189,43 +244,53 @@ def main():
                 t, ok = wait_text(page, 'प्रोडक्ट', 8)
                 check('detail page (Products + Customers)', ok and ('ग्राहक' in t or 'Customers' in t))
                 # add product
-                if tap(page, 'प्रोडक्ट जोडा') or tap(page, 'Add Product'):
-                    page.wait_for_timeout(900)
+                if tap_when(page, 'प्रोडक्ट जोडा') or tap_when(page, 'Add Product'):
+                    wait_text(page, 'प्रोडक्टचे नाव', 8)
                     enable_semantics(page)
                     fill_field(page, 'प्रोडक्टचे नाव', 'QA Dabba')
                     fill_field(page, 'भाव (₹)', '80')
                     tap(page, 'जतन करा', last=True)
-                    _, ok = wait_text(page, 'QA Dabba', 8)
+                    _, ok = wait_text(page, 'QA Dabba', 10)
                     check('product added (live POST)', ok)
                     check('product price ₹80', '₹80' in body_text(page))
                 else:
                     check('product added (live POST)', False)
                     check('product price ₹80', False)
                 # add customer
-                if tap(page, 'ग्राहक जोडा') or tap(page, 'Add Customer'):
-                    page.wait_for_timeout(900)
+                if tap_when(page, 'ग्राहक जोडा') or tap_when(page, 'Add Customer'):
+                    wait_text(page, 'ग्राहकाचे नाव', 8)
                     enable_semantics(page)
                     fill_field(page, 'ग्राहकाचे नाव', f'QA Grahak {STAMP}')
                     fill_field(page, 'फोन', '9876543210')
                     tap(page, 'जतन करा', last=True)
-                    _, ok = wait_text(page, 'QA Grahak', 8)
+                    _, ok = wait_text(page, 'QA Grahak', 10)
                     check('customer added (live POST)', ok)
                 else:
                     check('customer added (live POST)', False)
                 # add sale record
-                if tap(page, 'नोंद जोडा') or tap(page, 'Add Record'):
-                    page.wait_for_timeout(900)
+                if tap_when(page, 'नोंद जोडा') or tap_when(page, 'Add Record'):
+                    wait_text(page, 'विक्री रक्कम', 8)
                     enable_semantics(page)
                     t = body_text(page)
                     check('record form (type/date/amount/cost)',
                           'प्रकार' in t and 'तारीख' in t and 'विक्री रक्कम' in t)
                     fill_field(page, 'विक्री रक्कम', '500')
                     fill_field(page, 'खर्च (₹, नफ्यासाठी)', '200')
+                    # commit the typed amount (Save stays disabled until the
+                    # field's onChanged parses > 0), then save with one retry
+                    page.keyboard.press('Tab')
+                    page.wait_for_timeout(500)
                     tap(page, 'जतन करा', last=True)
-                    page.wait_for_timeout(2500)
-                    enable_semantics(page)
-                    check('sale record added (live POST ₹500)',
-                          '₹500' in body_text(page) or 'sale' in body_text(page))
+                    ok = False
+                    for i in range(12):
+                        page.wait_for_timeout(1000)
+                        enable_semantics(page)
+                        if '₹500' in body_text(page):
+                            ok = True
+                            break
+                        if i == 5:
+                            tap(page, 'जतन करा', last=True)
+                    check('sale record added (live POST ₹500)', ok)
                 else:
                     check('record form (type/date/amount/cost)', False)
                     check('sale record added (live POST ₹500)', False)
@@ -245,24 +310,44 @@ def main():
             if tap(page, 'थांबवा') or tap(page, 'Pause'):
                 _, ok = wait_text(page, 'थांबवला', 8)
                 check('business paused (live POST /pause)', ok or 'Paused' in body_text(page))
+                # Wait for the post-reload Resume button — the pause toast
+                # matches 'थांबवला' before the list refreshes, so an immediate
+                # tap used to fire while the button was not rendered yet.
+                wait_text(page, 'पुन्हा सुरू', 8)
                 tap(page, 'पुन्हा सुरू') or tap(page, 'Resume')
-                page.wait_for_timeout(2500)
+                _, ok = wait_text(page, 'सक्रिय', 10)
                 enable_semantics(page)
                 check('business resumed (live POST /resume)',
-                      'सक्रिय' in body_text(page) or 'Active' in body_text(page))
+                      ok or 'Active' in body_text(page))
             else:
                 check('business paused (live POST /pause)', False)
                 check('business resumed (live POST /resume)', False)
-            # delete (confirm dialog) — tap the LAST हटवा (card action), then confirm
+            # delete (confirm dialog) — tap the card action, verify the dialog
+            # names THIS run's business (never confirm a wrong card's dialog),
+            # then confirm with a poll-retry.
             if tap(page, 'हटवा'):
-                page.wait_for_timeout(800)
+                page.wait_for_timeout(1000)
                 enable_semantics(page)
                 t = body_text(page)
-                check('delete confirm dialog', 'हटवायचा' in t or 'Delete' in t)
-                tap(page, 'हटवा', last=True)
-                page.wait_for_timeout(2500)
-                enable_semantics(page)
-                check('business deleted (live DELETE)', biz_name not in body_text(page))
+                right = biz_name in t
+                check('delete confirm dialog',
+                      ('हटवायचा' in t or 'Delete' in t) and right)
+                if right:
+                    tap(page, 'हटवा', last=True)
+                    ok = False
+                    for i in range(12):
+                        page.wait_for_timeout(1000)
+                        enable_semantics(page)
+                        if biz_name not in body_text(page):
+                            ok = True
+                            break
+                        if i == 5:
+                            tap(page, 'हटवा', last=True)
+                    check('business deleted (live DELETE)', ok)
+                else:
+                    page.keyboard.press('Escape')
+                    page.wait_for_timeout(500)
+                    check('business deleted (live DELETE)', False)
             else:
                 check('delete confirm dialog', False)
                 check('business deleted (live DELETE)', False)
@@ -301,13 +386,14 @@ def main():
             check('product line added (live POST)', ok)
             check('monthly profit ₹1000 shown', '₹1000' in body_text(page))
             # monthly entry
-            if tap(page, 'मासिक नोंद') or tap(page, 'Monthly entry'):
-                page.wait_for_timeout(900)
+            if tap_when(page, 'मासिक नोंद') or tap_when(page, 'Monthly entry'):
+                wait_text(page, 'महसूल (₹)', 8)
                 enable_semantics(page)
                 fill_field(page, 'महसूल (₹)', '2000')
                 fill_field(page, 'खर्च (₹)', '800')
                 tap(page, 'जतन करा', last=True)
-                page.wait_for_timeout(3000)
+                wait_gone(page, 'महसूल (₹)', 8)
+                page.wait_for_timeout(2000)
                 enable_semantics(page)
                 t = body_text(page)
                 check('monthly entry saved (live POST, profit ₹1200)',
@@ -315,13 +401,14 @@ def main():
             else:
                 check('monthly entry saved (live POST, profit ₹1200)', False)
             # expense add + delete
-            if tap(page, 'खर्च जोडा') or tap(page, 'Add expense'):
-                page.wait_for_timeout(900)
+            if tap_when(page, 'खर्च जोडा') or tap_when(page, 'Add expense'):
+                wait_text(page, 'रक्कम (₹) *', 8)
                 enable_semantics(page)
                 fill_field(page, 'टीप', 'jars')
                 fill_field(page, 'रक्कम (₹) *', '150')
                 tap(page, 'जतन करा', last=True)
-                page.wait_for_timeout(2500)
+                wait_gone(page, 'रक्कम (₹) *', 8)
+                page.wait_for_timeout(2000)
                 enable_semantics(page)
                 check('expense added (live POST ₹150)', 'jars' in body_text(page)
                       or '₹150' in body_text(page))

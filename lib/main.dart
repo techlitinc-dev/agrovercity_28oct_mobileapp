@@ -31,6 +31,11 @@ import 'screens/agri_market_seller/ams_dashboard_page.dart';
 import 'screens/agri_market_seller/ams_earnings_page.dart';
 import 'screens/agri_market_seller/ams_enquiries_page.dart';
 import 'screens/agri_market_seller/ams_insights_page.dart';
+import 'screens/landlord/land_verification_page.dart';
+import 'screens/landlord/landlord_dashboard_page.dart';
+import 'screens/landlord/my_connections_page.dart';
+import 'screens/landlord/post_land_request_page.dart';
+import 'screens/landlord/requirement_requests_page.dart';
 import 'screens/agri_market_seller/ams_orders_page.dart';
 import 'screens/agri_market_seller/ams_products_page.dart';
 import 'screens/agri_market_seller/ams_quotations_page.dart';
@@ -181,6 +186,18 @@ class AgrovercityApp extends StatelessWidget {
         return const AmsReportsPage(lang: 'mr');
       case '/ams-insights':
         return const AmsInsightsPage(lang: 'mr');
+      case '/landlord':
+      case '/landlord-dashboard':
+        return const LandlordDashboardPage(lang: 'mr');
+      case '/landlord-listings':
+      case '/landlord-listings-manage':
+        return const PostLandRequestPage(lang: 'mr');
+      case '/landlord-verification':
+        return const LandVerificationPage(lang: 'mr');
+      case '/landlord-requests':
+        return const RequirementRequestsPage(lang: 'mr');
+      case '/landlord-connections':
+        return const LandlordConnectionsPage(lang: 'mr');
       case '/document-vault':
         return const DocumentVaultScreen();
       case '/menu':

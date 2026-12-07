@@ -25,6 +25,9 @@ import 'farmer/my_connections_page.dart';
 import 'farmer/book_vehicle_page.dart';
 import 'persona_landing_screen.dart';
 import 'user_profile_screen.dart';
+import 'woman_hub/woman_hub_landing_screen.dart';
+import 'agri_market_seller/ams_landing_screen.dart';
+import 'landlord/landlord_landing_screen.dart';
 
 /// High-Fidelity Farmer Persona Landing Page for Agrovercity.
 /// Faithfully replicates:
@@ -1868,7 +1871,22 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
       currentUser: _currentUser,
       onProfileSwitched: (newUser) {
         final persona = PersonaOption.findByKey(newUser.activeProfile);
-        if (persona.key != 'farmer') {
+        if (persona.key == 'womenShg') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => WomanHubLandingScreen(user: newUser)),
+          );
+        } else if (persona.key == 'agriMarketSeller') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => AmsLandingScreen(user: newUser)),
+          );
+        } else if (persona.key == 'landlord') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => LandlordLandingScreen(user: newUser)),
+          );
+        } else if (persona.key != 'farmer') {
           Navigator.pushReplacement(
             context,
             MaterialPageRoute(builder: (_) => PersonaLandingScreen(user: newUser)),

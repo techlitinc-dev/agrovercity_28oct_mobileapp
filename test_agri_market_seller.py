@@ -54,6 +54,15 @@ def wait_text(page, s, tmo=15):
     return body_text(page), False
 
 
+def wait_any(page, options, tmo=12):
+    for _ in range(tmo):
+        t = body_text(page)
+        if any(o in t for o in options):
+            return t, True
+        page.wait_for_timeout(1000)
+    return body_text(page), False
+
+
 def tap(page, text, timeout=2500, last=False):
     loc = page.locator(f'[role="button"]:has-text("{text}"), [aria-label*="{text}"]')
     try:
@@ -95,6 +104,10 @@ def main():
 
         print('1. Dashboard ...')
         txt, ok = goto(page, '/ams-dashboard', 'विक्रेता डॅशबोर्ड')
+        # Title renders before the data loads — wait for the stats row so the
+        # content checks don't race the loading spinner.
+        wait_any(page, ['महसूल', 'REVENUE'], 12)
+        wait_any(page, ['जाहिरात कामगिरी', 'Ad performance'], 12)
         t = body_text(page)
         check('page title', ok or 'Seller Dashboard' in t)
         for label, en in [('महसूल', 'Revenue'), ('प्राप्त ऑर्डर', 'Orders received'), ('प्रोडक्ट', 'Products')]:
@@ -151,6 +164,9 @@ def main():
             tap(page, 'प्रोडक्ट जोडा', last=True) or tap(page, 'Add Product', last=True)
             _, ok = wait_text(page, prod, 10)
             check('product created (live POST)', ok)
+            # prod can match the form field's aria-label right after save —
+            # wait for the card's MRP line so the list has reloaded.
+            wait_any(page, ['MRP ₹100'], 10)
             t = body_text(page)
             check('stock chip (Stock: 10)', 'स्टॉक: 10' in t or 'Stock: 10' in t or '10' in t)
             check('MRP/Selling line', 'MRP ₹100' in t and '₹90' in t)

@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../models/kyc_model.dart';
 import '../models/persona_option.dart';
-import '../models/user_model.dart';
 import '../services/api_service.dart';
 import '../services/storage_service.dart';
 import '../l10n/auth_strings.dart';
@@ -111,7 +110,6 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
   // General States
   bool _isLoading = false;
   String? _errorMessage;
-  String? _createdAccessToken;
   bool _registrationProfileSubmitted = false;
   String? _registrationStatus;
 
@@ -267,11 +265,47 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
     });
 
     try {
-      await ApiService.verifyOtp(
+      final auth = await ApiService.verifyOtp(
         rawPhone: phone,
         otp: otp,
         otpSessionId: _otpSessionId!,
       );
+
+      // The number already COMPLETED registration earlier — the wizard
+      // cannot re-register it (swagger: /v1/auth/onboard serves genuinely
+      // NEW numbers only and 409s existing ones). Route to Login instead
+      // of walking the whole wizard into that conflict. Mid-registration
+      // numbers (pendingProfile/pendingKyc — isNewUser=false too) RESUME
+      // the wizard below: registration/profile is idempotent and (re)sets
+      // the MPIN, which such accounts may not have yet (MPIN_NOT_SET).
+      final registrationStatus = auth.user.registrationStatus ?? 'completed';
+      if (!auth.isNewUser && registrationStatus == 'completed') {
+        await StorageService.clearAll();
+        if (!mounted) return;
+        setState(() {
+          _isLoading = false;
+          _errorMessage = s.errAlreadyRegistered;
+        });
+        // Navigate first, then snackbar post-frame — a SnackBar shown just
+        // before pushReplacement dies with the replaced route's Scaffold.
+        final messenger = ScaffoldMessenger.of(context);
+        final msg = s.errAlreadyRegistered;
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (_) => const LoginScreen()),
+        );
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          messenger.showSnackBar(
+            SnackBar(
+              backgroundColor: AppColors.primaryGreen,
+              content: Text(
+                msg,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+          );
+        });
+        return;
+      }
 
       setState(() {
         _currentStepType = WizardStepType.mpin;
@@ -376,7 +410,10 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
     });
   }
 
-  // Action: Step 3 Complete Registration (Path A: /v1/auth/onboard + /v1/users/me)
+  // Action: Step 3 Complete Registration
+  // (OTP-verified flow: /v1/auth/registration/profile → /v1/auth/registration/complete.
+  // Path A /v1/auth/onboard — "genuinely NEW phone number only" per swagger,
+  // 409 ACCOUNT_EXISTS otherwise — remains only as the no-token fallback.)
   Future<void> _handleCompleteRegistration() async {
     final village = _villageController.text.trim();
     if (village.isEmpty) {
@@ -390,44 +427,86 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
     });
 
     try {
-      // 1. Onboard User on server
-      final AuthResponse auth = await ApiService.onboardUser(
-        rawPhone: _phoneController.text.trim(),
-        name: _nameController.text.trim(),
-        mpin: _mpinController.text.trim(),
-        persona: _selectedPersonas.first,
-        state: _selectedState,
-        district: _districtController.text.trim().isNotEmpty
-            ? _districtController.text.trim()
-            : 'Nashik',
-        village: village,
-        farmSizeAcres: _landAreaAcres,
-        language: s.lang,
-      );
-
-      _createdAccessToken = auth.accessToken;
-
-      // 2. Update farm details (Soil, Irrigation, Crops, Tehsil)
-      if (_createdAccessToken != null) {
+      // 1. Step 1's OTP verify already ran find-or-create on the server, so
+      // this number EXISTS — calling Path A onboard here is what produced
+      // the false "already registered" 409. Resume via the OTP-verified
+      // flow instead: re-submit the registration profile when the MPIN-step
+      // submit didn't land (idempotent per swagger — also un-sticks numbers
+      // left mid-registration by an earlier abandoned attempt).
+      if (!_registrationProfileSubmitted) {
         try {
-          await ApiService.updateProfile(
-            accessToken: _createdAccessToken!,
-            tehsil: _tehsilController.text.trim(),
-            village: village,
-            district: _districtController.text.trim(),
+          _registrationStatus = await ApiService.submitRegistrationProfile(
+            name: _nameController.text.trim(),
+            persona: _selectedPersonas.first,
+            personas: _selectedPersonas.toList(),
             state: _selectedState,
-            landAreaAcres: _landAreaAcres,
-            soilType: _selectedSoilType,
-            irrigationType: _selectedIrrigation,
-            activeCrops: _selectedCrops.toList(),
+            district: _districtController.text.trim().isNotEmpty
+                ? _districtController.text.trim()
+                : 'Nashik',
+            village: village,
+            language: s.lang,
+            farmSizeAcres: _landAreaAcres,
+            mpin: _mpinController.text.trim(),
           );
-        } catch (_) {
-          // If secondary profile update fails, primary onboarding succeeded
+          _registrationProfileSubmitted = true;
+        } on ApiException catch (e) {
+          // No usable onboarding token (expired/resumed session): Path A is
+          // still correct for a genuinely new number; its 409 (number taken)
+          // is mapped to login guidance in the outer catch below.
+          if (e.statusCode != 401 && e.statusCode != 404) rethrow;
+          // Tokens are persisted by onboardUser via saveAuthData.
+          await ApiService.onboardUser(
+            rawPhone: _phoneController.text.trim(),
+            name: _nameController.text.trim(),
+            mpin: _mpinController.text.trim(),
+            persona: _selectedPersonas.first,
+            state: _selectedState,
+            district: _districtController.text.trim().isNotEmpty
+                ? _districtController.text.trim()
+                : 'Nashik',
+            village: village,
+            farmSizeAcres: _landAreaAcres,
+            language: s.lang,
+          );
         }
       }
 
-      // 3. Persona setup during onboarding — PUT /v1/users/me/persona-setup.
-      // The first-selected persona becomes the primary/active one (web parity).
+      // 2. KYC verified in the wizard → complete registration FIRST —
+      // POST /v1/auth/registration/complete upgrades the scoped onboarding
+      // token to a full session (persisted by completeRegistration), which
+      // the /v1/users/me/* calls below require.
+      if (_registrationProfileSubmitted &&
+          _registrationStatus == 'pendingKyc') {
+        final kycSessionId = _kycResult?.transactionId;
+        if (kycSessionId != null && kycSessionId.startsWith('kycs_')) {
+          await ApiService.completeRegistration(sessionId: kycSessionId);
+        }
+      }
+
+      // 3. Farm details (Tehsil, Soil, Irrigation, Crops). While the account
+      // is still pendingKyc (KYC skipped) the server scopes /v1/users/me/*
+      // out — updateUserProfile then queues the payload locally and it syncs
+      // via flushPendingProfileUpdate once KYC completes.
+      try {
+        await ApiService.updateUserProfile({
+          'tehsil': _tehsilController.text.trim(),
+          'village': village,
+          'district': _districtController.text.trim(),
+          'state': _selectedState,
+          if (_landAreaAcres != null) 'landAreaAcres': _landAreaAcres,
+          'soilType': _selectedSoilType,
+          'irrigationType': _selectedIrrigation,
+          'activeCrops': _selectedCrops.toList(),
+        });
+      } catch (_) {
+        // Farm details stay editable later from the profile screens.
+      }
+
+      // 4. Persona setup — PUT /v1/users/me/persona-setup. The first-selected
+      // persona becomes the primary/active one (web parity). Scoped out while
+      // pendingKyc; the persona list itself already went up with
+      // registration/profile, and KycPendingScreen retries the farmer unlink
+      // after KYC completion.
       try {
         await ApiService.personaSetup(
           profiles: _selectedPersonas.toList(),
@@ -440,17 +519,6 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
           irrigationType: _selectedIrrigation,
         );
       } catch (_) {}
-
-      // 4. Complete the registration lifecycle when the profile was submitted
-      // during the MPIN step — POST /v1/auth/registration/complete with the
-      // live KYC session id (time-boxed; Path A onboard above is the fallback).
-      if (_registrationProfileSubmitted &&
-          _registrationStatus == 'pendingKyc') {
-        final kycSessionId = _kycResult?.transactionId;
-        if (kycSessionId != null && kycSessionId.startsWith('kycs_')) {
-          await ApiService.completeRegistration(sessionId: kycSessionId);
-        }
-      }
 
       // 5. Record the personas the user actually chose — this drives the
       // switcher's hiding of the farmer persona the server auto-links to
@@ -470,30 +538,65 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
       await StorageService.clearAll();
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: AppColors.primaryGreen,
-            content: Row(
-              children: [
-                const Icon(Icons.check_circle, color: Colors.white),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    s.registrationSuccess,
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-
+        // Navigate first, then snackbar post-frame — a SnackBar shown just
+        // before pushReplacement dies with the replaced route's Scaffold.
+        final messenger = ScaffoldMessenger.of(context);
+        final msg = s.registrationSuccess;
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(
             builder: (_) => const LoginScreen(),
           ),
         );
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          messenger.showSnackBar(
+            SnackBar(
+              backgroundColor: AppColors.primaryGreen,
+              content: Row(
+                children: [
+                  const Icon(Icons.check_circle, color: Colors.white),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      msg,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        });
       }
+    } on ApiException catch (e) {
+      // 409 ACCOUNT_EXISTS (Path A fallback hit an existing number) — guide
+      // to Login instead of surfacing the raw server conflict.
+      if (e.statusCode == 409 || e.code == 'ACCOUNT_EXISTS') {
+        await StorageService.clearAll();
+        if (!mounted) return;
+        setState(() => _isLoading = false);
+        // Navigate first, then snackbar post-frame (survives the route swap).
+        final messenger = ScaffoldMessenger.of(context);
+        final msg = s.errAlreadyRegistered;
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (_) => const LoginScreen()),
+        );
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          messenger.showSnackBar(
+            SnackBar(
+              backgroundColor: AppColors.primaryGreen,
+              content: Text(
+                msg,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+          );
+        });
+        return;
+      }
+      setState(() {
+        _isLoading = false;
+        _errorMessage = e.message;
+      });
     } catch (e) {
       setState(() {
         _isLoading = false;

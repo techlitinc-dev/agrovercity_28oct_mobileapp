@@ -9,7 +9,10 @@ import '../widgets/persona_avatar.dart';
 import '../widgets/profile_switcher_sheet.dart';
 import '../widgets/profile_completion_badge.dart';
 import 'farmer_landing_screen.dart';
+import 'agri_market_seller/ams_landing_screen.dart';
 import 'agri_market_seller/ams_router.dart';
+import 'landlord/landlord_router.dart';
+import 'woman_hub/woman_hub_landing_screen.dart';
 import 'woman_hub/woman_hub_router.dart';
 
 /// Generic stub landing screen for non-farmer personas.
@@ -61,6 +64,16 @@ class _PersonaLandingScreenState extends State<PersonaLandingScreen> {
           Navigator.pushReplacement(
             context,
             MaterialPageRoute(builder: (_) => FarmerLandingScreen(user: newUser)),
+          );
+        } else if (persona.key == 'womenShg') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => WomanHubLandingScreen(user: newUser)),
+          );
+        } else if (persona.key == 'agriMarketSeller') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => AmsLandingScreen(user: newUser)),
           );
         } else {
           setState(() => _currentUser = newUser);
@@ -295,6 +308,10 @@ class _PersonaLandingScreenState extends State<PersonaLandingScreen> {
                       }
                       if (persona.key == 'agriMarketSeller' &&
                           openAmsFeature(context, item.title)) {
+                        return;
+                      }
+                      if (persona.key == 'landlord' &&
+                          openLandlordFeature(context, item.title)) {
                         return;
                       }
                       _showComingSoonSheet(item, persona);

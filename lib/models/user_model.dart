@@ -28,6 +28,7 @@ class UserModel {
   final String? photoUrl;
   final List<String> linkedProfiles;
   final String? kycStatus;
+  final String? registrationStatus;
 
   UserModel({
     required this.id,
@@ -59,6 +60,7 @@ class UserModel {
     this.photoUrl,
     this.linkedProfiles = const [],
     this.kycStatus,
+    this.registrationStatus,
   });
 
   factory UserModel.fromJson(Map<String, dynamic> json) {
@@ -105,6 +107,7 @@ class UserModel {
       photoUrl: json['photoUrl'] as String?,
       linkedProfiles: linkedProfiles,
       kycStatus: json['kycStatus'] as String?,
+      registrationStatus: json['registrationStatus'] as String?,
     );
   }
 
@@ -139,6 +142,7 @@ class UserModel {
       'photoUrl': photoUrl,
       'linkedProfiles': linkedProfiles,
       'kycStatus': kycStatus,
+      'registrationStatus': registrationStatus,
     };
   }
 
@@ -172,6 +176,7 @@ class UserModel {
     String? photoUrl,
     List<String>? linkedProfiles,
     String? kycStatus,
+    String? registrationStatus,
   }) {
     return UserModel(
       id: id ?? this.id,
@@ -203,6 +208,7 @@ class UserModel {
       photoUrl: photoUrl ?? this.photoUrl,
       linkedProfiles: linkedProfiles ?? this.linkedProfiles,
       kycStatus: kycStatus ?? this.kycStatus,
+      registrationStatus: registrationStatus ?? this.registrationStatus,
     );
   }
 }
