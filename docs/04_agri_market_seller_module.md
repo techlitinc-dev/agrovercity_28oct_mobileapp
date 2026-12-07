@@ -1,29 +1,34 @@
-# 04. Agri Market Seller Module (persona key: `seller`, tile title "Vyapari")
+# 04. Agri Market Seller Module (persona key: `agriMarketSeller` — canonical web ID per `mainfeatures.md` §1; missing from the app roster, see `gapmodule0.md`. The app tile currently labelled "Vyapari" with key `seller` actually maps to Agri Vyapari — see `07`)
 
 Base URL: `http://65.20.92.22:8000`
 Swagger docs: `http://65.20.92.22:8000/docs#/`
 OpenAPI spec: `http://65.20.92.22:8000/openapi.json`
+
+> **Parity policy (docs/11 §Scope & Parity Policy):** when this module is built, every page/tab/option of the web Agri Market Seller console (`/agriMarketSeller*` — Dashboard, Shop Profile, My Products, Stock Management, Orders Received, Enquiry Management, Quotation Management, Offers & Discounts + routed extras Earnings / Reviews / Reports / Insights) must be mirrored 1:1 — verbatim labels per `docs/13`, same dialogs and API calls. Scope = `mainfeatures.md` §3.8.
 
 **Status legend**
 - `[x]` = UI + API wired (live or with mock fallback)
 - `[~]` = stub only (UI placeholder added, "Coming Soon" sheet — endpoints listed below are the wiring targets)
 - `[ ]` = not started
 
-App entry: stub grid in `lib/screens/persona_landing_screen.dart`.
+App entry: the **`agriMarketSeller` persona is now in the app roster** (`lib/models/persona_option.dart`, canonical label "Agri Market Seller" — gapmodule0 gap #1 fixed); its persona landing shows the **12 canonical tiles** (8 sidebar + 4 routed extras, `lib/models/persona_menu.dart`) opening dedicated web-parity pages under `lib/screens/agri_market_seller/` via `ams_router.dart`. Dev routes `/#/ams-dashboard`, `/#/ams-shop`, `/#/ams-products`, `/#/ams-stock`, `/#/ams-orders`, `/#/ams-enquiries`, `/#/ams-quotations`, `/#/ams-coupons`, `/#/ams-earnings`, `/#/ams-reviews`, `/#/ams-reports`, `/#/ams-insights`. Playwright suite `test_agri_market_seller.py` (live CRUD).
 
 **Labeling (mandatory):** feature names use the website's exact sidebar labels from `docs/13_web_canonical_labels.md` §9 (verbatim, as-is); the app renders these labels.
 
 ---
 
-- [~] **Dashboard** (web canonical label; doc previously "Seller Dashboard") — `GET /v1/seller/dashboard`, `GET /v1/seller/cashflow`, `GET /v1/seller/forecast`
-- [~] **Shop Profile** (web canonical label; doc previously "Seller Profile & Shop KYC") — `GET/PUT /v1/seller/profile` + common KYC (`/v1/kyc/*`)
-- [~] **My Products** (web canonical label; doc previously "My Products / Inventory") — `POST/GET /v1/seller/products`, `PUT /v1/seller/products/{product_id}`
-- [~] **Stock Management** — `GET/POST /v1/seller/stock`, `POST /v1/seller/stock/{stock_id}/adjust`, `POST /v1/seller/stock/from-purchase/{purchase_id}`
-- [~] **Orders Received** — `GET /v1/seller/orders`, `PATCH /v1/seller/orders/{order_id}/status`, `POST/GET /v1/seller/bulk-orders`
-- [~] **Offers & Discounts** — `POST /v1/seller/rates`, `PATCH /v1/seller/rates/{rate_id}`, `GET /v1/seller/rates/my`
-- [~] **Enquiry Management** — `GET /v1/seller/buyers`, `GET /v1/seller/buyer-directory`
-- [~] **Quotation Management** — procurement quotes: `GET/POST /v1/seller/procurement`, `POST /v1/seller/procurement/{lot_id}/pay`, `POST /v1/seller/procurement/{lot_id}/payment-status`, `GET /v1/seller/procurement/mine`
-- [~] **Sales Reports** (web routed extras: Earnings, Reviews, Reports, Insights) — `POST/GET /v1/seller/sales`, `GET /v1/seller/sales/{sale_id}/invoice.pdf`, `GET /v1/seller/settlements`, `GET /v1/seller/gst-reports`, `GET /v1/seller/tds-statements`, `GET /v1/seller/ledgers`
+- [x] **Dashboard** — `AmsDashboardPage` (`/agriMarketSeller` `DashboardView` parity): Revenue / Orders received / Products stat tiles, **Alerts** (Low stock · Out of stock), **Ad performance** (Campaigns · Impressions · Clicks), **Orders by status** chips — `GET /v1/agri-market-seller/dashboard`
+- [x] **Shop Profile** — `AmsShopProfilePage` (`ShopProfileView` parity): "Seller Profile & Shop" form (Shop name* "Amit Agro Shop", Bank name, IFSC with format validation "SBIN0001234", Bank account number, Delivery area "Baramati, Pune district", Pickup address, Documents comma-separated vault IDs) → `PUT /v1/agri-market-seller/shop`; **Added seller profiles (N)** directory with "Your shop" badge (`GET …/shops`)
+- [x] **My Products** — `AmsProductsPage` (`ProductsView` parity): **New product** form (Title*, Category*, Unit* "bag / kg / litre", MRP ₹*, Selling price ₹* with live "Selling price must not exceed MRP." validation, Opening stock*, Min/Max order qty, Low-stock alert at) → `POST /v1/my-products`; product cards (MRP/Selling line, stock / Low stock / Out of stock chips) + Delete (`DELETE /v1/my-products/{id}`); empty "No products yet."
+- [x] **Stock Management** — `AmsStockPage` (`StockView` parity): **Stock in / out entry** (Product, Kind: Stock in / Stock out / Adjust to count, Quantity*, Reason "fresh batch / damaged / physical count") → `POST …/stock/entries`; Low-stock alerts; Current stock rows; Stock movements list (+/− rows) — `GET …/stock`, `GET …/stock/movements`
+- [x] **Orders Received** — `AmsOrdersPage` (`OrdersView` parity): status bucket chips (All · placed · confirmed · shipped · out_for_delivery · delivered · cancelled; "No orders in this bucket."), order cards (Ordered items, Total, Buyer, Delivery address, Payment, Dispatch, Status history), actions **Accept order / Reject / Mark packed / Mark shipped** (`POST …/orders/{id}/action`) + **Dispatch** form (Delivery partner, Tracking reference → `PUT …/orders/{id}/dispatch`)
+- [x] **Enquiry Management** — `AmsEnquiriesPage` (`EnquiriesView` parity): Search (ID / name / product) + From/To date filters, **Respond** ("Your response to the farmer…" → `POST …/enquiries/{id}/respond`) and **Convert to order** (`POST …/enquiries/{id}/convert`)
+- [x] **Quotation Management** — `AmsQuotationsPage` (`QuotationsView` parity): **New quotation** (Item*, Unit price ₹*, Quantity*, Discount ₹, Taxes ₹, Valid until, Buyer user ID optional) → `POST …/quotations`; Search (number / ID / buyer / item) + From/To dates; cards with number, status, price math (₹unit × qty − discount + taxes = total)
+- [x] **Offers & Discounts** — `AmsCouponsPage` (`CouponsView` parity): **Create coupon** (CODE*, Discount %*, Valid until) → `POST …/coupons`; **Product offers** per product (No offer / Offer price ₹ / Discount % → `PUT …/products/{id}/pricing`, clearable)
+- [x] **Earnings** (routed extra) — `AmsEarningsPage` (`EarningsView` parity): Sales revenue / Commission (2%) / Net payout tiles + Payout history — `GET …/earnings`
+- [x] **Reviews** (routed extra) — `AmsReviewsPage` (`ReviewsView` parity): verified-purchase review cards + **Respond to review** ("Your public response — held subject to moderation before display." → `POST …/reviews/{id}/respond`); empty "No verified-purchase reviews yet."
+- [x] **Reports** (routed extra) — `AmsReportsPage` (`ReportsView` parity): Revenue / Discounts / Cancellations / Returns tiles, **Top products**, **Order status breakdown**, Monthly revenue — `GET …/reports/sales`; empty "No sales yet."
+- [x] **Insights** (routed extra) — `AmsInsightsPage` (`InsightsView` parity): **Demand forecast** ("Sell for a month to unlock the demand forecast."), **Pricing suggestions**, **Sales insights** — `GET …/insights`
 
 Out of frontend scope (not listed in `mainfeatures.md` §3.8): Bulk Pricing & Product Variants — `POST /v1/seller/rates` (tiered rates), `POST/GET /v1/seller/bulk-orders`.
 
@@ -58,6 +63,6 @@ The web **Agri Market Seller** menu defines the active options — mobile person
 
 **Routed extras (active on web, outside the sidebar menu):** Earnings (`/agriMarketSeller/earnings`), Reviews (`/agriMarketSeller/reviews`), Reports (`/agriMarketSeller/reports`), Insights (`/agriMarketSeller/insights`) — these cover the "Sales Reports" checklist item above.
 
-**API note:** the web app uses the dedicated `/v1/agri-market-seller/*` family (shop, products, stock entries/movements, orders + dispatch, enquiries, quotations, coupons) — prefer it over the older `/v1/seller/*` family for new wiring.
+**API note:** the web app uses the dedicated `/v1/agri-market-seller/*` family (shop, products, stock entries/movements, orders + dispatch, enquiries, quotations, coupons) — the app does too (AMS1–AMS12 in `api_service.dart`), plus `POST/DELETE /v1/my-products` for product create/delete (web `ProductsView` parity). Server truths found during live testing: the family is **role-gated** (`FORBIDDEN_ROLE` for other personas → the app uses a dedicated `agriMarketSeller` session, `ensureAmsAuth`, same pattern as the mandi market token); **quotations** require `items[{title, unitPricePaisa, quantity}]` + `validUntil` with discount/taxes in **paise** (the web form's `title/unitPrice/quantity` fields are stale); **coupons** require `validUntil` (auto-defaulted to +30 days); `GET …/quotations` currently returns **HTTP 500 once any quotation exists** (backend serializer bug — the app degrades to the empty state; creation works, 201).
 
 Theme: amber accent (`#F57C00` / `#FFF3E0`) per the Vyapari persona tile in `images_reference/profile_switch/profile_switch.png`.

@@ -140,12 +140,57 @@ def main():
             check('sort options open (Mandi A–Z)', False)
 
         print('7. Per-row watch star ...')
-        starred = tap(page, 'Add to Watchlist', timeout=2500) or tap(page, 'वॉचलिस्टमध्ये जोडा', timeout=1500)
+        # rows materialize lazily — scroll the board and poll for a star first
+        page.mouse.move(206, 500)
+        page.mouse.wheel(0, 400)
+        page.wait_for_timeout(900)
+        enable_semantics(page)
+        starred = False
+        for _ in range(6):
+            starred = tap(page, 'Add to Watchlist', timeout=1500) or tap(
+                page, 'वॉचलिस्टमध्ये जोडा', timeout=1000)
+            if starred:
+                break
+            page.wait_for_timeout(1000)
+            enable_semantics(page)
+        if not starred and (n_prices or 0) == 0:
+            # gov feed has no rows for the default district today — switch the
+            # district filter to one with data (also exercises District+Apply)
+            print('  default district board empty (gov feed) — switching to Pune')
+            page.mouse.move(206, 500)
+            page.mouse.wheel(0, -1200)
+            page.wait_for_timeout(800)
+            enable_semantics(page)
+            try:
+                dist = page.locator('input').nth(0)
+                dist.click(timeout=3000)
+                dist.fill('Pune')
+                page.wait_for_timeout(400)
+                tap(page, 'Apply') or tap(page, 'लागू करा')
+                page.wait_for_timeout(3000)
+                enable_semantics(page)
+                page.mouse.move(206, 500)
+                page.mouse.wheel(0, 400)
+                page.wait_for_timeout(900)
+                enable_semantics(page)
+                for _ in range(8):
+                    starred = tap(page, 'Add to Watchlist', timeout=1500) or tap(
+                        page, 'वॉचलिस्टमध्ये जोडा', timeout=1000)
+                    if starred:
+                        break
+                    page.wait_for_timeout(1000)
+                    enable_semantics(page)
+            except Exception as e:
+                print(f'  district switch failed: {e}')
         check('row watch star tapped', starred)
         if starred:
-            page.wait_for_timeout(2500)
-            enable_semantics(page)
-            txt4 = body_text(page)
+            txt4 = ''
+            for _ in range(8):
+                page.wait_for_timeout(1000)
+                enable_semantics(page)
+                txt4 = body_text(page)
+                if re.search(r'Watchlist \([1-9]\d*\)', txt4) or 'वॉचलिस्ट' in txt4:
+                    break
             check('watchlist count incremented / toast',
                   re.search(r'Watchlist \([1-9]\d*\)', txt4) is not None or 'वॉचलिस्ट' in txt4)
             # untoggle to restore state
@@ -174,11 +219,29 @@ def main():
             check('dialog title', 'Create Mandi Price Alert' in txt6 or 'भाव अलर्ट तयार करा' in txt6)
             page.screenshot(path='screenshots/mandi_04_alert_dialog.png')
             inputs = page.locator('input')
-            try:
-                inputs.nth(0).fill('Onion')
-                inputs.nth(1).fill('2500')
-            except Exception as e:
-                print(f'  dialog input failed: {e}')
+
+            def fill_labeled(labels, value):
+                for lab in labels:
+                    loc = page.locator(f'[aria-label*="{lab}"]')
+                    if loc.count() > 0:
+                        try:
+                            loc.last.click(timeout=2000)
+                            page.wait_for_timeout(300)
+                            page.keyboard.type(value, delay=20)
+                            page.wait_for_timeout(300)
+                            return True
+                        except Exception:
+                            pass
+                return False
+
+            filled = fill_labeled(['पीक (उदा', 'Crop (e.g'], 'Onion') and fill_labeled(
+                ['उद्दिष्ट भाव', 'Target price'], '2500')
+            if not filled:
+                try:
+                    inputs.nth(0).fill('Onion')
+                    inputs.nth(1).fill('2500')
+                except Exception as e:
+                    print(f'  dialog input failed: {e}')
             if tap(page, 'Set Price Alert') or tap(page, 'भाव अलर्ट सेट करा'):
                 page.wait_for_timeout(3500)
                 enable_semantics(page)

@@ -8,6 +8,19 @@ Shared by multiple modules (see files `00`–`10` for per-module detail). **Feat
 
 ---
 
+## Scope & Parity Policy (Dec-2026 — mandatory, governs every module doc)
+
+1. **Total web parity is the target.** The app must implement **every page, tab, option, dialog and flow** of the Agrovercity website (`http://65.20.92.22:5173`) — same structure, same labels (verbatim, `docs/13`), same API calls (swagger `http://65.20.92.22:8000/docs#/`). The farmer module (`02`) is the reference implementation of this bar.
+2. **`mainfeatures.md` is the scoping source of truth** (its inclusion rule: a feature is listed iff it is active on the website frontend):
+   - **In scope:** §1 (the 9 finalized personas), §2 (common features: account & access, global app shell, ecosystem hubs, public/pre-login) and §3 (persona-specific features) — each and every listed item is to be implemented in the app.
+   - **Out of scope:** §4 appendix surfaces (Plant Nursery `/nursery`, Agri Exporter `/exporter`, Industrial / Direct Buyer `/directbuyer`, Gaushala Manager, Cold Storage Provider, Vet / Bank Loan / Crop Insurance desks) — active on the web but **not** in the finalized 9-persona scope, so **not implemented in the app**. Superadmin console and Agri Broker are inactive even on the web.
+   - **Excluded by explicit product decision (though web-active):** the farmer routed extras — **Agri Export desk** (`/farmer/export/*`), **Post to Buyers** (`/farmer/post-to-buyers`), **Coins page** (`/farmer/coins`) — removed from the app; the cockpit **Coins & Rewards** card stays as a display-only live balance.
+3. **Canonical persona IDs** (web `personas.ts`, `mainfeatures.md` §1): `farmer`, `landlord`, `transporter`, `seller` (= Agri Vyapari), `equipmentOwner`, `milkSeller`, `womenHub`, `agriMarketSeller`, `instructor`. App-side key mismatches (`womenShg`, `milkVendor`, `vyapari`→broker, missing `agriMarketSeller`) are tracked as gaps in `gapmodule0.md`.
+4. **Every tab and option inside a web page is part of parity** — e.g. Rent Land = Find Farm Land + My Land Requests with all filters/dialogs; Book Vehicle = 3 option cards + trips/requirements/templates sections. Rebuilding a page means mirroring all of them, not a subset.
+
+---
+
+
 ## Cross-cutting (used by multiple modules)
 
 - Chat rooms: `POST /v1/broker/deals/{deal_id}/chat-room`, `POST /v1/land/leases/{lease_id}/chat-room`, `GET /v1/equipment/bookings/{booking_id}/chat-room`, `GET /v1/dairy/purchases/{purchase_id}/chat-room`

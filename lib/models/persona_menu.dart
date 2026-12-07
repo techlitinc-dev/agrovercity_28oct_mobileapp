@@ -17,23 +17,34 @@ class PersonaMenuItem {
 /// landing screen. Stub level: tiles are placeholders, no functionality yet.
 class PersonaMenu {
   static const Map<String, List<PersonaMenuItem>> menus = {
-    // Woman Hub Menu
+    // Woman Hub Menu — canonical web sidebar (docs/13 §8, mainfeatures §3.7).
+    // Out-of-scope stubs (demand board, orders, store, chat…) removed per
+    // docs/03 — they are not active on the web frontend.
     'womenShg': [
       PersonaMenuItem(title: 'Dashboard', icon: Icons.dashboard_rounded),
       PersonaMenuItem(title: 'My Business & Management', icon: Icons.business_center_rounded, endpoint: '/v1/women/businesses'),
       PersonaMenuItem(title: 'Kitchen Garden Planner', icon: Icons.yard_rounded),
       PersonaMenuItem(title: 'Home Enterprise Income', icon: Icons.savings_rounded),
-      PersonaMenuItem(title: 'Requirements / Demand Board', icon: Icons.campaign_rounded, endpoint: '/v1/women-hub/businesses'),
-      PersonaMenuItem(title: 'My Orders & Track', icon: Icons.receipt_long_rounded, endpoint: '/v1/women/businesses/orders'),
-      PersonaMenuItem(title: 'My Seller Store', icon: Icons.storefront_rounded),
-      PersonaMenuItem(title: 'Discover Woman Hub Businesses', icon: Icons.travel_explore_rounded, endpoint: '/v1/women-hub/businesses'),
-      PersonaMenuItem(title: 'Business Profile / Store', icon: Icons.badge_rounded),
-      PersonaMenuItem(title: 'Post Buy Demand', icon: Icons.add_shopping_cart_rounded),
-      PersonaMenuItem(title: 'Post Requirement', icon: Icons.post_add_rounded),
-      PersonaMenuItem(title: 'Chat', icon: Icons.chat_rounded),
     ],
 
     // Agri Market Seller Menu
+    // Agri Market Seller Menu — canonical web sidebar (docs/13 §9,
+    // mainfeatures §3.8): 8 sidebar items + 4 routed extras.
+    'agriMarketSeller': [
+      PersonaMenuItem(title: 'Dashboard', icon: Icons.dashboard_rounded),
+      PersonaMenuItem(title: 'Shop Profile', icon: Icons.storefront_rounded, endpoint: '/v1/agri-market-seller/shop'),
+      PersonaMenuItem(title: 'My Products', icon: Icons.inventory_2_rounded, endpoint: '/v1/agri-market-seller/products'),
+      PersonaMenuItem(title: 'Stock Management', icon: Icons.warehouse_rounded, endpoint: '/v1/agri-market-seller/stock'),
+      PersonaMenuItem(title: 'Orders Received', icon: Icons.receipt_long_rounded, endpoint: '/v1/agri-market-seller/orders'),
+      PersonaMenuItem(title: 'Enquiry Management', icon: Icons.help_outline_rounded, endpoint: '/v1/agri-market-seller/enquiries'),
+      PersonaMenuItem(title: 'Quotation Management', icon: Icons.request_quote_rounded, endpoint: '/v1/agri-market-seller/quotations'),
+      PersonaMenuItem(title: 'Offers & Discounts', icon: Icons.local_offer_rounded, endpoint: '/v1/agri-market-seller/coupons'),
+      PersonaMenuItem(title: 'Earnings', icon: Icons.payments_rounded, endpoint: '/v1/agri-market-seller/earnings'),
+      PersonaMenuItem(title: 'Reviews', icon: Icons.star_outline_rounded, endpoint: '/v1/agri-market-seller/reviews'),
+      PersonaMenuItem(title: 'Reports', icon: Icons.bar_chart_rounded, endpoint: '/v1/agri-market-seller/reports/sales'),
+      PersonaMenuItem(title: 'Insights', icon: Icons.insights_rounded, endpoint: '/v1/agri-market-seller/insights'),
+    ],
+
     'seller': [
       PersonaMenuItem(title: 'Seller Dashboard', icon: Icons.dashboard_rounded),
       PersonaMenuItem(title: 'Seller Profile & Shop KYC', icon: Icons.verified_user_rounded, endpoint: '/v1/seller/profile'),

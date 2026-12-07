@@ -4,6 +4,8 @@ Base URL: `http://65.20.92.22:8000`
 Swagger docs: `http://65.20.92.22:8000/docs#/`
 OpenAPI spec: `http://65.20.92.22:8000/openapi.json`
 
+> **Parity policy (docs/11 §Scope & Parity Policy):** when this module is built, every page/tab/option of the web Equipment Owner console (`/equipment*` — Dashboard, My Equipment, Equipment Schedule, Booking Request (singular, verbatim), Progress Status) must be mirrored 1:1 — verbatim labels per `docs/13`, same dialogs and API calls. Scope = `mainfeatures.md` §3.5.
+
 **Status legend**
 - `[x]` = UI + API wired (live or with mock fallback)
 - `[~]` = stub only (UI placeholder added, "Coming Soon" sheet — endpoints listed below are the wiring targets)

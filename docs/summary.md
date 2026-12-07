@@ -16,6 +16,20 @@ The application is integrated with the live FastAPI backend on `http://65.20.92.
 
 ---
 
+## 🎯 Scope & Parity Policy (Dec-2026 — governs all module docs)
+
+**The app implements every page, tab, option, dialog and flow of the Agrovercity website (`http://65.20.92.22:5173`)** — verbatim labels per [`docs/13`](13_web_canonical_labels.md), same API calls per swagger — for everything listed in [`mainfeatures.md`](../mainfeatures.md) §1–§3 (the scoping source of truth). Full policy: [`docs/11` §Scope & Parity Policy](11_cross_cutting_and_build_order.md).
+
+| Scope decision | Items |
+| :--- | :--- |
+| ✅ **In scope** (`mainfeatures.md` §1–§3) | 9 finalized personas (Farmer, Farm Landlord, Transporter, Agri Vyapari `seller`, Equipment Owner, Milk Vendor `milkSeller`, Woman Hub `womenHub`, Agri Market Seller `agriMarketSeller`, Gurukul Instructor) + common features (§2.1 account & access, §2.2 app shell, §2.3 all 16 ecosystem hubs, §2.4 public surfaces) |
+| ⛔ **Excluded by product decision** (web-active) | Farmer routed extras: Agri Export desk, Post to Buyers, Coins page (cockpit Coins & Rewards card stays display-only) |
+| ⛔ **Out of scope** (`mainfeatures.md` §4 appendix) | Plant Nursery, Agri Exporter, Industrial / Direct Buyer, Gaushala Manager, Cold Storage Provider, Vet / Bank Loan / Crop Insurance desks (Superadmin & Agri Broker are inactive even on the web) |
+
+**Module status:** Farmer (`02`) — ✅ all 11 menu pages at full web parity (reference implementation; Playwright-verified). Ecosystem Hub (`01`) — ✅ all 16 §2.3 hubs are dedicated web-parity pages under `lib/screens/ecosystem/` (4 tested batches: Climate/Schemes/Invite & Earn/Land Records/Saved/Ratings · Coins/Trees/Ads/P&L/News · AI Analysis/AI Crop Scanner/My Diary deep pass · Agri Market "Coming Soon" + Orders + Wishlist/Courses; canonical All-Tools labels, Women Hub tile removed, profile Ratings/Saved/Invite repointed). §2.2 app-shell pages and §2.4 public surfaces — deferred by product decision. Woman Hub (`03`) — ✅ all 4 §3.7 features at web parity (`lib/screens/woman_hub/`: Dashboard, My Business & Management with products/customers khata, Kitchen Garden Planner with the 5-stage tracker, Home Enterprise Income with ledger/graph/export; persona landing trimmed to the 4 canonical tiles; live-CRUD Playwright suite). Agri Market Seller (`04`) — ✅ all 12 §3.8 surfaces at web parity (`lib/screens/agri_market_seller/`: Dashboard, Shop Profile + seller directory, My Products, Stock Management, Orders Received with actions/dispatch, Enquiry respond/convert, Quotations, Coupons + product offers, Earnings, Reviews, Reports, Insights; **`agriMarketSeller` added to the persona roster** — gapmodule0 gap #1 fixed; live-CRUD Playwright suite). All other persona modules (`05`–`10`) — ⬜ pending, to be built to the same bar (every tab/option mirrored). Persona-key mismatches in the app roster are tracked in [`gapmodule0.md`](gapmodule0.md).
+
+---
+
 ## 🎨 App Design & Theme System (from `images_reference/`)
 
 The complete visual identity is codified in [`docs/12_app_design_theme.md`](12_app_design_theme.md); every module doc (`docs/00`–`docs/10`) carries its own "App Design & Theme" section. Core tokens:
@@ -236,12 +250,12 @@ Every farmer-menu tile now pushes a **dedicated page** (`lib/screens/farmer/`, s
 | `AiCropPlanPage` | **Plan My Season · My AI Plans** tabs — plan form → option cards + comparison bars, confirm → crop cycle + tasks, planner-cycle list with expandable details | `POST /v1/advisory/crop-plan`, `POST /v1/advisory/crop-plan/confirm`, `GET /v1/farmer/crops` |
 | `AiCropDoctorPage` | 3-step diagnosis desk — scan mode (5) → photo (≤ 5 MB) → crop (autocomplete + quick chips) → Diagnose; Treatment Plan tabs (All/Biological/Chemical/Organic), .txt download + WhatsApp share; Recent Field Scans history | `POST /v1/advisory/disease-scan`, `GET/DELETE /v1/advisory/disease-scans*`, `GET /v1/reference/crops-suggest` |
 | `RentMachineryPage` | **Find Equipment · My Requests (N)** — toolbar (search, All types, Any operator option, District / area, date, sort), machine cards (Verified Owner, ₹N/acre\|/hr, Operator, Next Available, View Details + Request Equipment), status chips (All · Pending · Accepted / Upcoming · Completed · Declined / Cancelled) | `GET /v1/equipment*`, `POST .../slots/{id}/book`, `GET /v1/equipment/my-bookings`, `POST/GET/DELETE /v1/equipment/demand-posts*` |
-| `MyProducePage` | Lots list + **Post New Produce Lot** (crop search, variety, qty, grade A/B/C/Ungraded, expected ₹/q, village, harvest date, pickup gate, photo upload) | `POST/GET /v1/market/lots*`, `GET /v1/reference/crops-suggest`, `POST /v1/uploads` |
+| `MyProducePage` | Lots list + **Post New Produce Lot** (crop search, variety, qty, grade A/B/C/Ungraded, expected ₹/q, village, harvest date, pickup gate, photo upload) + per-lot **Book Transport** (pick mode from Book Vehicle) + **Buyer Leads (N)** (chips All/submitted/contacted/dealDone, Call/WhatsApp/Chat, Mark Contacted, Mark Sold → dealDone + final rate) | `POST/GET /v1/market/lots*`, `GET /v1/reference/crops-suggest`, `POST /v1/uploads`, `GET /v1/leads/mine?filter=received&source=lot`, `PATCH /v1/leads/{id}`, `POST /v1/market/lots/{id}/mark-sold` |
 | `VyapariRequirementsPage` | **Matches your crops · All requirements · My Applications (N)** — filter toolbar (Crop, District, One-time + recurring, Min/Max q, supply date), Apply sheet (MPIN), application chips (All · Submitted · Contacted · Deal completed · Closed), Withdraw | `GET /v1/demands/browse|matches`, `POST /v1/leads`, `GET /v1/leads/mine?filter=received&source=demand`, `PATCH /v1/leads/{id}` |
-| `RentLandPage` | **Browse Land · My Needs · My Leases** + Post Requirement, Pay Rent | `GET /v1/land/listings`, `POST /v1/land/requirements` (KYC-gated), `POST /v1/land/lease-requests`, `GET /v1/land/leases`, `POST .../payments` |
-| `MyConnectionsPage` | Trade partners, **Sent / Received** (leads), Following | `GET /v1/farmer/deals`, `GET /v1/leads/mine`, `GET /v1/users/me/follows` |
+| `RentLandPage` | **Find Farm Land · My Land Requests (N)** — filter toolbar (District / taluka, Min acres, Max rent ₹, available-from date, Irrigated or rainfed, 5 sorts) → server query; listing cards (Verified Landlord, "N acres · village", ₹/acre/year, Water, Available From, "Lease duration flexible"), View Details sheet (7-point checklist + direct-connect terms), Send Interest modal (terms checkbox, KYC-gated); request chips (All · Pending · Contacted · Deal Completed · Declined / Withdrawn), Create Request modal, Close requirement, Withdraw / Update Outcome / Rate landlord / Report | `GET /v1/land/listings` (district/acres/maxRent/irrigated/availableFrom/sort), `POST /v1/land/lease-requests`, `GET /v1/land/lease-requests/mine`, `POST .../{id}/outcome`, `POST/GET/DELETE /v1/land/requirements*`, `POST /v1/land/reports`, `POST /v1/ratings` |
+| `MyConnectionsPage` | **Merged lead list** (received + sent, web `otherParty` logic), status chips (Submitted/In contact/Deal completed/Did not happen/Withdrawn/Rejected), Call/WhatsApp/Chat, **Update Outcome** (+ final rate), **Farm Land / जमीन भाडे** section (hidden when empty), KYC banner | `GET /v1/leads/mine?filter=received|sent`, `PATCH /v1/leads/{id}` `{status, finalRate?}`, `GET /v1/land/lease-requests/mine`, `GET /v1/land/requirements/mine` |
 | `MandiPricesPage` | **Prices (N) · My Alerts (N)** — meta strip (Reported/District/Source/Records/Refresh), district+Apply, search, All mandis/varieties/grades, sort, watch stars, My Price Alerts (New Alert → HIT badge, delete) | `GET /v1/mandi/live*`, `GET/POST/DELETE /v1/mandi/watchlist*`, `GET/POST/DELETE /v1/price-alerts*` |
-| `BookVehiclePage` + `TransportBookingDetailPage` | **All · Ongoing · Upcoming · Previous · Cancelled** chips, tracking stepper, POD OTP | `POST /v1/transport/fare-estimate`, `POST/GET /v1/transport/bookings*`, `GET .../pod-otp`, `POST .../confirm-delivery` |
+| `BookVehiclePage` + `TransportBookingDetailPage` | **3 option cards** (Post a Transport Requirement / Book for a Produce Lot / Request a Specific Transporter) + **My Transport Trips (N)** (counted chips, share link, cancel) + **My Posted Requirements (N)** (applications → accept-bid MPIN → contact reveal, cancel) + **My Load Templates (N)** (repeat/delete) + directory sheet | `POST /v1/transport/loads`, `GET /v1/transport/loads/mine`, `POST .../loads/{id}/accept-bid|cancel`, `GET/POST/DELETE /v1/transport/load-templates*`, `GET /v1/transport/directory`, `GET /v1/transport/vehicles`, `POST/GET /v1/transport/bookings*`, `POST .../share`, `GET /v1/addresses` |
 
 Dev routes for every page are registered in `lib/main.dart` (`/#/rent-machinery`, `/#/vyapari-requirements`, `/#/farm-diary`, …) — the Playwright suite `test_farmer_pages.py` clicks through all of them.
 
@@ -265,7 +279,7 @@ Faithfully replicating `images_reference/menu/menu.png` with the modern AgriNest
 | :---: | :--- | :--- | :---: | :--- | :--- |
 | **1** | **शॉपिंग मॉल** | **Shopping Mall** | 🛒 `#E0F2E9` / `#1E7B44` | `GET /v1/dairy-products`, `/v1/market/lots/browse` | Gir cow A2 Bilona ghee, certified F1 hybrid seeds, organic neem cakes, direct producer purchase. |
 | **2** | **कोर्सेस** | **Courses** | 🎓 `#FFF3E0` / `#F57C00` | `GET /v1/courses` | Natural farming, drip fertigation, modules & lessons syllabus, instructor ratings, enrollment. |
-| **3** | **माय लर्निंग** | **My Learning** | 📍 `#E1F5FE` / `#0288D1` | `GET /v1/courses/my-learning` | Active courses, lesson checklists, dynamic progress percentage, and digital certificates in Vault. |
+| **3** | **माय लर्निंग** | **My Learning** | 📍 `#E1F5FE` / `#0288D1` | `GET /v1/courses/my-learning` (+ `mine`, `my-questions`, `{id}/chat`) | Sub-pills **My Courses** (grouped continue/free/paid/awaiting/completed + progress bars), **Saved Courses**, **My Questions** (ask → `POST /v1/courses/{id}/questions`), **Chat with Instructor** → generic `ChatThreadPage` on `/v1/chat/rooms/{id}/messages`. |
 | **4** | **न्यूज & ऑडिओ** | **News & audio** | 🎧 `#FCE4EC` / `#C2185B` | `GET /v1/news` | Real-time government policy & APMC bulletins with built-in Marathi audio podcast player. |
 | **5** | **वृक्षारोपण हब** | **Tree Plantation Hub** | 🌲 `#E8F5E9` / `#2E7D32` | `GET /v1/tree/biofuel`, `/v1/tree/schemes` | Subabul, Neem, Malabar Neem species suitability, 8.4 tons carbon credits, 50% govt subsidy. |
 | **6** | **किसान कॉइन्स** | **Kisan Coins** | 🪙 `#FFF8E1` / `#FFA000` | `GET /v1/gamification/status`, `/ledger` | 1,250 AgriCoins balance, Krishi Ratna diamond tier, daily streak, and input discount vouchers. |
@@ -425,7 +439,13 @@ Six new suites, all passing: `auth_strings_test`, `land_units_test`, `persona_un
 | `/v1/users/me/profiles/{profile_type}/activate` | `POST` | `Bearer Token` + `profile_type: farmer, transporter, womenShg, seller, equipmentOwner, instructor, customer` | ✅ Verified Live |
 | `/v1/dairy-products` | `GET` | `Bearer Token` (Shopping Mall Catalog) | ✅ Verified Live |
 | `/v1/courses` | `GET` | `Bearer Token` (Courses Catalog) | ✅ Verified Live |
-| `/v1/courses/my-learning` | `GET` | `Bearer Token` (Enrolled Learning) | ✅ Verified Live |
+| `/v1/courses/my-learning` | `GET` | `Bearer Token` (Grouped My Learning: continue/free/paid/awaiting/completed/saved) | ✅ Verified Live |
+| `/v1/courses/mine` | `GET` | `Bearer Token` (My Courses fallback list) | ✅ Verified Live |
+| `/v1/courses/my-questions` | `GET` | `Bearer Token` (My Questions with instructor answers) | ✅ Verified Live |
+| `/v1/courses/{id}/questions` | `POST` | `Bearer Token` + `question` (4–1000 chars), `lessonId?` (Ask Question) | ✅ Wired (2026-12-07) |
+| `/v1/courses/{id}/chat` | `POST` | `Bearer Token` (open 1:1 instructor chat room) | ✅ Wired (2026-12-07) |
+| `/v1/chat/rooms/{id}/messages` | `GET/POST` | `Bearer Token` (chat thread list/send, `text` ≤ 500) | ✅ Wired (2026-12-07) |
+| `/v1/chat/rooms/{id}/read` | `POST` | `Bearer Token` (mark chat read) | ✅ Wired (2026-12-07) |
 | `/v1/news` | `GET` | `Bearer Token` (Agri News & Audio) | ✅ Verified Live |
 | `/v1/tree/biofuel` | `GET` | `Bearer Token` (Tree Plantation Hub) | ✅ Verified Live |
 | `/v1/tree/schemes` | `GET` | `Bearer Token` (Tree Schemes) | ✅ Verified Live |

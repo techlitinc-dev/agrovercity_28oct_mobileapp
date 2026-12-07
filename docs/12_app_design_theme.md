@@ -2,7 +2,7 @@
 
 Single source of truth for the visual identity of every module (see files `00`–`10`). All screens must follow this system. Reference assets live in `images_reference/` and are packaged in the app under `assets/images/` + `assets/videos/`.
 
-**Feature-parity reference:** the web app at `http://65.20.92.22:5173/` (AGROVERCITY — Complete Digital Agritech Platform) defines the canonical feature/options structure per persona (sidebar menus + routes). Mobile modules mirror those options with the theme below.
+**Feature-parity reference:** the web app at `http://65.20.92.22:5173/` (AGROVERCITY — Complete Digital Agritech Platform) defines the canonical feature/options structure per persona (sidebar menus + routes). Mobile modules mirror those options with the theme below — full policy in `docs/11` §Scope & Parity Policy (every web page/tab/option in scope per `mainfeatures.md` §1–§3; §4 appendix surfaces excluded).
 
 ---
 

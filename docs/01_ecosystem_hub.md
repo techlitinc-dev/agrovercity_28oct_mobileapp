@@ -13,39 +13,30 @@ OpenAPI spec: `http://65.20.92.22:8000/openapi.json`
 
 **Labeling (mandatory):** feature names below use the website's exact `ECOSYSTEM_ITEMS` labels from `docs/13_web_canonical_labels.md` §15; app tile names are noted in parentheses where they differ.
 
-App entry: menu sheet (`lib/models/menu_tool_item.dart` → `lib/widgets/menu_feature_views.dart`) + profile screens.
+> **Parity policy (docs/11 §Scope & Parity Policy):** all common features are in app scope per `mainfeatures.md` §2 — §2.1 account & access (see `00`), §2.2 global app shell, §2.3 all 16 ecosystem hubs, §2.4 public/pre-login surfaces. Each hub must mirror its web page's tabs/options 1:1 when rebuilt (the §2.3 table below maps web route → mobile tile); `mainfeatures.md` §4 appendix surfaces are out of scope.
+
+App entry: All Tools menu sheet (`lib/models/menu_tool_item.dart` → `lib/widgets/agrovercity_menu_sheet.dart`) — tiles now carry the **canonical `ECOSYSTEM_ITEMS` labels** (renames: Shopping Mall→Agri Market, News & audio→Agriculture News & Audio, Tree Plantation Hub→Tree Plantation, Kisan Coins→Coins & Rewards, Refer & Earn→Invite & Earn, Govt Schemes→Government Schemes, 7/12 Land Records→My Land Records (7/12), Diary→My Diary, Advertiesment→Ads & Promotions, AI Analytics→AI Analysis, AI scanner→AI Crop Scanner, Climate & Water→Climate; the **Women Hub tile was removed** — it is a persona, not an ecosystem hub). Every tile opens a **dedicated web-parity page** under `lib/screens/ecosystem/` via `ecosystem_router.dart` (the legacy generic feature sheet remains only as a fallback); Ratings & Reviews / Saved & Following / Invite & Earn are also repointed from the profile menu. Dev routes: `/#/agri-market`, `/#/courses`, `/#/news`, `/#/coins`, `/#/tree-plantation`, `/#/ads`, `/#/pnl`, `/#/climate`, `/#/government-schemes`, `/#/land-records`, `/#/invite-earn`, `/#/saved-following`, `/#/ratings-reviews`, `/#/ai-analysis`, `/#/ai-scanner`, `/#/farm-diary`, `/#/mall-orders`, `/#/mall-wishlist`.
 
 ---
 
-- [x] **Agri Market** (tile "Shopping Mall")
-  - `GET /v1/products`, `GET /v1/products/{product_id}`, `GET/POST /v1/products/{product_id}/reviews`
-  - `GET /v1/dairy-products`, `POST /v1/dairy-products/{product_id}/order`
-  - `GET /v1/market/lots/browse`, `GET /v1/market/lots/{lot_id}`
-- [x] **Courses** — `GET /v1/courses`, `GET /v1/courses/recommendations`, `GET /v1/courses/{course_id}`, `POST /v1/courses/{course_id}/enroll`, `GET /v1/courses/{course_id}/learn`, `POST /v1/courses/{course_id}/lessons/{lesson_id}/progress`, `GET /v1/courses/my-learning`
-- [x] **Agriculture News & Audio** — `GET /v1/news`
+- [x] **Agri Market** (web canonical label; tile renamed from "Shopping Mall") — `AgriMarketPage` — web `/mall` (`KrishiMallCatalogView`) parity: the web catalog itself is a **"Coming Soon" placeholder**, mirrored verbatim; live sub-surfaces linked like the web's direct routes — **My Orders** (`MallOrdersPage`: status labels Placed/Confirmed/Packed/Shipped/Delivered/Cancelled, Cancel with reason → `POST /v1/orders/{id}/cancel`, Invoice PDF → `GET /v1/orders/{id}/invoice.pdf`, Reorder → `POST /v1/orders/{id}/reorder`) and **My Wishlist** (`MallWishlistPage`: Move to Cart / Remove, "Your wishlist is empty — Tap the heart on any product to save it here.") — `GET /v1/orders`, `GET /v1/wishlist`, `POST /v1/cart/items`, `DELETE /v1/wishlist/items/{id}`
+- [x] **Courses** — `CoursesPage` (tabs **Course Catalog** / **My Learning (N)**) — web `/academy` parity: search ("Search crop, problem, topic…"), Category dropdown (from the unfiltered catalog), Free/Paid filter pills, course cards (FREE/₹ chip, instructor · lessons · hours · learners, save/unsave bookmark → `POST/DELETE /v1/courses/{id}/save`), **Enroll for Free** → `POST /v1/courses/{id}/enroll` (paid → "Contact Instructor to Enroll"); **My Learning** (`/academy/my-learning` parity) = grouped learner surface `GET /v1/courses/my-learning` with sub-pills **My Courses (N) / Saved Courses (N) / My Questions (N)** — My Courses renders the swagger groups **Continue Learning / Free Courses / Paid Courses / Awaiting Instructor Access / Completed Courses** (flat `data` → `GET /v1/courses/mine` fallback) with progress bars + AWAITING ACCESS/COMPLETED chips and per-card **Chat with Instructor** + **Ask Question** actions; Saved Courses = `savedCourses` group (unsave bookmark, Enroll for Free / Contact Instructor); My Questions = `GET /v1/courses/my-questions` (ANSWERED/AWAITING ANSWER chips + instructor answer blocks) with **Ask a Question** dialog (course picker + 4–1000 char validation → `POST /v1/courses/{id}/questions` `{question, lessonId?}`); **Chat with Instructor** = `POST /v1/courses/{id}/chat` → roomId → generic `ChatThreadPage` (`lib/screens/chat/chat_thread_page.dart` — the app's first in-app chat UI: bubbles, 5s poll, composer maxLength 500) on `GET/POST /v1/chat/rooms/{id}/messages` + `POST .../read`
+- [x] **Agriculture News & Audio** (tile renamed from "News & audio") — `AgriNewsPage` (6 tabs: **Agri News · Videos · Blogs · Live Channels · Expert Talks · Workshops**) — web `/community/news` parity: news cards with Share (copy-link), video cards (duration chip, views), blog Like/Bookmark/Share (`POST /v1/blogs/{id}/like|bookmark`), Live Mandi Radio & TV Bulletin banner + channels + Upcoming Broadcasts **Remind Me** (`POST /v1/channels/schedule/{id}/remind`), Expert Talks **Register Free** (`POST /v1/expert-talks/{id}/register`), Workshops **Enroll Free** (`POST /v1/workshops/{id}/enroll`) — feeds `GET /v1/{news|videos|blogs|channels|expert-talks|workshops|channels/schedule}`
 - [x] **Payment & Transactions** (profile screen)
   - [ ] Wire real data: `GET /v1/payments/transactions`, `POST /v1/payments/order`, `POST /v1/payments/razorpay/order`, `POST /v1/payments/razorpay/verify`, `GET /v1/payments/{payment_id}/receipt.pdf`, `POST /v1/payments/{payment_id}/refund-request`
-- [x] **Ratings & Reviews** (profile screen)
-  - [ ] Wire real data: `POST /v1/ratings`, `GET /v1/ratings/mine`, `GET /v1/ratings/given`, `GET /v1/ratings/pending`, `POST /v1/ratings/{rating_id}/reply`
-- [x] **Saved & Following** (profile screen)
-  - [ ] Wire real data: `GET /v1/users/me/follows`, `POST/GET /v1/saved-searches`, `POST /v1/saved-searches/{search_id}/alerts`
-- [~] **AI Analysis** (web canonical label; doc previously "AI Advisor", app tile "AI Analytics" + farmer AI Bot sheet)
-  - `POST /v1/chatbot/messages`, `GET /v1/chatbot/history`, `GET /v1/chatbot/experts`, `POST /v1/chatbot/expert-handoff`, `GET/POST /v1/chatbot/expert-tickets/{ticket_id}/messages`
-  - `GET /v1/advisory/articles`, `GET /v1/advisory/pest-radar`, `POST /v1/ai-power/advisory/spray-window`, `GET /v1/ai-analysis`
-- [x] **Government Schemes** — `GET /v1/schemes`, `GET /v1/schemes/matches`, `GET /v1/schemes/{scheme_id}`, `POST /v1/schemes/{scheme_id}/apply`, `POST /v1/schemes/deadline-reminders`
-- [~] **Climate** (web canonical label; doc previously "Climate & Water", stub tile added)
-  - `GET /v1/weather`, `GET /v1/water/schedule`, `GET /v1/water/groundwater`, `GET /v1/water/canal-rotation`, `POST /v1/water/pmksy-calculator`
-  - `GET /v1/climate/carbon-potential`, `GET /v1/climate/resilient-varieties`, `POST /v1/climate/enrollments`
-- [x] **My Land Records (7/12)** — `GET /v1/land-records/search`, `GET /v1/land-records/{record_id}/pdf`, `POST /v1/land-records/{record_id}/import`
-- [x] **My Diary** — `GET/POST /v1/diary/entries`, `PUT/DELETE /v1/diary/entries/{entry_id}`, `POST /v1/diary/entries/{entry_id}/photos`, `POST /v1/diary/receipt-scan`, `GET /v1/diary/analytics/summary`, `GET /v1/diary/report`
-- [x] **AI Crop Scanner** — `POST /v1/advisory/disease-scan`, `GET /v1/advisory/disease-scans`, `DELETE /v1/advisory/disease-scans/{scan_id}`
-- [x] **Tree Plantation** — `GET /v1/tree/biofuel`, `GET /v1/tree/schemes`, `GET /v1/tree/species-suitability`, `POST /v1/tree/plantations`, `GET /v1/tree/plantations/mine`, `POST /v1/tree/plantations/{plantation_id}/logs`, `POST /v1/tree/carbon/estimate`, `GET /v1/tree/ngos`, `POST /v1/tree/ngos/{ngo_id}/sapling-request`
-- [x] **Invite & Earn** (tile "Refer & Earn") — `GET /v1/referrals/summary`, `POST /v1/referrals/invite`, `GET /v1/referrals`
-- [x] **Ads & Promotions** (tile "Advertisement") — `GET /v1/ads/active`, `POST /v1/ads`, `GET /v1/ads/mine`, `GET /v1/ads/{ad_id}/analytics`, `POST /v1/ads/{ad_id}/click`, `POST /v1/ads/{ad_id}/impression`
-- [x] **Profit & Loss** — `GET /v1/pnl/dashboard`, `GET /v1/pnl/summary`, `GET /v1/pnl/crops`, `POST /v1/pnl/crops/{crop_id}/expenses`, `POST /v1/pnl/break-even`, `GET /v1/pnl/report.pdf`
-- [x] **Coins & Rewards** (tile "Kisan Coins") — `GET /v1/gamification/status`, `GET /v1/gamification/ledger`, `GET /v1/gamification/rewards`, `POST /v1/gamification/redeem`, `GET /v1/gamification/leaderboard`
-- [~] **Women Hub** (stub tile added → points to Woman Hub persona module)
-  - Discovery side: `GET /v1/women-hub/businesses`, `GET /v1/women-hub/businesses/{business_id}`, `POST /v1/women-hub/businesses/{business_id}/orders`, `POST /v1/women-hub/businesses/{business_id}/enquiries`, `GET /v1/women-hub/orders`
+- [x] **Ratings & Reviews** — `RatingsCenterPage` (replaces the old profile screen; profile row + `/ratings-reviews` route repointed) — web `/ratings` parity: tabs **Pending (N) / Received (N) / Given by me (N)**; pending prompts with **Rate now** modal (web `PROMPT_TO_BOOKING_KIND` map → `POST /v1/ratings`); received stats (average, stars, count, Trust tier) + review cards with **Reply** flow (`POST /v1/ratings/{id}/reply`); given list with "Seller replied" blocks — `GET /v1/ratings/pending`, `GET /v1/ratings/mine`, `GET /v1/ratings/given`
+- [x] **Saved & Following** — `SavedFollowingPage` (replaces the old profile screen) — web `/saved` parity: 4 tabs **Saved Items / Followed People / Saved Searches / Alerts** with verbatim empty states; remove saved item (`DELETE /v1/users/me/saved/{kind}/{refId}`), Unfollow (`DELETE /v1/users/{id}/follow`), delete saved search (`DELETE /v1/saved-searches/{id}`), remove product alert (`DELETE /v1/customer/product-alerts/{id}`) — `GET /v1/users/me/saved`, `GET /v1/users/me/follows`, `GET /v1/saved-searches`, `GET /v1/customer/product-alerts`
+- [x] **AI Analysis** (tile renamed from "AI Analytics") — `AiAnalysisPage` — web `/ai-analysis` parity: "Overall AI analysis" tiles (`{label, value, hint}` + "updated … UTC") + "Suggestions on your work" with priority-tinted cards (high/medium/low) — `GET /v1/ai-analysis?persona=farmer`
+- [x] **Government Schemes** (tile renamed from "Govt Schemes") — `GovernmentSchemesPage` — web `/farmer/schemes` parity: matched scheme cards (category chip, benefit, Eligibility, Deadline, "You are eligible!") with **Apply Now** → `POST /v1/schemes/{id}/apply`; empty state "No schemes matched to your profile yet. Complete KYC and link your 7/12 records."; **State & National Agri Portals** grid (`GET /v1/schemes/portals`, url_launcher)
+- [x] **Climate** (tile renamed from "Climate & Water") — `ClimatePage` — web `/farmer/water` parity: **Optimal Spray Window** stat + **Micro-Climate Spray Window Advice** card ("Safe Foliar Spray Window Active" + advice) — `GET /v1/water/schedule`
+- [x] **My Land Records (7/12)** (tile renamed from "7/12 Land Records") — `LandRecordsPage` — web `/farmer/712` parity: Gat/Survey + District search ("Search Digital Record"), preloaded imports on first paint, record cards ("Gat No. N (Hissa …)", Revenue Verified, Village/Taluka/Dist, Registered Owner / Total Area / Cultivable Area / Recorded Crops tiles), **7/12 PDF** download (`GET /v1/land-records/{id}/pdf`), **Import to Profile** (`POST /v1/land-records/{id}/import`); empty state "No 7/12 records matched your search. Check the Gat number or district spelling." (note: the server currently ignores the surveyNumber/district filters — returns imports regardless)
+- [x] **My Diary** (tile renamed from "Diary") — `FarmDiaryPage` deep pass — web `/farmer/diary` parity completed: entry cards now carry **Edit** (PUT `/v1/diary/entries/{id}`, "Edit Diary Entry" prefilled dialog) and **Attach photo** (upload → `POST /v1/diary/entries/{id}/photos`) alongside Delete; P&L tiles (Total Crop Income / Total Farm Expenses / Net Farm Profit (P&L)) + Add Diary Entry (8 web entry types) already existed
+- [x] **AI Crop Scanner** (tile renamed from "AI scanner") — `AiCropScannerPage` — web `/community/scan` (`DiseaseScanView`) parity: upload canvas ("Upload a clear close-up photo of the infected leaf", Choose Photo / Scan Leaf / "Running Neural Vision Diagnostic..."), optional **Plot ID** ("e.g. plot_8f31"), multipart `POST /v1/advisory/disease-scan` (image + plotId), retake-gate card, confidence match + "Recommended Action Protocol" (Organic control / Chemical spray / remedy, "Also matched …"), **Previous Scans** history (`GET /v1/advisory/disease-scans`). The farmer-menu **AI Doctor** desk stays a separate page (the web has both surfaces)
+- [x] **Tree Plantation** (tile renamed from "Tree Plantation Hub") — `TreePlantationPage` (4 tabs: **Plantation Stories · NGOs & Free Saplings · Biofuel Crops · Tree Care Guides**) — web `/community/trees` parity: debounced per-tab search, My Plantations CO₂ strip, article/care-guide bookmarks (`POST/DELETE /v1/users/me/saved`), **My Sapling Requests** + **Request Free Saplings** sheet (Species / Quantity / Purpose → `POST /v1/tree/ngos/{id}/sapling-request`), footer carbon-ledger strip — feeds `GET /v1/tree/{articles|ngos|biofuel|care-guides}`, `GET /v1/tree/sapling-requests/mine`, `GET /v1/tree/plantations/mine`
+- [x] **Invite & Earn** (tile renamed from "Refer & Earn") — `InviteEarnPage` (also repointed from the profile row + `/refer-earn` route) — web `/farmer/referrals` parity: 3 stat cards (Total Referrals / Coins Earned / My Invite Code), gradient invite-code banner (Copy), **Send Direct Invite** (phone + WHATSAPP/SMS pills → `POST /v1/referrals/invite`), share link, **Referred Farmers (N)** with Coins Credited / Awaiting 7/12 verification chips — `GET /v1/referrals/summary`
+- [x] **Ads & Promotions** (tile renamed from "Advertiesment" — web typo fixed to the canonical label) — `AdsPromotionsPage` — web `/ads` parity: stats (Live Campaigns / Total Impressions / Clicks), **My Campaigns** rows (banner, status, headline, target · budget, Impressions/Clicks/CTR, Pause/Resume → `PUT /v1/ads/{id}`, Delete with confirm → `DELETE /v1/ads/{id}`), **Launch New Campaign** form (Campaign Title*, Ad Headline*, Description, Promotion Target My Produce Lot / External, Linked Lot picker, Banner URL, Budget ≥ ₹500 → `POST /v1/ads`) — `GET /v1/ads/mine`
+- [x] **Profit & Loss** — `ProfitLossPage` — web `/farmer/pnl` parity: Total Income / Total Expenses / Net Profit cards (season subtitle), **Crop-wise Economics** (income · expense · yield · break-even/q), **Break-even Calculator** (server schema `{totalCost, expectedYieldQuintals}` → `minSafePricePerQuintal` — differs from the web's field names, adapted), **Diary Analytics** (entries / top expense / updated), **Add Crop Expense** modal (crop picker + category + amount + note → `POST /v1/pnl/crops/{id}/expenses`), **Season Report (PDF)** (`GET /v1/pnl/report.pdf`) — `GET /v1/pnl/summary`, `GET /v1/pnl/crops`, `GET /v1/diary/analytics/summary`
+- [x] **Coins & Rewards** (tile renamed from "Kisan Coins") — `CoinsRewardsPage` (4 tabs: **Wallet & Ledger · Rewards Store · Invite & Earn · Leaderboard**) — web `/community/coins` parity: stats (Current Balance + tier, Successful Referrals, Farmer Reputation Badge), coin ledger (+/− rows), rewards catalog with **Redeem** (`POST /v1/gamification/redeem`, balance-gated), invite banner + Send an Invite + Referred Farmers, District Kisan Coins Leaderboard (rank medals, "(YOU)" highlight) — `GET /v1/gamification/{status|ledger|rewards|leaderboard}`, `GET /v1/referrals/summary`
 
 ---
 
@@ -67,22 +58,22 @@ Reference images: `images_reference/menu/menu.png` (All Tools grid), `images_ref
 
 | Web hub | Web route | Mobile tile |
 | :--- | :--- | :--- |
-| AI Analysis | `/ai-analysis` | AI Analytics tile |
-| AI Crop Scanner | `/community/scan` | AI Scanner tile |
-| Agri Market / Krishi Mall (catalog, product detail, cart & checkout, wishlist, buyer orders) | `/mall`, `/mall/product/:id`, `/mall/cart`, `/mall/wishlist`, `/mall/orders` | Shopping Mall tile |
-| Courses (Gurukul Academy catalog — student side) | `/academy`, `/academy/my-learning` | Courses / My Learning tiles |
-| Agriculture News & Audio | `/community/news` | News & Audio tile |
-| Government Schemes | `/farmer/schemes` | Govt Schemes tile |
-| **Climate** (water/weather) | `/farmer/water` | Climate & Water tile (to be renamed "Climate" per `docs/13`) |
-| My Land Records (7/12) | `/farmer/712` | 7/12 Land Records tile |
-| My Diary | `/farmer/diary` | Diary tile |
-| Tree Plantation | `/community/trees` | Tree Plantation Hub tile |
-| Ads & Promotions | `/ads` | Advertisement tile |
-| Profit & Loss (P&L) | `/farmer/pnl` | P&L tile |
-| Coins & Rewards (Kisan Coins wallet) | `/community/coins` | Kisan Coins tile |
-| Ratings & Reviews center | `/ratings` | Profile → Ratings |
-| Saved & Following | `/saved` | Profile → Saved |
-| Invite & Earn (referrals) | `/farmer/referrals` | Refer & Earn tile |
+| AI Analysis | `/ai-analysis` | AI Analysis → `AiAnalysisPage` |
+| AI Crop Scanner | `/community/scan` | AI Crop Scanner → `AiCropScannerPage` |
+| Agri Market / Krishi Mall (catalog is a "Coming Soon" placeholder on the web too; wishlist & buyer orders live) | `/mall`, `/mall/product/:id`, `/mall/cart`, `/mall/wishlist`, `/mall/orders` | Agri Market → `AgriMarketPage` + `MallOrdersPage` + `MallWishlistPage` |
+| Courses (Gurukul Academy catalog — student side) | `/academy`, `/academy/my-learning` | Courses → `CoursesPage` (Course Catalog / My Learning tabs) |
+| Agriculture News & Audio | `/community/news` | Agriculture News & Audio → `AgriNewsPage` (6 tabs) |
+| Government Schemes | `/farmer/schemes` | Government Schemes → `GovernmentSchemesPage` |
+| **Climate** (water/weather) | `/farmer/water` | Climate → `ClimatePage` |
+| My Land Records (7/12) | `/farmer/712` | My Land Records (7/12) → `LandRecordsPage` |
+| My Diary | `/farmer/diary` | My Diary → `FarmDiaryPage` (edit + photo deep pass) |
+| Tree Plantation | `/community/trees` | Tree Plantation → `TreePlantationPage` (4 tabs) |
+| Ads & Promotions | `/ads` | Ads & Promotions → `AdsPromotionsPage` |
+| Profit & Loss (P&L) | `/farmer/pnl` | Profit & Loss → `ProfitLossPage` |
+| Coins & Rewards (Kisan Coins wallet) | `/community/coins` | Coins & Rewards → `CoinsRewardsPage` (4 tabs) |
+| Ratings & Reviews center | `/ratings` | Ratings & Reviews → `RatingsCenterPage` (profile row repointed) |
+| Saved & Following | `/saved` | Saved & Following → `SavedFollowingPage` (profile row repointed) |
+| Invite & Earn (referrals) | `/farmer/referrals` | Invite & Earn → `InviteEarnPage` (tile + profile row) |
 
 > **Transporter exception (§2.3):** My Diary, Ads & Promotions, and Ratings & Reviews are hidden from the transporter's menu (routes still exist for deep links) — mirror this hiding rule in the mobile menu.
 

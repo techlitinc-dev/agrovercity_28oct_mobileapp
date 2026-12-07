@@ -4,6 +4,8 @@ Base URL: `http://65.20.92.22:8000`
 Swagger docs: `http://65.20.92.22:8000/docs#/`
 OpenAPI spec: `http://65.20.92.22:8000/openapi.json`
 
+> **Parity policy (docs/11 §Scope & Parity Policy):** when this module is built, every page/tab/option of the web Gurukul Instructor console (`/instructor*` — Dashboard, Academic Studio, Course Builder, Batches & Questions + routed tools Enrollment Requests / Students Roster / Teacher Chat / Batches / Assignments / Certificates, plus the shared academy surfaces) must be mirrored 1:1 — verbatim labels per `docs/13`, same dialogs and API calls. Scope = `mainfeatures.md` §3.9.
+
 **Status legend**
 - `[x]` = UI + API wired (live or with mock fallback)
 - `[~]` = stub only (UI placeholder added, "Coming Soon" sheet — endpoints listed below are the wiring targets)
@@ -50,5 +52,7 @@ The web **Gurukul Instructor** menu defines the active options — mobile person
 **Routed instructor tools (active, outside the sidebar menu):** Enrollment Requests (`/instructor/enrollment-requests`), Students Roster (`/instructor/students`), Teacher Chat (`/instructor/chat`), Batches (`/instructor/batches`), Assignments (`/instructor/assignments`), Certificates (`/instructor/certificates`).
 
 **Shared academy surfaces (student side, live):** course catalog `/academy`, My Learning `/academy/my-learning`, instructor profiles `/academy/instructors/:id`, course player `/academy/courses/:id/learn`, course certificate `/academy/courses/:id/certificate`.
+
+> **In-app status (all personas):** the student side is live in the shared `CoursesPage` (docs/01 §2.3) — catalog plus **My Learning** with sub-pills **My Courses** (grouped `GET /v1/courses/my-learning`: continue/free/paid/awaiting/completed, `GET /v1/courses/mine` fallback), **Saved Courses** (`savedCourses` group), **My Questions** (`GET /v1/courses/my-questions`, ask → `POST /v1/courses/{id}/questions`) and **Chat with Instructor** (`POST /v1/courses/{id}/chat` → generic `ChatThreadPage` on `/v1/chat/rooms/{id}/messages`). The instructor-side console above remains pending.
 
 Theme: cyan accent (`#0097A7` / `#E0F7FA`) per the Teacher persona tile in `images_reference/profile_switch/profile_switch.png`.

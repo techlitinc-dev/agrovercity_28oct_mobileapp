@@ -1,0 +1,306 @@
+// ==========================================================================
+// CHAT THREAD (generic, reusable) — the app's first in-app chat UI.
+// Web parity: website deal/contact chat windows. API: GET/POST
+// /v1/chat/rooms/{id}/messages + POST /v1/chat/rooms/{id}/read (swagger).
+// Opened today from Courses → My Learning → "Chat with Instructor"
+// (POST /v1/courses/{id}/chat); any module holding a chatRoomId (My
+// Connections, Rent Land, deals) can push this page with that room.
+// ==========================================================================
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
+
+import '../../services/api_service.dart';
+import '../../services/storage_service.dart';
+import '../farmer/farmer_page_common.dart';
+
+class ChatThreadPage extends StatefulWidget {
+  final String roomId;
+  final String title;
+  final String subtitle;
+  final String lang;
+  final Color accent;
+
+  const ChatThreadPage({
+    super.key,
+    required this.roomId,
+    required this.title,
+    this.subtitle = '',
+    this.lang = 'en',
+    this.accent = const Color(0xFFF57C00),
+  });
+
+  @override
+  State<ChatThreadPage> createState() => _ChatThreadPageState();
+}
+
+class _ChatThreadPageState extends State<ChatThreadPage> {
+  final _msgCtrl = TextEditingController();
+  final _scrollCtrl = ScrollController();
+  List<Map<String, dynamic>> _messages = [];
+  bool _loading = true;
+  bool _sending = false;
+  String _myId = '';
+  Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    _init();
+    _poll = Timer.periodic(const Duration(seconds: 5), (_) => _load(silent: true));
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    _msgCtrl.dispose();
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _init() async {
+    final user = await StorageService.getUser();
+    _myId = user?.id ?? '';
+    await _load();
+  }
+
+  bool _isMine(Map<String, dynamic> m) {
+    if (m['isMine'] == true || m['mine'] == true) return true;
+    final senderId = strOf(m, ['senderId', 'fromUserId', 'userId', 'from']);
+    return _myId.isNotEmpty && senderId.isNotEmpty && senderId == _myId;
+  }
+
+  DateTime? _timeOf(Map<String, dynamic> m) {
+    final raw = strOf(m, ['createdAt', 'timestamp', 'sentAt', 'time', 'updatedAt']);
+    return DateTime.tryParse(raw);
+  }
+
+  Future<void> _load({bool silent = false}) async {
+    if (!silent && mounted) setState(() => _loading = true);
+    final rows = await ApiService.getChatRoomMessages(widget.roomId);
+    if (!mounted) return;
+    rows.sort((a, b) {
+      final ta = _timeOf(a);
+      final tb = _timeOf(b);
+      if (ta == null || tb == null) return 0;
+      return ta.compareTo(tb);
+    });
+    setState(() {
+      _messages = rows;
+      _loading = false;
+    });
+    ApiService.markChatRoomRead(widget.roomId);
+    _jumpToEnd();
+  }
+
+  void _jumpToEnd() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollCtrl.hasClients) {
+        _scrollCtrl.jumpTo(_scrollCtrl.position.maxScrollExtent);
+      }
+    });
+  }
+
+  Future<void> _send() async {
+    final text = _msgCtrl.text.trim();
+    if (text.isEmpty || _sending) return;
+    setState(() => _sending = true);
+    try {
+      final sent = await ApiService.sendChatRoomMessage(widget.roomId, text);
+      _msgCtrl.clear();
+      if (!mounted) return;
+      setState(() {
+        _messages = [
+          ..._messages,
+          if (sent.isNotEmpty)
+            sent
+          else
+            <String, dynamic>{
+              'id': 'local-${DateTime.now().millisecondsSinceEpoch}',
+              'text': text,
+              'senderId': _myId,
+              'createdAt': DateTime.now().toIso8601String(),
+            },
+        ];
+      });
+      _jumpToEnd();
+    } on ApiException catch (e) {
+      if (mounted) farmerToast(context, e.message, Colors.red.shade700);
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  String _fmtTime(Map<String, dynamic> m) {
+    final t = _timeOf(m);
+    if (t == null) return '';
+    final local = t.toLocal();
+    final h = local.hour % 12 == 0 ? 12 : local.hour % 12;
+    final mm = local.minute.toString().padLeft(2, '0');
+    return '$h:$mm ${local.hour >= 12 ? 'PM' : 'AM'}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FarmerPageScaffold(
+      context: context,
+      scrollable: false,
+      lang: widget.lang,
+      title: widget.title,
+      subtitle: widget.subtitle.isNotEmpty
+          ? widget.subtitle
+          : trLang(widget.lang, 'In-app chat', 'इन-ऐप चैट', 'इन-ॲप चॅट'),
+      icon: Icons.chat_bubble_rounded,
+      iconColor: widget.accent,
+      child: Column(
+        children: [
+          Expanded(
+            child: _loading
+                ? Center(
+                    child: Text(
+                      trLang(widget.lang, 'Loading messages…', 'संदेश लोड हो रहे हैं…', 'संदेश लोड होत आहेत…'),
+                      style: GoogleFonts.inter(
+                          fontSize: 11, fontWeight: FontWeight.bold, color: const Color(0xFF94A3B8)),
+                    ),
+                  )
+                : _messages.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(
+                            trLang(
+                              widget.lang,
+                              'No messages yet — say hello to start the conversation.',
+                              'अभी कोई संदेश नहीं — बातचीत शुरू करने के लिए नमस्ते कहें।',
+                              'अजून संदेश नाहीत — संवाद सुरू करण्यासाठी नमस्कार करा.',
+                            ),
+                            textAlign: TextAlign.center,
+                            style: GoogleFonts.inter(
+                                fontSize: 11.5, color: const Color(0xFF64748B), height: 1.4),
+                          ),
+                        ),
+                      )
+                    : ListView.builder(
+                        controller: _scrollCtrl,
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                        itemCount: _messages.length,
+                        itemBuilder: (_, i) => _bubble(_messages[i]),
+                      ),
+          ),
+          _composer(),
+        ],
+      ),
+    );
+  }
+
+  Widget _bubble(Map<String, dynamic> m) {
+    final mine = _isMine(m);
+    final senderName = strOf(m, ['senderName', 'fromName', 'senderNameEn']);
+    final time = _fmtTime(m);
+    return Align(
+      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
+        decoration: BoxDecoration(
+          color: mine ? widget.accent : Colors.white,
+          borderRadius: BorderRadius.only(
+            topLeft: const Radius.circular(14),
+            topRight: const Radius.circular(14),
+            bottomLeft: Radius.circular(mine ? 14 : 4),
+            bottomRight: Radius.circular(mine ? 4 : 14),
+          ),
+          border: mine ? null : Border.all(color: const Color(0xFFE2E8F0)),
+          boxShadow: const [
+            BoxShadow(color: Color(0x06000000), blurRadius: 6, offset: Offset(0, 2)),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (!mine && senderName.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Text(
+                  senderName,
+                  style: GoogleFonts.inter(
+                      fontSize: 9.5, fontWeight: FontWeight.w800, color: widget.accent),
+                ),
+              ),
+            Text(
+              strOf(m, ['text', 'message', 'body']),
+              style: GoogleFonts.inter(
+                fontSize: 12.5,
+                height: 1.35,
+                color: mine ? Colors.white : const Color(0xFF0F172A),
+              ),
+            ),
+            if (time.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Text(
+                  time,
+                  style: GoogleFonts.inter(
+                    fontSize: 8.5,
+                    color: mine ? Colors.white.withValues(alpha: 0.75) : const Color(0xFF94A3B8),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _composer() {
+    return Container(
+      padding: EdgeInsets.fromLTRB(12, 8, 12, 10 + MediaQuery.of(context).viewInsets.bottom),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _msgCtrl,
+                maxLength: 500,
+                minLines: 1,
+                maxLines: 4,
+                textInputAction: TextInputAction.send,
+                onSubmitted: (_) => _send(),
+                decoration: farmerInputDeco(
+                  trLang(widget.lang, 'Type a message…', 'संदेश लिखें…', 'संदेश लिहा…'),
+                ).copyWith(counterText: ''),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Material(
+              color: widget.accent,
+              borderRadius: BorderRadius.circular(12),
+              child: InkWell(
+                onTap: _sending ? null : _send,
+                borderRadius: BorderRadius.circular(12),
+                child: Padding(
+                  padding: const EdgeInsets.all(11),
+                  child: _sending
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Icon(Icons.send_rounded, color: Colors.white, size: 18),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

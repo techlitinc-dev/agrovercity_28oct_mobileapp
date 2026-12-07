@@ -13,3 +13,15 @@ bool downloadTextFile(String filename, String content) {
   html.Url.revokeObjectUrl(url);
   return true;
 }
+
+/// Triggers a browser download of raw [bytes] (e.g. a PDF).
+bool downloadBytes(String filename, List<int> bytes,
+    {String mimeType = 'application/octet-stream'}) {
+  final blob = html.Blob([bytes], mimeType);
+  final url = html.Url.createObjectUrlFromBlob(blob);
+  html.AnchorElement(href: url)
+    ..setAttribute('download', filename)
+    ..click();
+  html.Url.revokeObjectUrl(url);
+  return true;
+}

@@ -10,12 +10,19 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../services/api_service.dart';
+import 'book_vehicle_page.dart';
 import 'farmer_page_common.dart';
 
 class MyProducePage extends StatefulWidget {
   final String lang;
-  const MyProducePage({super.key, this.lang = 'en'});
+
+  /// Web `/farmer/lots?bookTransport=true` — pick a lot to book transport for;
+  /// each lot card shows a prominent "Book Transport" button.
+  final bool pickForTransport;
+
+  const MyProducePage({super.key, this.lang = 'en', this.pickForTransport = false});
 
   @override
   State<MyProducePage> createState() => _MyProducePageState();
@@ -24,6 +31,9 @@ class MyProducePage extends StatefulWidget {
 class _MyProducePageState extends State<MyProducePage> {
   bool _isLoading = true;
   List<Map<String, dynamic>> _lots = [];
+  List<Map<String, dynamic>> _buyerLeads = [];
+  String _leadFilter = 'all';
+  String? _busyId;
 
   @override
   void initState() {
@@ -33,10 +43,14 @@ class _MyProducePageState extends State<MyProducePage> {
 
   Future<void> _loadLots() async {
     setState(() => _isLoading = true);
-    final data = await ApiService.getSellProduceLots();
+    final results = await Future.wait([
+      ApiService.getSellProduceLots(),
+      ApiService.getLeadsMine(filter: 'received', source: 'lot'),
+    ]);
     if (mounted) {
       setState(() {
-        _lots = data;
+        _lots = results[0];
+        _buyerLeads = results[1];
         _isLoading = false;
       });
     }
@@ -89,6 +103,37 @@ class _MyProducePageState extends State<MyProducePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (widget.pickForTransport)
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF0F9FF),
+                border: Border.all(color: const Color(0xFFBAE6FD)),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.local_shipping_rounded, size: 15, color: Color(0xFF0369A1)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _t(
+                        en: 'Pick a lot and tap “Book Transport” — the transport form opens with crop, quantity and pickup village prefilled.',
+                        hi: 'एक लॉट चुनें और “Book Transport” पर टैप करें — ट्रांसपोर्ट फ़ॉर्म फसल, मात्रा और पिकअप गांव के साथ खुलता है।',
+                        mr: 'एक लॉट निवडा व “Book Transport” वर टॅप करा — ट्रान्सपोर्ट फॉर्म पीक, प्रमाण व पिकअप गाव भरून उघडतो.',
+                      ),
+                      style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.w600, color: const Color(0xFF075985)),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: Text(_t(en: 'Exit', hi: 'बाहर', mr: 'बाहेर'),
+                        style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold)),
+                  ),
+                ],
+              ),
+            ),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -251,11 +296,338 @@ class _MyProducePageState extends State<MyProducePage> {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: widget.pickForTransport
+                          ? ElevatedButton.icon(
+                              onPressed: () => _bookTransportForLot(lot),
+                              icon: const Icon(Icons.local_shipping_rounded, size: 14),
+                              label: Text(_t(en: 'Book Transport', hi: 'ट्रांसपोर्ट बुक करें', mr: 'ट्रान्सपोर्ट बुक करा')),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF059669),
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                                textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                              ),
+                            )
+                          : OutlinedButton.icon(
+                              onPressed: () => _bookTransportForLot(lot),
+                              icon: const Icon(Icons.local_shipping_outlined, size: 14),
+                              label: Text(_t(en: 'Book Transport', hi: 'ट्रांसपोर्ट बुक करें', mr: 'ट्रान्सपोर्ट बुक करा')),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: const Color(0xFF059669),
+                                side: const BorderSide(color: Color(0xFFA7F3D0)),
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                                textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                              ),
+                            ),
+                    ),
                   ],
                 ),
               );
             }),
+
+          const SizedBox(height: 16),
+          _buyerLeadsSection(),
         ],
+      ),
+    );
+  }
+
+  /// Web `goBookTransport(lot)` — /farmer/transport?open=lot&sourceLotId=…
+  void _bookTransportForLot(Map<String, dynamic> lot) {
+    final qty = numOf(lot, ['quantityQuintal', 'quantityQuintals', 'quantity']);
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => BookVehiclePage(
+          lang: widget.lang,
+          sourceLot: {
+            'id': strOf(lot, ['id', '_id']),
+            'crop': strOf(lot, ['crop', 'cropName']),
+            'qty': ?qty,
+            'pickup': strOf(lot, ['village', 'location']),
+          },
+        ),
+      ),
+    );
+  }
+
+  // ------------------------------ Buyer Leads ------------------------------
+  // Web ProduceLotsView "Buyer Leads" — received leads with source=lot.
+
+  String _leadStatusLabel(String s) => switch (s) {
+        'submitted' || 'new' => _t(en: 'Submitted', hi: 'सबमिट किया', mr: 'सबमिट केले'),
+        'contacted' => _t(en: 'In contact', hi: 'संपर्क में', mr: 'संपर्कात'),
+        'dealDone' || 'sold' => _t(en: 'Deal completed', hi: 'सौदा पूरा', mr: 'करार पूर्ण'),
+        'dismissed' => _t(en: 'Did not happen', hi: 'हुआ नहीं', mr: 'झाले नाही'),
+        'withdrawn' => _t(en: 'Withdrawn', hi: 'वापस लिया', mr: 'मागे घेतले'),
+        'rejected' => _t(en: 'Rejected', hi: 'अस्वीकृत', mr: 'नाकारलेले'),
+        _ => s,
+      };
+
+  Widget _buyerLeadsSection() {
+    final filters = <(String, String)>[
+      ('all', _t(en: 'All', hi: 'सभी', mr: 'सर्व')),
+      ('submitted', _t(en: 'submitted', hi: 'सबमिट', mr: 'सबमिट')),
+      ('contacted', _t(en: 'contacted', hi: 'संपर्क में', mr: 'संपर्कात')),
+      ('dealDone', _t(en: 'dealDone', hi: 'सौदा पूरा', mr: 'करार पूर्ण')),
+    ];
+    final visible = _leadFilter == 'all'
+        ? _buyerLeads
+        : _buyerLeads
+            .where((l) => strOf(l, ['status']) == _leadFilter ||
+                (_leadFilter == 'submitted' && strOf(l, ['status']) == 'new'))
+            .toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          '${_t(en: 'Buyer Leads', hi: 'खरीदार लीड', mr: 'खरेदीदार लीड')} (${_buyerLeads.length})',
+          style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w900, color: const Color(0xFF0F172A)),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          _t(
+            en: 'Buyers who tapped "Contact Farmer" on your lots. Call, WhatsApp or chat with them and close the deal directly — then mark it sold.',
+            hi: 'आपके लॉट पर "किसान से संपर्क करें" दबाने वाले खरीदार। उनसे कॉल, WhatsApp या चैट करें और सीधा सौदा करें — फिर बिका हुआ चिह्नित करें।',
+            mr: 'तुमच्या लॉटवर "शेतकऱ्याशी संपर्क करा" दाबलेले खरेदीदार. त्यांच्याशी कॉल, WhatsApp किंवा चॅट करा व थेट करार करा — मग विकले असे नोंदवा.',
+          ),
+          style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF64748B)),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: filters
+              .map((f) => GestureDetector(
+                    onTap: () => setState(() => _leadFilter = f.$1),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: _leadFilter == f.$1 ? const Color(0xFFC2410C) : Colors.white,
+                        border: Border.all(
+                            color: _leadFilter == f.$1 ? const Color(0xFFC2410C) : const Color(0xFFE2E8F0)),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        f.$2,
+                        style: GoogleFonts.inter(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.bold,
+                            color: _leadFilter == f.$1 ? Colors.white : const Color(0xFF64748B)),
+                      ),
+                    ),
+                  ))
+              .toList(),
+        ),
+        const SizedBox(height: 10),
+        if (visible.isEmpty)
+          farmerEmptyState(
+            Icons.people_outline_rounded,
+            _leadFilter == 'all'
+                ? _t(
+                    en: 'No buyer leads yet. They will appear here when buyers contact you about your lots.',
+                    hi: 'अभी कोई खरीदार लीड नहीं। खरीदार संपर्क करने पर यहां दिखेंगे।',
+                    mr: 'अजून खरेदीदार लीड नाहीत. खरेदीदार संपर्क केल्यावर येथे दिसतील.',
+                  )
+                : _t(
+                    en: 'No $_leadFilter leads right now.',
+                    hi: 'अभी कोई $_leadFilter लीड नहीं।',
+                    mr: 'सध्या $_leadFilter लीड नाहीत.',
+                  ),
+            '',
+            const Color(0xFFC2410C),
+          )
+        else
+          ...visible.map(_buyerLeadCard),
+      ],
+    );
+  }
+
+  Widget _buyerLeadCard(Map<String, dynamic> lead) {
+    final id = strOf(lead, ['id', '_id']);
+    final buyer = lead['buyerContact'] is Map
+        ? Map<String, dynamic>.from(lead['buyerContact'] as Map)
+        : <String, dynamic>{};
+    final name = strOf(buyer, ['fullName', 'name'], _t(en: 'Buyer', hi: 'खरीदार', mr: 'खरेदीदार'));
+    final status = strOf(lead, ['status'], 'submitted');
+    final crop = strOf(lead, ['lotCrop'], _t(en: 'Produce', hi: 'उत्पाद', mr: 'उत्पादन'));
+    final expected = lead['expectedRate'] ?? lead['pricePerUnit'];
+    final phone = strOf(buyer, ['phoneDigits', 'phone']);
+    final wa = strOf(buyer, ['whatsappDigits', 'whatsapp']);
+    final roomId = strOf(lead, ['chatRoomId']);
+
+    return farmerCard(
+      borderColor: const Color(0xFFFED7AA),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(name,
+                  style: GoogleFonts.inter(
+                      fontSize: 12.5, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A))),
+              if (buyer['verified'] == true)
+                farmerStatusChip(_t(en: 'Verified Vyapari', hi: 'सत्यापित व्यापारी', mr: 'सत्यापित व्यापारी'),
+                    const Color(0xFF0369A1)),
+              farmerStatusChip(_leadStatusLabel(status),
+                  status == 'dealDone' || status == 'sold' ? const Color(0xFF0369A1) : const Color(0xFFB45309)),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${_t(en: 'Interested in', hi: 'रुचि', mr: 'रुची')}: $crop'
+            '${expected is num ? ' · ${_t(en: 'expected', hi: 'अपेक्षित', mr: 'अपेक्षित')} ₹$expected/q' : ''}',
+            style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF475569)),
+          ),
+          if (lead['finalRate'] is num) ...[
+            const SizedBox(height: 3),
+            Text(
+              '${_t(en: 'Closed at', hi: 'बंद हुआ', mr: 'बंद झाला')} ₹${lead['finalRate']}/q',
+              style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.bold, color: const Color(0xFF15803D)),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              if (phone.isNotEmpty)
+                _leadAction(Icons.call_rounded, _t(en: 'Call buyer', hi: 'खरीदार को कॉल', mr: 'खरेदीदाराला कॉल'),
+                    () => _launch('tel:+$phone')),
+              if (wa.isNotEmpty)
+                _leadAction(Icons.chat_rounded, _t(en: 'WhatsApp buyer', hi: 'WhatsApp करें', mr: 'WhatsApp करा'),
+                    () => _launch('https://wa.me/$wa')),
+              if (roomId.isNotEmpty)
+                _leadAction(Icons.forum_outlined, _t(en: 'Chat with buyer', hi: 'चैट करें', mr: 'चॅट करा'),
+                    () => farmerToast(
+                        context,
+                        _t(
+                          en: 'In-app chat is coming soon — open this conversation on the Agrovercity website for now.',
+                          hi: 'इन-ऐप चैट जल्द आ रही है — अभी यह बातचीत Agrovercity वेबसाइट पर खोलें।',
+                          mr: 'इन-ॲप चॅट लवकरच येत आहे — सध्या हा संवाद Agrovercity वेबसाइटवर उघडा.',
+                        ),
+                        const Color(0xFF0369A1))),
+              if (status == 'submitted' || status == 'new')
+                _leadAction(Icons.check_rounded, _t(en: 'Mark Contacted', hi: 'संपर्क चिह्नित करें', mr: 'संपर्क नोंदवा'),
+                    () => _setLeadStatus(lead, 'contacted')),
+              if (status != 'dealDone' && status != 'sold' && status != 'dismissed')
+                _leadAction(Icons.sell_rounded, _t(en: 'Mark Sold', hi: 'बिका चिह्नित करें', mr: 'विकले नोंदवा'),
+                    () => _openLeadSold(lead), busy: _busyId == id),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _leadAction(IconData icon, String label, VoidCallback onTap, {bool busy = false}) {
+    return OutlinedButton.icon(
+      onPressed: busy ? null : onTap,
+      icon: Icon(icon, size: 13),
+      label: Text(label),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: const Color(0xFF334155),
+        side: const BorderSide(color: Color(0xFFE2E8F0)),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        textStyle: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.bold),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+      ),
+    );
+  }
+
+  Future<void> _launch(String url) async {
+    try {
+      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    } catch (_) {}
+  }
+
+  Future<void> _setLeadStatus(Map<String, dynamic> lead, String status, {int? finalRate}) async {
+    final id = strOf(lead, ['id', '_id']);
+    setState(() => _busyId = id);
+    final ok = await ApiService.updateLeadStatus(id, status, finalRate: finalRate);
+    if (!mounted) return;
+    setState(() => _busyId = null);
+    if (status == 'dealDone') {
+      final buyer = lead['buyerContact'] is Map
+          ? strOf(Map<String, dynamic>.from(lead['buyerContact'] as Map), ['name', 'fullName'], 'buyer')
+          : 'buyer';
+      farmerToast(
+        context,
+        ok
+            ? _t(
+                en: 'Deal with $buyer recorded — lot marked sold.',
+                hi: '$buyer के साथ सौदा दर्ज — लॉट बिका हुआ चिह्नित।',
+                mr: '$buyer सोबतचा करार नोंदवला — लॉट विकला.',
+              )
+            : _t(en: 'Could not update — please try again.', hi: 'अपडेट नहीं हुआ — फिर प्रयास करें।', mr: 'अपडेट झाले नाही — पुन्हा प्रयत्न करा.'),
+        ok ? const Color(0xFFC2410C) : Colors.red.shade700,
+      );
+    }
+    await _loadLots();
+  }
+
+  /// Web "Mark Sold" lead modal — Final rate + "Confirm — Lot Sold" →
+  /// PATCH /v1/leads/{id} {status: dealDone, finalRate} (server marks the lot sold).
+  void _openLeadSold(Map<String, dynamic> lead) {
+    final prefill = lead['finalRate'] ?? lead['expectedRate'] ?? lead['pricePerUnit'];
+    final rateCtrl = TextEditingController(text: prefill is num && prefill > 0 ? '${prefill.round()}' : '');
+    var busy = false;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text(_t(en: 'Mark Sold', hi: 'बिका चिह्नित करें', mr: 'विकले नोंदवा'),
+              style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '${_t(en: 'Lot', hi: 'लॉट', mr: 'लॉट')}: ${strOf(lead, ['lotCrop'], '—')}'
+                '${lead['quantityQuintals'] is num ? ' · ${_t(en: 'Quantity', hi: 'मात्रा', mr: 'प्रमाण')}: ${lead['quantityQuintals']} q' : ''}',
+                style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF475569)),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: rateCtrl,
+                keyboardType: TextInputType.number,
+                decoration: farmerInputDeco(_t(
+                  en: 'Final rate you closed at (₹/q, optional)',
+                  hi: 'अंतिम दर (₹/q, वैकल्पिक)',
+                  mr: 'अंतिम दर (₹/q, ऐच्छिक)',
+                )),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(_t(en: 'Cancel', hi: 'रद्द', mr: 'रद्द करा'))),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFC2410C), foregroundColor: Colors.white),
+              onPressed: busy
+                  ? null
+                  : () async {
+                      setDlg(() => busy = true);
+                      final rate = int.tryParse(rateCtrl.text);
+                      Navigator.pop(ctx);
+                      await _setLeadStatus(lead, 'dealDone',
+                          finalRate: rate != null && rate > 0 ? rate : null);
+                    },
+              child: Text(_t(en: 'Confirm — Lot Sold', hi: 'पक्का — लॉट बिका', mr: 'नक्की — लॉट विकला')),
+            ),
+          ],
+        ),
       ),
     );
   }

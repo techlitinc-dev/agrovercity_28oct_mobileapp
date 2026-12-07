@@ -1,17 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../models/menu_tool_item.dart';
+import '../screens/ecosystem/ecosystem_router.dart';
 import '../theme/app_colors.dart';
 import 'menu_feature_views.dart';
 
 /// Opens the Agrovercity Menu Bottom Sheet modal matching `images_reference/menu/menu.png`.
-void showAgrovercityMenuSheet(BuildContext context, {String? initialSelectedId}) {
+void showAgrovercityMenuSheet(BuildContext context,
+    {String? initialSelectedId, String lang = 'mr'}) {
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
     builder: (ctx) => AgrovercityMenuSheet(
       initialSelectedId: initialSelectedId ?? 'shopping_mall',
+      lang: lang,
       onClose: () => Navigator.pop(ctx),
     ),
   );
@@ -20,11 +23,13 @@ void showAgrovercityMenuSheet(BuildContext context, {String? initialSelectedId})
 /// The Agrovercity Menu Sheet widget
 class AgrovercityMenuSheet extends StatefulWidget {
   final String initialSelectedId;
+  final String lang;
   final VoidCallback? onClose;
 
   const AgrovercityMenuSheet({
     super.key,
     this.initialSelectedId = 'shopping_mall',
+    this.lang = 'mr',
     this.onClose,
   });
 
@@ -46,7 +51,9 @@ class _AgrovercityMenuSheetState extends State<AgrovercityMenuSheet> {
       _selectedToolId = tool.id;
     });
 
-    // Launch the feature view modal with live 65.20.92.22:8000 integration
+    // Dedicated web-parity pages first (docs/01); legacy sheet as fallback
+    // for tiles not yet rebuilt.
+    if (openEcosystemFeature(context, tool.id, lang: widget.lang)) return;
     showMenuFeatureModal(context, tool);
   }
 

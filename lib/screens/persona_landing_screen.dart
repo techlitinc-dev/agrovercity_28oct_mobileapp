@@ -9,6 +9,8 @@ import '../widgets/persona_avatar.dart';
 import '../widgets/profile_switcher_sheet.dart';
 import '../widgets/profile_completion_badge.dart';
 import 'farmer_landing_screen.dart';
+import 'agri_market_seller/ams_router.dart';
+import 'woman_hub/woman_hub_router.dart';
 
 /// Generic stub landing screen for non-farmer personas.
 /// Lists the persona's finalized menu (from `finalized_app_features.xlsx`)
@@ -284,7 +286,19 @@ class _PersonaLandingScreenState extends State<PersonaLandingScreen> {
                 itemBuilder: (context, index) {
                   final item = items[index];
                   return InkWell(
-                    onTap: () => _showComingSoonSheet(item, persona),
+                    onTap: () {
+                      // Woman Hub tiles open their dedicated web-parity pages
+                      // (docs/03); other personas keep the stub sheet.
+                      if (persona.key == 'womenShg' &&
+                          openWomanHubFeature(context, item.title)) {
+                        return;
+                      }
+                      if (persona.key == 'agriMarketSeller' &&
+                          openAmsFeature(context, item.title)) {
+                        return;
+                      }
+                      _showComingSoonSheet(item, persona);
+                    },
                     borderRadius: BorderRadius.circular(16),
                     child: Container(
                       padding: const EdgeInsets.all(8),

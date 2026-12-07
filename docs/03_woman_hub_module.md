@@ -1,26 +1,28 @@
-# 03. Woman Hub Module (persona key: `womenShg`)
+# 03. Woman Hub Module (persona key: `womenHub` — canonical web ID; the app roster currently uses `womenShg`, see `gapmodule0.md`)
 
 Base URL: `http://65.20.92.22:8000`
 Swagger docs: `http://65.20.92.22:8000/docs#/`
 OpenAPI spec: `http://65.20.92.22:8000/openapi.json`
+
+> **Parity policy (docs/11 §Scope & Parity Policy):** when this module is built, every page/tab/option of the web Woman Hub (`/womenHub*`) must be mirrored 1:1 — verbatim labels per `docs/13` §8, same dialogs and API calls. Scope = the 4 features below (`mainfeatures.md` §3.7).
 
 **Status legend**
 - `[x]` = UI + API wired (live or with mock fallback)
 - `[~]` = stub only (UI placeholder added, "Coming Soon" sheet — endpoints listed below are the wiring targets)
 - `[ ]` = not started
 
-App entry: stub grid in `lib/screens/persona_landing_screen.dart` (menu in `lib/models/persona_menu.dart`).
+App entry: the `womenShg` persona tile opens `persona_landing_screen.dart`, whose Woman Hub menu is now exactly the **4 canonical tiles** (`lib/models/persona_menu.dart`, docs/13 §8 verbatim) — each opens a dedicated web-parity page under `lib/screens/woman_hub/` via `woman_hub_router.dart`. The 8 old out-of-scope stub tiles (demand board, orders, store, chat…) were removed per the "Out of frontend scope" list below. Dev routes: `/#/woman-hub`, `/#/wh-businesses`, `/#/wh-garden`, `/#/wh-enterprise`. Playwright suite: `test_woman_hub.py` (live CRUD cycles).
 
 **Labeling (mandatory):** feature names use the website's exact sidebar labels from `docs/13_web_canonical_labels.md` §8 (verbatim, as-is); the app renders these labels.
 
 ---
 
-**Active scope (frontend-active per `mainfeatures.md` §3.7):**
+**Active scope (frontend-active per `mainfeatures.md` §3.7) — all 4 implemented at web parity:**
 
-- [~] **Dashboard** — `GET /v1/women/dashboard`
-- [~] **My Business & Management** — `POST/GET /v1/women/businesses`, `GET/PUT/DELETE /v1/women/businesses/{business_id}`, `POST .../pause`, `POST .../resume`
-- [~] **Kitchen Garden Planner** — `GET/POST /v1/women/garden-plans`, `PUT /v1/women/garden-plans/{plan_id}`, `GET /v1/women/garden-templates`, `GET/POST /v1/women/garden-crops`, `POST /v1/women/garden-crops/{crop_id}/stage`, `POST .../yield`, `POST .../reminders`
-- [~] **Home Enterprise Income** — `GET/POST /v1/women/home-enterprise`, `POST /v1/women/home-enterprise/{line_id}/entries`, `POST .../expenses`, `GET /v1/women/home-enterprise/ledger`, `GET /v1/women/home-enterprise/graph`, `GET /v1/women/home-enterprise/export`
+- [x] **Dashboard** — `WomanHubDashboardPage` (`/womenHub` `DashboardView` parity): Indian calendar header (live Śaka label), **Kitchen garden growth stages** (Sowing · Sprout · Vegetative · Flowering · Harvest chips with counts + recent crops + "Open garden planner" link), **Total business** / **Enterprise profit total** cards (cross-links), **Customer khata** grid (Total revenue / Total profit / Cash received / Remaining payment — paise÷100), **Reminders (water / fertilizer)** with days-left — `GET /v1/women/dashboard`
+- [x] **My Business & Management** — `MyBusinessesPage` + per-business detail (`/womenHub/businesses` `MyBusinessesView` parity): businesses list with debounced "Search my businesses…", status chips (Active/Paused), **Pause/Resume** (`POST …/{id}/pause|resume`), **Edit**, **Delete** (confirm); business form (Business name*, Category "e.g. tiffin/dabba service, tailoring, pickle-papad", description, Service area, Working days "Mon-Sat", Working time "8:00-18:00", photo upload via `/v1/uploads`) → `POST/PUT /v1/women/businesses[/{id}]`; detail page: **Products (N)** CRUD (name*, Price ₹→paise, Stock) and **Customers (N)** khata (search "by name, phone or area…", name*/phone/area/note CRUD) with per-customer **records** (Sale / Payment received, date, amount ₹→paise, cost ₹ for sales, note; edit/delete) — feeds the dashboard khata totals
+- [x] **Kitchen Garden Planner** — `GardenPlannerPage` (`/womenHub/garden` `GardenPlannerView` parity): crops with the exact 5-stage tracker (sowing → sprout → vegetative → flowering → harvest, one-tap **Advance Stage** → `POST …/{id}/stage`), add/edit/delete crops (Crop name* "spinach, methi, tomato…", Nutrition tag, Season), **water / fertilizer reminders** (due-date picker → `POST …/reminders`, **Mark done** → `POST …/reminders/{rid}/done`), **Log yield** (`POST …/yield`), Indian-calendar line + garden templates section (empty server-side today) — `GET /v1/women/garden-crops`, `GET /v1/women/garden-templates`
+- [x] **Home Enterprise Income** — `EnterpriseIncomePage` (`/womenHub/enterprise` `EnterpriseIncomeView` parity): product lines (Product* "pickle, papad, ghee…", Quantity "20 jars", Price ₹, Monthly profit ₹ → paise), per-line **Monthly entry** (month, Revenue ₹, Cost ₹ → "profit = revenue − cost") and **Add expense** (note "jars & labels", Amount ₹ — server requires `month`, sent automatically; delete), **Ledger** with From/To + Apply (`GET …/ledger`), 4-tile totals (Revenue/Cost/Expenses/Total profit), **Profit graph (last 6 months)** (`GET …/graph`), **Export Ledger** (`GET …/export` → CSV download) — `GET/POST /v1/women/home-enterprise*`
 
 **Out of frontend scope** (not active on the web frontend per `mainfeatures.md` — endpoints kept as wiring references for a later phase, no UI planned now):
 

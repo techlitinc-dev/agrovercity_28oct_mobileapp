@@ -9,9 +9,39 @@ import 'screens/farmer_landing_screen.dart';
 import 'screens/user_profile_screen.dart';
 import 'screens/profile/user_details_screen.dart';
 import 'screens/profile/edit_profile_screen.dart';
-import 'screens/profile/ratings_reviews_screen.dart';
-import 'screens/profile/saved_following_screen.dart';
-import 'screens/profile/refer_earn_screen.dart';
+import 'screens/ecosystem/ads_promotions_page.dart';
+import 'screens/ecosystem/agri_market_page.dart';
+import 'screens/ecosystem/agri_news_page.dart';
+import 'screens/ecosystem/ai_analysis_page.dart';
+import 'screens/ecosystem/ai_crop_scanner_page.dart';
+import 'screens/ecosystem/climate_page.dart';
+import 'screens/ecosystem/courses_page.dart';
+import 'screens/ecosystem/coins_rewards_page.dart';
+import 'screens/ecosystem/government_schemes_page.dart';
+import 'screens/ecosystem/invite_earn_page.dart';
+import 'screens/ecosystem/land_records_page.dart';
+import 'screens/ecosystem/mall_orders_page.dart';
+import 'screens/ecosystem/mall_wishlist_page.dart';
+import 'screens/ecosystem/profit_loss_page.dart';
+import 'screens/ecosystem/ratings_center_page.dart';
+import 'screens/ecosystem/saved_following_page.dart';
+import 'screens/ecosystem/tree_plantation_page.dart';
+import 'screens/agri_market_seller/ams_coupons_page.dart';
+import 'screens/agri_market_seller/ams_dashboard_page.dart';
+import 'screens/agri_market_seller/ams_earnings_page.dart';
+import 'screens/agri_market_seller/ams_enquiries_page.dart';
+import 'screens/agri_market_seller/ams_insights_page.dart';
+import 'screens/agri_market_seller/ams_orders_page.dart';
+import 'screens/agri_market_seller/ams_products_page.dart';
+import 'screens/agri_market_seller/ams_quotations_page.dart';
+import 'screens/agri_market_seller/ams_reports_page.dart';
+import 'screens/agri_market_seller/ams_reviews_page.dart';
+import 'screens/agri_market_seller/ams_shop_profile_page.dart';
+import 'screens/agri_market_seller/ams_stock_page.dart';
+import 'screens/woman_hub/enterprise_income_page.dart';
+import 'screens/woman_hub/garden_planner_page.dart';
+import 'screens/woman_hub/my_businesses_page.dart';
+import 'screens/woman_hub/woman_hub_dashboard_page.dart';
 import 'screens/profile/document_vault_screen.dart';
 import 'screens/menu_screen.dart';
 import 'screens/profile_switcher_screen.dart';
@@ -75,11 +105,82 @@ class AgrovercityApp extends StatelessWidget {
       case '/edit-profile':
         return EditProfileScreen(user: _defaultUser);
       case '/ratings-reviews':
-        return const RatingsReviewsScreen();
+        return const RatingsCenterPage(lang: 'mr');
       case '/saved-following':
-        return const SavedFollowingScreen();
+        return const SavedFollowingPage(lang: 'mr');
       case '/refer-earn':
-        return const ReferEarnScreen();
+      case '/invite-earn':
+        return const InviteEarnPage(lang: 'mr');
+      case '/climate':
+        return const ClimatePage(lang: 'mr');
+      case '/government-schemes':
+      case '/schemes':
+        return const GovernmentSchemesPage(lang: 'mr');
+      case '/land-records':
+      case '/my-land-records':
+        return const LandRecordsPage(lang: 'mr');
+      case '/coins':
+      case '/coins-rewards':
+        return const CoinsRewardsPage(lang: 'mr');
+      case '/tree-plantation':
+        return const TreePlantationPage(lang: 'mr');
+      case '/ads':
+      case '/ads-promotions':
+        return const AdsPromotionsPage(lang: 'mr');
+      case '/pnl':
+      case '/profit-loss':
+        return const ProfitLossPage(lang: 'mr');
+      case '/news':
+      case '/agri-news':
+        return const AgriNewsPage(lang: 'mr');
+      case '/ai-analysis':
+        return const AiAnalysisPage(lang: 'mr');
+      case '/ai-scanner':
+      case '/crop-scanner':
+        return const AiCropScannerPage(lang: 'mr');
+      case '/agri-market':
+      case '/mall':
+        return const AgriMarketPage(lang: 'mr');
+      case '/mall-orders':
+        return const MallOrdersPage(lang: 'mr');
+      case '/mall-wishlist':
+        return const MallWishlistPage(lang: 'mr');
+      case '/courses':
+      case '/academy':
+        return const CoursesPage(lang: 'mr');
+      case '/woman-hub':
+        return const WomanHubDashboardPage(lang: 'mr');
+      case '/wh-businesses':
+        return const MyBusinessesPage(lang: 'mr');
+      case '/wh-garden':
+        return const GardenPlannerPage(lang: 'mr');
+      case '/wh-enterprise':
+        return const EnterpriseIncomePage(lang: 'mr');
+      case '/ams':
+      case '/ams-dashboard':
+        return const AmsDashboardPage(lang: 'mr');
+      case '/ams-shop':
+        return const AmsShopProfilePage(lang: 'mr');
+      case '/ams-products':
+        return const AmsProductsPage(lang: 'mr');
+      case '/ams-stock':
+        return const AmsStockPage(lang: 'mr');
+      case '/ams-orders':
+        return const AmsOrdersPage(lang: 'mr');
+      case '/ams-enquiries':
+        return const AmsEnquiriesPage(lang: 'mr');
+      case '/ams-quotations':
+        return const AmsQuotationsPage(lang: 'mr');
+      case '/ams-coupons':
+        return const AmsCouponsPage(lang: 'mr');
+      case '/ams-earnings':
+        return const AmsEarningsPage(lang: 'mr');
+      case '/ams-reviews':
+        return const AmsReviewsPage(lang: 'mr');
+      case '/ams-reports':
+        return const AmsReportsPage(lang: 'mr');
+      case '/ams-insights':
+        return const AmsInsightsPage(lang: 'mr');
       case '/document-vault':
         return const DocumentVaultScreen();
       case '/menu':

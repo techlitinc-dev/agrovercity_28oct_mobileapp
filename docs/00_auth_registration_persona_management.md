@@ -6,6 +6,8 @@ OpenAPI spec: `http://65.20.92.22:8000/openapi.json`
 
 Feature scope source: `mainfeatures.md` (finalized personas & frontend features)
 
+> **Parity policy (docs/11 §Scope & Parity Policy):** every web account/access flow (`mainfeatures.md` §2.1) and public surface (§2.4) is in app scope; the persona roster must match the **9 canonical IDs** (§1) exactly — app-side key mismatches and the missing `agriMarketSeller` are tracked in `gapmodule0.md`.
+
 **Status legend**
 - `[x]` = UI + API wired (live or with mock fallback)
 - `[~]` = stub only (UI placeholder added, "Coming Soon" sheet — endpoints listed below are the wiring targets)

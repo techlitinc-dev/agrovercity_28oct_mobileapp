@@ -7,6 +7,8 @@ Web app (feature parity reference): `http://65.20.92.22:5173/`
 
 Feature scope source: `mainfeatures.md` (finalized 9 personas + common features, derived from the web frontend code). Web surfaces outside that scope (Nursery, Exporter, Direct Buyer, Gaushala, Cold Storage, Superadmin, Agri Broker) are not tracked here.
 
+> **Parity policy (docs/11 §Scope & Parity Policy — mandatory):** every page/tab/option/flow of the website is in app scope for the `mainfeatures.md` §1–§3 features; §4 appendix surfaces are excluded; the farmer routed extras (Agri Export desk, Post to Buyers, Coins page) are excluded by product decision. The farmer module below is the reference implementation of this bar — build every other module the same way (verbatim labels per `docs/13`, same dialogs, same endpoints).
+
 **Status legend**
 - `[x]` = UI + API wired (live or with mock fallback)
 - `[~]` = stub only (UI placeholder added, "Coming Soon" sheet — endpoints listed below are the wiring targets)
@@ -48,39 +50,26 @@ Module-wise detail lives in the split files: `docs/00_auth_registration_persona_
 
 ## 1. Ecosystem Hub (common features — all personas)
 
-App entry: menu sheet (`lib/models/menu_tool_item.dart` → `lib/widgets/menu_feature_views.dart`) + profile screens.
+App entry: All Tools menu (`lib/models/menu_tool_item.dart` → `lib/widgets/agrovercity_menu_sheet.dart`) with **canonical ECOSYSTEM_ITEMS labels** (12 tiles renamed, "Advertiesment" typo fixed, Women Hub tile removed — it is a persona, not a hub). Every tile opens a **dedicated web-parity page** under `lib/screens/ecosystem/` via `ecosystem_router.dart`; Ratings & Reviews / Saved & Following / Invite & Earn are also repointed from the profile menu. Full per-hub detail in `docs/01_ecosystem_hub.md`; Playwright suites `test_ecosystem_batch_{a,b,c,d}.py`.
 
-- [x] **Agri Market** (tile "Shopping Mall")
-  - `GET /v1/products`, `GET /v1/products/{product_id}`, `GET/POST /v1/products/{product_id}/reviews`
-  - `GET /v1/dairy-products`, `POST /v1/dairy-products/{product_id}/order`
-  - `GET /v1/market/lots/browse`, `GET /v1/market/lots/{lot_id}`
-- [x] **Courses** — `GET /v1/courses`, `GET /v1/courses/recommendations`, `GET /v1/courses/{course_id}`, `POST /v1/courses/{course_id}/enroll`, `GET /v1/courses/{course_id}/learn`, `POST /v1/courses/{course_id}/lessons/{lesson_id}/progress`, `GET /v1/courses/my-learning`
-- [x] **Agriculture News & Audio** — `GET /v1/news`
+- [x] **Agri Market** — `AgriMarketPage` (web `/mall` is itself a "Coming Soon" placeholder — mirrored verbatim) + `MallOrdersPage` (cancel/invoice-PDF/reorder) + `MallWishlistPage` (Move to Cart/Remove) — `GET /v1/orders`, `POST /v1/orders/{id}/cancel|reorder`, `GET /v1/orders/{id}/invoice.pdf`, `GET /v1/wishlist`, `POST /v1/cart/items`, `DELETE /v1/wishlist/items/{id}`
+- [x] **Courses** — `CoursesPage` (Course Catalog: search/category/Free-Paid/enroll/save + **My Learning** with sub-pills **My Courses** (grouped continue/free/paid/awaiting/completed + progress bars), **Saved Courses**, **My Questions** (ask dialog, 4–1000 chars) and per-course **Chat with Instructor** → generic `ChatThreadPage` — the app's first in-app chat UI) — `GET /v1/courses`, `POST /v1/courses/{id}/enroll`, `POST/DELETE /v1/courses/{id}/save`, `GET /v1/courses/my-learning`, `GET /v1/courses/mine`, `GET /v1/courses/my-questions`, `POST /v1/courses/{id}/questions`, `POST /v1/courses/{id}/chat`, `GET/POST /v1/chat/rooms/{id}/messages`, `POST /v1/chat/rooms/{id}/read`
+- [x] **Agriculture News & Audio** — `AgriNewsPage` (6 tabs Agri News/Videos/Blogs/Live Channels/Expert Talks/Workshops; share, blog like/bookmark, Remind Me, Register Free, Enroll Free) — `GET /v1/{news|videos|blogs|channels|expert-talks|workshops|channels/schedule}`, `POST /v1/blogs/{id}/like|bookmark`, `POST /v1/expert-talks/{id}/register`, `POST /v1/workshops/{id}/enroll`, `POST /v1/channels/schedule/{id}/remind`
 - [x] **Payment & Transactions** (profile screen)
   - [ ] Wire real data: `GET /v1/payments/transactions`, `POST /v1/payments/order`, `POST /v1/payments/razorpay/order`, `POST /v1/payments/razorpay/verify`, `GET /v1/payments/{payment_id}/receipt.pdf`, `POST /v1/payments/{payment_id}/refund-request`
-- [x] **Ratings & Reviews** (profile screen)
-  - [ ] Wire real data: `POST /v1/ratings`, `GET /v1/ratings/mine`, `GET /v1/ratings/given`, `GET /v1/ratings/pending`, `POST /v1/ratings/{rating_id}/reply`
-- [x] **Saved & Following** (profile screen)
-  - [ ] Wire real data: `GET /v1/users/me/follows`, `POST/GET /v1/saved-searches`, `POST /v1/saved-searches/{search_id}/alerts`
-- [~] **AI Analysis** (web canonical label; doc previously "AI Advisor", app tile "AI Analytics" + farmer AI Bot sheet)
-  - `POST /v1/chatbot/messages`, `GET /v1/chatbot/history`, `GET /v1/chatbot/experts`, `POST /v1/chatbot/expert-handoff`, `GET/POST /v1/chatbot/expert-tickets/{ticket_id}/messages`
-  - `GET /v1/advisory/articles`, `GET /v1/advisory/pest-radar`, `POST /v1/ai-power/advisory/spray-window`, `GET /v1/ai-analysis`
-- [x] **Government Schemes** — `GET /v1/schemes`, `GET /v1/schemes/matches`, `GET /v1/schemes/{scheme_id}`, `POST /v1/schemes/{scheme_id}/apply`, `POST /v1/schemes/deadline-reminders`
-- [~] **Climate** (web canonical label; doc previously "Climate & Water", stub tile added)
-  - `GET /v1/weather`, `GET /v1/water/schedule`, `GET /v1/water/groundwater`, `GET /v1/water/canal-rotation`, `POST /v1/water/pmksy-calculator`
-  - `GET /v1/climate/carbon-potential`, `GET /v1/climate/resilient-varieties`, `POST /v1/climate/enrollments`
-- [x] **My Land Records (7/12)** — `GET /v1/land-records/search`, `GET /v1/land-records/{record_id}/pdf`, `POST /v1/land-records/{record_id}/import`
-- [x] **My Diary** — `GET/POST /v1/diary/entries`, `PUT/DELETE /v1/diary/entries/{entry_id}`, `POST /v1/diary/entries/{entry_id}/photos`, `POST /v1/diary/receipt-scan`, `GET /v1/diary/analytics/summary`, `GET /v1/diary/report`
-- [x] **AI Crop Scanner** — `POST /v1/advisory/disease-scan`, `GET /v1/advisory/disease-scans`, `DELETE /v1/advisory/disease-scans/{scan_id}`
-- [x] **Tree Plantation** — `GET /v1/tree/biofuel`, `GET /v1/tree/schemes`, `GET /v1/tree/species-suitability`, `POST /v1/tree/plantations`, `GET /v1/tree/plantations/mine`, `POST /v1/tree/plantations/{plantation_id}/logs`, `POST /v1/tree/carbon/estimate`, `GET /v1/tree/ngos`, `POST /v1/tree/ngos/{ngo_id}/sapling-request`
-- [x] **Invite & Earn** (tile "Refer & Earn") — `GET /v1/referrals/summary`, `POST /v1/referrals/invite`, `GET /v1/referrals`
-- [x] **Ads & Promotions** (tile "Advertisement") — `GET /v1/ads/active`, `POST /v1/ads`, `GET /v1/ads/mine`, `GET /v1/ads/{ad_id}/analytics`, `POST /v1/ads/{ad_id}/click`, `POST /v1/ads/{ad_id}/impression`
-- [x] **Profit & Loss** — `GET /v1/pnl/dashboard`, `GET /v1/pnl/summary`, `GET /v1/pnl/crops`, `POST /v1/pnl/crops/{crop_id}/expenses`, `POST /v1/pnl/break-even`, `GET /v1/pnl/report.pdf`
-- [x] **Coins & Rewards** (tile "Coins & Rewards") — `GET /v1/gamification/status`, `GET /v1/gamification/ledger`, `GET /v1/gamification/rewards`, `POST /v1/gamification/redeem`, `GET /v1/gamification/leaderboard`
-- [~] **Women Hub** (stub tile added → points to Women Hub persona module)
-  - Discovery side: `GET /v1/women-hub/businesses`, `GET /v1/women-hub/businesses/{business_id}`, `POST /v1/women-hub/businesses/{business_id}/orders`, `POST /v1/women-hub/businesses/{business_id}/enquiries`, `GET /v1/women-hub/orders`
-
----
+- [x] **Ratings & Reviews** — `RatingsCenterPage` (Pending/Received/Given tabs, Rate-now modal, reply flow) — `GET /v1/ratings/pending|mine|given`, `POST /v1/ratings`, `POST /v1/ratings/{id}/reply`
+- [x] **Saved & Following** — `SavedFollowingPage` (Saved Items/Followed People/Saved Searches/Alerts tabs) — `GET /v1/users/me/saved`, `DELETE /v1/users/me/saved/{kind}/{refId}`, `GET /v1/users/me/follows`, `DELETE /v1/users/{id}/follow`, `GET/DELETE /v1/saved-searches*`, `GET/DELETE /v1/customer/product-alerts*`
+- [x] **AI Analysis** — `AiAnalysisPage` (overall tiles + priority suggestions) — `GET /v1/ai-analysis?persona=`
+- [x] **Government Schemes** — `GovernmentSchemesPage` (matched cards + Apply Now + State & National Agri Portals) — `GET /v1/schemes`, `GET /v1/schemes/portals`, `POST /v1/schemes/{id}/apply`
+- [x] **Climate** — `ClimatePage` (Optimal Spray Window + Micro-Climate advice) — `GET /v1/water/schedule`
+- [x] **My Land Records (7/12)** — `LandRecordsPage` (Gat/District search, record tiles, 7/12 PDF, Import to Profile) — `GET /v1/land-records/search`, `GET /v1/land-records/{id}/pdf`, `POST /v1/land-records/{id}/import`
+- [x] **My Diary** — `FarmDiaryPage` deep pass (Edit entry via `PUT /v1/diary/entries/{id}`, Attach photo via upload + `POST /v1/diary/entries/{id}/photos`; P&L tiles + 8 entry types already existed)
+- [x] **AI Crop Scanner** — `AiCropScannerPage` (upload canvas, Plot ID, multipart scan, retake gate, action protocol, Previous Scans) — `POST /v1/advisory/disease-scan` (image+plotId), `GET /v1/advisory/disease-scans`; farmer AI Doctor desk stays separate
+- [x] **Tree Plantation** — `TreePlantationPage` (4 tabs, search, bookmarks, My Sapling Requests, Request Free Saplings sheet) — `GET /v1/tree/{articles|ngos|biofuel|care-guides}`, `GET /v1/tree/sapling-requests/mine`, `GET /v1/tree/plantations/mine`, `POST /v1/tree/ngos/{id}/sapling-request`
+- [x] **Invite & Earn** — `InviteEarnPage` (stat cards, invite-code banner + Copy, Send Direct Invite whatsapp/sms, Referred Farmers) — `GET /v1/referrals/summary`, `POST /v1/referrals/invite`
+- [x] **Ads & Promotions** — `AdsPromotionsPage` (stats, My Campaigns with Pause/Resume/Delete + CTR, Launch New Campaign form) — `GET /v1/ads/mine`, `POST /v1/ads`, `PUT/DELETE /v1/ads/{id}`
+- [x] **Profit & Loss** — `ProfitLossPage` (income/expense/net cards, Crop-wise Economics, Break-even Calculator — server schema `{totalCost, expectedYieldQuintals}`→`minSafePricePerQuintal`, Diary Analytics, Add Crop Expense, Season Report PDF) — `GET /v1/pnl/summary`, `GET /v1/pnl/crops`, `POST /v1/pnl/break-even`, `POST /v1/pnl/crops/{id}/expenses`, `GET /v1/pnl/report.pdf`, `GET /v1/diary/analytics/summary`
+- [x] **Coins & Rewards** — `CoinsRewardsPage` (4 tabs Wallet & Ledger/Rewards Store/Invite & Earn/Leaderboard, Redeem) — `GET /v1/gamification/{status|ledger|rewards|leaderboard}`, `POST /v1/gamification/redeem`
 
 ## 2. Farmer Module (persona key: `farmer`)
 
@@ -101,55 +90,44 @@ App entry: `lib/screens/farmer_landing_screen.dart` — every tile pushes a dedi
 - [x] **My Produce / माझे उत्पादन** (web canonical label; app tile + page title aligned) — `MyProducePage` — web `ProduceLotsView` parity incl. the full **Post New Produce Lot** form (crop search via crops-suggest, variety, quantity, 4 quality grades, expected price, village/taluka, harvest date, pickup gate, produce photo upload → `LotRequest`; KYC-gated server-side with the web's KYC message) — `POST/GET /v1/market/lots`, `GET /v1/market/lots/{lot_id}`, `PUT /v1/market/lots/{lot_id}`, `POST /v1/market/lots/{lot_id}/submit-for-review`, `POST /v1/market/lots/{lot_id}/mark-sold`, `POST /v1/market/lots/{lot_id}/relist`, `GET /v1/market/lots/{lot_id}/offers`, `POST /v1/offers/{offer_id}/accept`, `POST /v1/offers/{offer_id}/reject`, `GET /v1/reference/crops-suggest`, `POST /v1/uploads`
 - [x] **Vyapari Requirements / व्यापारी मागण्या** (`VyapariRequirementsPage`, tabs Matches your crops / All requirements / My Applications (N) — web `BuyerDemandsView` parity: filter toolbar Crop/District/supply basis/Min q/Max q/supply date → `GET /v1/demands/browse`; applications with Browse requirements + status chips All/Submitted/Contacted/Deal completed/Closed → `GET /v1/leads/mine?filter=received&source=demand`, withdraw via `PATCH /v1/leads/{id}`)
   - Browse demands: `GET /v1/demands/browse` + `GET /v1/demands/matches` (farmer-facing boards; `GET /v1/broker/buyer-requirements` is broker-role only), apply via `POST /v1/leads` + `GET /v1/leads/mine`, respond via deals: `GET /v1/farmer/deals`, `POST /v1/farmer/deals/{deal_id}/accept`, `POST /v1/farmer/deals/{deal_id}/respond`, `GET/POST /v1/farmer/deals/{deal_id}/messages`
-- [x] **Rent Land** (`RentLandPage`, tabs Browse Land / My Needs / My Leases)
-  - Browse: `GET /v1/land/listings` (farmer-facing; `/v1/land/requirements/browse` is landlord-only), post needs: `POST /v1/land/requirements` (KYC-gated), `GET /v1/land/requirements/mine`
-  - Lease flow: `POST /v1/land/lease-requests`, `GET /v1/land/lease-requests/mine`, `GET /v1/land/leases`, `POST /v1/land/leases/{lease_id}/payments`
-- [x] **My Connections** (`MyConnectionsPage`)
-  - `GET /v1/farmer/deals`, `GET /v1/leads/mine` (sent/received — web `MyConnectionsView` parity), `GET /v1/users/me/follows`, chat rooms via `POST /v1/broker/deals/{deal_id}/chat-room`
+- [x] **Rent Land** (`RentLandPage`, tabs Find Farm Land / My Land Requests (N)) — web `/farmer/land` (`FarmlandView`) parity: KYC banner; filter toolbar → server query (district, acres, maxRent, irrigated, availableFrom, sort: latest/rentAsc/rentDesc/area/available); listing cards verbatim (Verified Landlord / Land Docs Verified, "N acres · village", "location · by landlord", ₹ /acre/year | /year total, Water, Available From "Ask landlord", "… · Lease duration flexible"); View Details sheet (disclaimer, full grid, 7-point inspection checklist + LAND_DIRECT_CONNECT_TERMS verbatim); Send Interest modal (duration/start date/crop/rent+unit/message/terms → KYC-gated); requests chips All/Pending/Contacted/Deal Completed/Declined / Withdrawn; Create Land Request modal → requirements cards with Landlord Responses + Close; Withdraw / Update Outcome (stillInContact/dealDone/didNotHappen/withdrawn + final terms) / Rate landlord (`bookingKind: land_lease`) / Report (6 categories). Old Browse Land / My Needs / My Leases tabs (Pay Rent) removed for parity — leases stay in the API layer for the landlord module.
+  - `GET /v1/land/listings`, `POST /v1/land/lease-requests`, `GET /v1/land/lease-requests/mine`, `POST /v1/land/lease-requests/{request_id}/outcome`, `POST/GET /v1/land/requirements(/mine)`, `DELETE /v1/land/requirements/{requirement_id}`, `POST /v1/land/reports`, `POST /v1/ratings` (`/v1/land/requirements/browse` is landlord-only; `GET /v1/land/leases` + `POST .../payments` remain available for the landlord module)
+- [x] **My Connections** (`MyConnectionsPage`) — web `/farmer/connections` (`MyConnectionsView`) parity: a connection IS a lead — merged received+sent list (deduped, newest first), web `otherParty` resolution (buyerContact/farmerContact via `farmerId == me`), status labels Submitted/In contact/Deal completed/Did not happen/Withdrawn/Rejected, Call/WhatsApp (`url_launcher` from `phoneDigits`/`whatsappDigits`), Chat (chatRoomId; in-app chat pending), Update Outcome dialog (contacted/dealDone+finalRate/dismissed), farmer-only **Farm Land / जमीन भाडे** section (lease requests + responded requirements, hidden when empty, shared `land_connection_dialogs.dart`), KYC banner. Old deals-based Trade Partners / Following sections removed.
+  - `GET /v1/leads/mine?filter=received|sent`, `PATCH /v1/leads/{lead_id}` `{status, finalRate?}`, `GET /v1/land/lease-requests/mine`, `GET /v1/land/requirements/mine`, `POST /v1/land/lease-requests/{id}/outcome`, `POST /v1/ratings`, `POST /v1/land/reports`
 - [x] **Mandi Prices** (`MandiPricesPage`, tabs Prices (N) / My Alerts (N)) — web `/farmer/mandi` parity: meta strip (Reported · District · Source · Records · Refresh), district + Apply, commodity search, All mandis/varieties/grades filters, sort (Highest/Lowest modal, A–Z), watchlist star toggle + per-row watch/alert actions, My Price Alerts CRUD — `GET /v1/mandi/live`, `GET /v1/mandi/live/filters`, `POST /v1/mandi/live/refresh`, `GET/POST/DELETE /v1/mandi/watchlist*`, `GET/POST/DELETE /v1/price-alerts*`, `GET /v1/mandi/prices`, `GET /v1/mandi/prices/history`, `GET /v1/mandi/compare`, `GET /v1/mandi/forecast`
-- [x] **Book Vehicle** (`BookVehiclePage` + `TransportBookingDetailPage`, status chips All/Ongoing/Upcoming/Previous/Cancelled)
-  - `POST /v1/transport/fare-estimate` (indicative local estimate while the server fare table is unseeded), `POST/GET /v1/transport/bookings`, `GET/PATCH /v1/transport/bookings/{booking_id}`, `GET /v1/transport/bookings/{booking_id}/pod-otp`, `POST /v1/transport/bookings/{booking_id}/confirm-delivery`, `POST /v1/transport/bookings/{booking_id}/cancel`
+- [x] **Book Vehicle** (`BookVehiclePage` + `TransportBookingDetailPage`) — web `/farmer/transport` (`TransportBookingView`) parity: 3 option cards (Post a Transport Requirement / Book for a Produce Lot → `MyProducePage(pickForTransport)` + per-lot Book Transport with `sourceLotId` prefill / Request a Specific Transporter → directory sheet + direct request with `transporterId`); demand modal verbatim (saved-address pickup, packaging options, rate-card vehicle picker + capacity line, date ≥ today, Urgent pin, notes, DIRECT_CONNECT_TERMS_TEXT; server enforces crop+qty); My Transport Trips (N) with counted chips (web status grouping) + share link (`POST …/share`) + cancel; My Posted Requirements (N) with Applications → accept-bid (terms+MPIN) → contact reveal, cancel-load (cancelled stay listed); My Load Templates (N) repeat/delete. Old fare-estimate form removed (`/v1/transport/fare-estimate` kept in the API layer).
+  - `POST /v1/transport/loads`, `GET /v1/transport/loads/mine`, `POST /v1/transport/loads/{id}/accept-bid`, `POST /v1/transport/loads/{id}/cancel`, `GET /v1/transport/load-templates`, `POST /v1/transport/load-templates/{id}/repeat`, `DELETE /v1/transport/load-templates/{id}`, `GET /v1/transport/directory`, `GET /v1/transport/vehicles`, `GET /v1/addresses`, `POST/GET /v1/transport/bookings`, `POST /v1/transport/bookings/{booking_id}/cancel`, `POST /v1/transport/bookings/{booking_id}/share`, `GET /v1/transport/bookings/{booking_id}/pod-otp`, `POST /v1/transport/bookings/{booking_id}/confirm-delivery`
 - [⛔] **Agri Export desk** — web-only routed extra (`/farmer/export/*`); removed from the app (no sidebar entry on the web) — endpoints remain documented: `GET /v1/exporter/opportunities`, `POST /v1/exporter/rfqs/{rfq_id}/applications`, `GET /v1/exporter/applications/mine`, `GET /v1/exporter/connections/mine`, `GET/PUT /v1/exporter/readiness/mine`
 - [⛔] **Post to Buyers** — web-only routed extra (`/farmer/post-to-buyers`); removed from the app — reuses `POST/GET /v1/market/lots`
 - [⛔] **Coins page** — web-only routed extra (`/farmer/coins`); removed from the app — the cockpit **Coins & Rewards** overview card stays as a display-only live balance from `GET /v1/gamification/status`
 
 ---
 
-## 3. Woman Hub Module (persona key: `womenShg`)
+## 3. Woman Hub Module (persona key: `womenHub` — canonical; app roster key `womenShg`)
 
-App entry: stub grid in `lib/screens/persona_landing_screen.dart` (menu in `lib/models/persona_menu.dart`).
+App entry: `womenShg` persona tile → `persona_landing_screen.dart` with exactly the **4 canonical tiles** (docs/13 §8) → dedicated pages under `lib/screens/woman_hub/` via `woman_hub_router.dart`. Out-of-scope stubs (demand board, orders, store, chat…) removed per docs/03. Dev routes `/#/woman-hub`, `/#/wh-businesses`, `/#/wh-garden`, `/#/wh-enterprise`; Playwright suite `test_woman_hub.py` (live CRUD cycles, all `/v1/women/*` ungated).
 
-- [~] **Dashboard** — `GET /v1/women/dashboard`
-- [~] **My Business & Management** — `POST/GET /v1/women/businesses`, `GET/PUT/DELETE /v1/women/businesses/{business_id}`, `POST .../pause`, `POST .../resume`
-- [~] **Kitchen Garden Planner** — `GET/POST /v1/women/garden-plans`, `PUT /v1/women/garden-plans/{plan_id}`, `GET /v1/women/garden-templates`, `GET/POST /v1/women/garden-crops`, `POST /v1/women/garden-crops/{crop_id}/stage`, `POST .../yield`, `POST .../reminders`
-- [~] **Home Enterprise Income** — `GET/POST /v1/women/home-enterprise`, `POST /v1/women/home-enterprise/{line_id}/entries`, `POST .../expenses`, `GET /v1/women/home-enterprise/ledger`, `GET /v1/women/home-enterprise/graph`, `GET /v1/women/home-enterprise/export`
-- [~] **Requirements / Demand Board** — `GET /v1/women-hub/businesses`, `GET /v1/women-hub/enquiries`, `POST /v1/women/businesses/enquiries/{enquiry_id}/respond`
-- [~] **My Orders & Track** — `GET /v1/women-hub/orders`, `POST /v1/women-hub/orders/{order_id}/cancel`, seller side `GET /v1/women/businesses/{business_id}/orders`, `POST /v1/women/businesses/orders/{order_id}/status`
-- [~] **My Seller Store** — `POST /v1/women/businesses/{business_id}/products`, `PUT/DELETE .../products/{product_id}`, `GET/POST .../customers`, `POST .../customers/{customer_id}/records`
-- [~] **Discover Woman Hub Businesses** — `GET /v1/women-hub/businesses`, `GET /v1/women-hub/businesses/{business_id}`, `POST .../rate`
-- [~] **Business Profile / Store** — `GET/PUT /v1/women/businesses/{business_id}`
-- [~] **Post Buy Demand** — `POST /v1/women-hub/businesses/{business_id}/enquiries`, `POST /v1/women-hub/businesses/{business_id}/orders`
-- [~] **Post Requirement** — same demand-board endpoints (`/v1/women-hub/enquiries`)
-- [~] **Chat** — enquiry threads (`/v1/women/businesses/{business_id}/enquiries`); generic chat-room endpoints where available
+- [x] **Dashboard** — `WomanHubDashboardPage` (Indian calendar, 5 garden stage chips + recent crops, Total business / Enterprise profit cards, Customer khata 4 tiles, water/fertilizer reminders) — `GET /v1/women/dashboard`
+- [x] **My Business & Management** — `MyBusinessesPage` + detail (search, pause/resume, edit/delete; form incl. photo upload; Products CRUD; Customers khata CRUD + search; per-customer sale/payment records feeding the khata totals) — `GET/POST/PUT/DELETE /v1/women/businesses*`, `POST .../pause|resume`, `.../products*`, `.../customers*`, `.../customers/{cid}/records*`
+- [x] **Kitchen Garden Planner** — `GardenPlannerPage` (5-stage tracker with one-tap advance, crop CRUD, water/fertilizer reminders + mark-done, yield log, templates) — `GET/POST/PUT/DELETE /v1/women/garden-crops*`, `POST .../stage|yield|reminders|reminders/{rid}/done`, `GET /v1/women/garden-templates`
+- [x] **Home Enterprise Income** — `EnterpriseIncomePage` (product lines, monthly entries "profit = revenue − cost", expenses with server-required `month`, From/To ledger, 6-month profit graph, CSV export) — `GET/POST /v1/women/home-enterprise*`, `GET .../ledger|graph|export`, `DELETE .../expenses/{id}`
 
----
+## 4. Agri Market Seller Module (persona key: `agriMarketSeller` — now in the app roster)
 
-## 4. Agri Market Seller Module (persona key: `seller`, tile title "Vyapari")
+App entry: `agriMarketSeller` persona tile → `persona_landing_screen.dart` with the **12 canonical tiles** (8 sidebar + 4 routed extras) → dedicated pages under `lib/screens/agri_market_seller/` via `ams_router.dart`. Dev routes `/#/ams-*`; Playwright suite `test_agri_market_seller.py` (live CRUD). The dedicated `/v1/agri-market-seller/*` family is used (per the web app), plus `POST/DELETE /v1/my-products` for the product create/delete (web ProductsView parity).
 
-App entry: stub grid in `lib/screens/persona_landing_screen.dart`.
-
-- [~] **Dashboard** (web canonical label; doc previously "Seller Dashboard") — `GET /v1/seller/dashboard`, `GET /v1/seller/cashflow`, `GET /v1/seller/forecast`
-- [~] **Shop Profile** (web canonical label; doc previously "Seller Profile & Shop KYC") — `GET/PUT /v1/seller/profile` + common KYC (`/v1/kyc/*`)
-- [~] **My Products** (web canonical label; doc previously "My Products / Inventory") — `POST/GET /v1/seller/products`, `PUT /v1/seller/products/{product_id}`
-- [~] **Stock Management** — `GET/POST /v1/seller/stock`, `POST /v1/seller/stock/{stock_id}/adjust`, `POST /v1/seller/stock/from-purchase/{purchase_id}`
-- [~] **Orders Received** — `GET /v1/seller/orders`, `PATCH /v1/seller/orders/{order_id}/status`, `POST/GET /v1/seller/bulk-orders`
-- [~] **Offers & Discounts** — `POST /v1/seller/rates`, `PATCH /v1/seller/rates/{rate_id}`, `GET /v1/seller/rates/my`
-- [~] **Enquiry Management** — `GET /v1/seller/buyers`, `GET /v1/seller/buyer-directory`
-- [~] **Quotation Management** — procurement quotes: `GET/POST /v1/seller/procurement`, `POST /v1/seller/procurement/{lot_id}/pay`, `POST /v1/seller/procurement/{lot_id}/payment-status`, `GET /v1/seller/procurement/mine`
-- [~] **Bulk Pricing & Product Variants** — `POST /v1/seller/rates` (tiered rates), `POST/GET /v1/seller/bulk-orders`
-- [~] **Sales Reports** — `POST/GET /v1/seller/sales`, `GET /v1/seller/sales/{sale_id}/invoice.pdf`, `GET /v1/seller/settlements`, `GET /v1/seller/gst-reports`, `GET /v1/seller/tds-statements`, `GET /v1/seller/ledgers`
-
----
+- [x] **Dashboard** — `AmsDashboardPage` (revenue/orders/products, Alerts low/out-of-stock, Ad performance, Orders by status) — `GET /v1/agri-market-seller/dashboard`
+- [x] **Shop Profile** — `AmsShopProfilePage` (form with IFSC validation + documents; Added seller profiles directory with "Your shop") — `GET/PUT …/shop`, `GET …/shops`
+- [x] **My Products** — `AmsProductsPage` (New product form with price≤MRP validation; stock chips; delete) — `POST/DELETE /v1/my-products[/{id}]`, `GET …/products`
+- [x] **Stock Management** — `AmsStockPage` (in/out/adjust entries + reason, low-stock alerts, movements) — `GET …/stock`, `POST …/stock/entries`, `GET …/stock/movements`
+- [x] **Orders Received** — `AmsOrdersPage` (status buckets, Accept/Reject/Pack/Ship actions, dispatch form) — `GET …/orders`, `POST …/orders/{id}/action`, `PUT …/orders/{id}/dispatch`
+- [x] **Enquiry Management** — `AmsEnquiriesPage` (search + date filters, respond, convert) — `GET …/enquiries`, `POST …/enquiries/{id}/respond|convert`
+- [x] **Quotation Management** — `AmsQuotationsPage` (New quotation form, search + dates, price math) — `GET/POST …/quotations`
+- [x] **Offers & Discounts** — `AmsCouponsPage` (coupon create + per-product offer pricing) — `GET/POST …/coupons`, `PUT …/products/{id}/pricing`
+- [x] **Earnings** — `AmsEarningsPage` (revenue/commission/net payout + history) — `GET …/earnings`
+- [x] **Reviews** — `AmsReviewsPage` (respond with moderation note) — `GET …/reviews`, `POST …/reviews/{id}/respond`
+- [x] **Reports** — `AmsReportsPage` (revenue/discounts/cancellations/returns, top products, status breakdown, monthly) — `GET …/reports/sales`
+- [x] **Insights** — `AmsInsightsPage` (demand forecast unlock note, pricing suggestions, sales insights) — `GET …/insights`
 
 ## 5. Farm Landlord Module (persona key: `landlord`)
 

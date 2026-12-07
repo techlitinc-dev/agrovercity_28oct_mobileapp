@@ -26,7 +26,7 @@ class MenuToolItem {
     MenuToolItem(
       id: 'shopping_mall',
       marathiTitle: 'शॉपिंग मॉल',
-      englishTitle: 'Shopping Mall',
+      englishTitle: 'Agri Market',
       icon: Icons.shopping_cart_rounded,
       iconBgColor: Color(0xFFE0F2E9),
       iconColor: Color(0xFF1E7B44),
@@ -46,7 +46,7 @@ class MenuToolItem {
     MenuToolItem(
       id: 'news_audio',
       marathiTitle: 'न्यूज & ऑडिओ',
-      englishTitle: 'News & audio',
+      englishTitle: 'Agriculture News & Audio',
       icon: Icons.headset_mic_rounded,
       iconBgColor: Color(0xFFFCE4EC),
       iconColor: Color(0xFFC2185B),
@@ -58,7 +58,7 @@ class MenuToolItem {
     MenuToolItem(
       id: 'tree_plantation',
       marathiTitle: 'वृक्षारोपण हब',
-      englishTitle: 'Tree Plantation Hub',
+      englishTitle: 'Tree Plantation',
       icon: Icons.park_rounded,
       iconBgColor: Color(0xFFE8F5E9),
       iconColor: Color(0xFF2E7D32),
@@ -68,7 +68,7 @@ class MenuToolItem {
     MenuToolItem(
       id: 'kisan_coins',
       marathiTitle: 'किसान कॉइन्स',
-      englishTitle: 'Kisan Coins',
+      englishTitle: 'Coins & Rewards',
       icon: Icons.currency_rupee_rounded,
       iconBgColor: Color(0xFFFFF8E1),
       iconColor: Color(0xFFFFA000),
@@ -78,7 +78,7 @@ class MenuToolItem {
     MenuToolItem(
       id: 'refer_earn',
       marathiTitle: 'रेफर & अर्न',
-      englishTitle: 'Refer & Earn',
+      englishTitle: 'Invite & Earn',
       icon: Icons.group_add_rounded,
       iconBgColor: Color(0xFFEDE7F6),
       iconColor: Color(0xFF673AB7),
@@ -88,7 +88,7 @@ class MenuToolItem {
     MenuToolItem(
       id: 'govt_schemes',
       marathiTitle: 'शासकीय योजना',
-      englishTitle: 'Govt Schemes',
+      englishTitle: 'Government Schemes',
       icon: Icons.account_balance_rounded,
       iconBgColor: Color(0xFFE0F7FA),
       iconColor: Color(0xFF0277BD),
@@ -100,7 +100,7 @@ class MenuToolItem {
     MenuToolItem(
       id: 'satbara_land',
       marathiTitle: '7/12 जमीन अभिलेख',
-      englishTitle: '7/12 Land Records',
+      englishTitle: 'My Land Records (7/12)',
       icon: Icons.description_rounded,
       iconBgColor: Color(0xFFE0F2F1),
       iconColor: Color(0xFF00897B),
@@ -120,7 +120,7 @@ class MenuToolItem {
     MenuToolItem(
       id: 'diary',
       marathiTitle: 'डायरी',
-      englishTitle: 'Diary',
+      englishTitle: 'My Diary',
       icon: Icons.edit_note_rounded,
       iconBgColor: Color(0xFFE1F5FE),
       iconColor: Color(0xFF0288D1),
@@ -132,7 +132,7 @@ class MenuToolItem {
     MenuToolItem(
       id: 'advertisement',
       marathiTitle: 'जाहिरात',
-      englishTitle: 'Advertiesment',
+      englishTitle: 'Ads & Promotions',
       icon: Icons.campaign_rounded,
       iconBgColor: Color(0xFFEDE7F6),
       iconColor: Color(0xFF7E57C2),
@@ -142,7 +142,7 @@ class MenuToolItem {
     MenuToolItem(
       id: 'ai_analytics',
       marathiTitle: 'AI ॲनालिटिक्स',
-      englishTitle: 'AI Analytics',
+      englishTitle: 'AI Analysis',
       icon: Icons.auto_graph_rounded,
       iconBgColor: Color(0xFFE0F7FA),
       iconColor: Color(0xFF0097A7),
@@ -152,7 +152,7 @@ class MenuToolItem {
     MenuToolItem(
       id: 'ai_scanner',
       marathiTitle: 'AI स्कॅनर',
-      englishTitle: 'AI scanner',
+      englishTitle: 'AI Crop Scanner',
       icon: Icons.document_scanner_rounded,
       iconBgColor: Color(0xFFE8EAF6),
       iconColor: Color(0xFF3F51B5),
@@ -164,22 +164,12 @@ class MenuToolItem {
     MenuToolItem(
       id: 'climate_water',
       marathiTitle: 'Climate & Water',
-      englishTitle: 'Climate & Water',
+      englishTitle: 'Climate',
       icon: Icons.water_drop_rounded,
       iconBgColor: Color(0xFFE1F5FE),
       iconColor: Color(0xFF0288D1),
       endpoint: '/v1/weather',
       description: 'Live weather radar, rainfall forecast, water budget & irrigation advisory for your farm',
-    ),
-    MenuToolItem(
-      id: 'women_hub',
-      marathiTitle: 'Women Hub',
-      englishTitle: 'Women Hub',
-      icon: Icons.diversity_3_rounded,
-      iconBgColor: Color(0xFFFCE4EC),
-      iconColor: Color(0xFFD81B60),
-      endpoint: '/v1/women-hub/businesses',
-      description: 'Women-led rural businesses, self-help groups, home enterprises & marketplace',
     ),
   ];
 }

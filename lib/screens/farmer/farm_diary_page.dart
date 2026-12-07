@@ -8,6 +8,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../services/api_service.dart';
 import 'farmer_page_common.dart';
 
@@ -100,16 +101,22 @@ class _FarmDiaryPageState extends State<FarmDiaryPage> {
     }
   }
 
-  void _showAddEntryDialog() {
-    String type = 'expense';
-    String category = _categoriesByType['expense']!.first;
-    String tradeType = 'buy';
-    final titleCtrl = TextEditingController();
-    final cropCtrl = TextEditingController();
-    final partyCtrl = TextEditingController();
-    final amountCtrl = TextEditingController(text: '2500');
-    final notesCtrl = TextEditingController();
-    DateTime date = DateTime.now();
+  void _showAddEntryDialog([Map<String, dynamic>? existing]) {
+    final editing = existing != null;
+    String type = editing ? strOf(existing, ['type'], 'expense') : 'expense';
+    if (!_entryTypes.containsKey(type)) type = 'expense';
+    String category = strOf(existing ?? {}, ['category'],
+        _categoriesByType[type]!.first);
+    String tradeType = strOf(existing ?? {}, ['tradeType'], 'buy');
+    final titleCtrl = TextEditingController(text: strOf(existing ?? {}, ['title']));
+    final cropCtrl = TextEditingController(text: strOf(existing ?? {}, ['cropName', 'crop']));
+    final partyCtrl = TextEditingController(text: strOf(existing ?? {}, ['party']));
+    final amountCtrl = TextEditingController(
+        text: existing != null && existing['amount'] is num
+            ? '${(existing['amount'] as num).round()}'
+            : '2500');
+    final notesCtrl = TextEditingController(text: strOf(existing ?? {}, ['notes']));
+    DateTime date = DateTime.tryParse(strOf(existing ?? {}, ['date'])) ?? DateTime.now();
 
     showDialog(
       context: context,
@@ -124,7 +131,9 @@ class _FarmDiaryPageState extends State<FarmDiaryPage> {
 
           return AlertDialog(
             title: Text(
-              _t(en: 'Add Diary Entry', hi: 'डायरी प्रविष्टि जोड़ें', mr: 'डायरी नोंद जोडा'),
+              editing
+                  ? _t(en: 'Edit Diary Entry', hi: 'डायरी प्रविष्टि संपादित करें', mr: 'डायरी नोंद संपादित करा')
+                  : _t(en: 'Add Diary Entry', hi: 'डायरी प्रविष्टि जोड़ें', mr: 'डायरी नोंद जोडा'),
               style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 16),
             ),
             content: SingleChildScrollView(
@@ -240,7 +249,13 @@ class _FarmDiaryPageState extends State<FarmDiaryPage> {
                   };
                   Navigator.pop(ctx);
                   try {
-                    await ApiService.createDiaryEntry(payload);
+                    if (editing) {
+                      final ok = await ApiService.updateDiaryEntry(
+                          strOf(existing, ['id', 'entryId']), payload);
+                      if (!ok) throw ApiException('Could not update the entry');
+                    } else {
+                      await ApiService.createDiaryEntry(payload);
+                    }
                     if (mounted) {
                       farmerToast(
                         context,
@@ -386,6 +401,33 @@ class _FarmDiaryPageState extends State<FarmDiaryPage> {
     );
   }
 
+  /// Web `handlePhotoUpload` — upload → POST /v1/diary/entries/{id}/photos.
+  Future<void> _attachPhoto(Map<String, dynamic> e) async {
+    final id = strOf(e, ['id', 'entryId']);
+    final picked = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1600);
+    if (picked == null) return;
+    setState(() => _busyId = id);
+    try {
+      final bytes = await picked.readAsBytes();
+      final url = await ApiService.uploadAvatarImage(bytes: bytes, filename: picked.name);
+      final ok = await ApiService.addDiaryEntryPhotos(id, [url]);
+      if (mounted) {
+        farmerToast(
+          context,
+          ok
+              ? _t(en: 'Photo attached to entry #$id.', hi: 'प्रविष्टि #$id से फोटो जोड़ा गया।', mr: 'नोंद #$id ला फोटो जोडला.')
+              : _t(en: 'Could not attach the photo.', hi: 'फोटो नहीं जोड़ा जा सका।', mr: 'फोटो जोडता आला नाही.'),
+          ok ? const Color(0xFF16A34A) : const Color(0xFFDC2626),
+        );
+      }
+      if (ok) await _load();
+    } on ApiException catch (err) {
+      if (mounted) farmerToast(context, err.message, const Color(0xFFDC2626));
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
+  }
+
   Widget _entryCard(Map<String, dynamic> e) {
     final id = strOf(e, ['id', 'entryId']);
     final type = strOf(e, ['type']);
@@ -446,13 +488,36 @@ class _FarmDiaryPageState extends State<FarmDiaryPage> {
               const SizedBox(height: 4),
               busy
                   ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF94A3B8)))
-                  : IconButton(
-                      onPressed: () => _deleteEntry(e),
-                      tooltip: 'Delete entry',
-                      visualDensity: VisualDensity.compact,
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                      icon: const Icon(Icons.delete_outline_rounded, size: 16, color: Color(0xFF94A3B8)),
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          onPressed: () => _attachPhoto(e),
+                          tooltip: 'Attach photo',
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                          icon: const Icon(Icons.add_a_photo_outlined, size: 15, color: Color(0xFF94A3B8)),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton(
+                          onPressed: () => _showAddEntryDialog(e),
+                          tooltip: 'Edit entry',
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                          icon: const Icon(Icons.edit_outlined, size: 15, color: Color(0xFF94A3B8)),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton(
+                          onPressed: () => _deleteEntry(e),
+                          tooltip: 'Delete entry',
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                          icon: const Icon(Icons.delete_outline_rounded, size: 16, color: Color(0xFF94A3B8)),
+                        ),
+                      ],
                     ),
             ],
           ),

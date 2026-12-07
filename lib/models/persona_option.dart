@@ -113,6 +113,16 @@ class PersonaOption {
       iconBgColor: Color(0xFFFFF3E0),
       endpoint: '/v1/users/me/profiles/vyapari/activate',
     ),
+    PersonaOption(
+      key: 'agriMarketSeller',
+      title: 'Agri Market Seller',
+      marathiTitle: 'ॲग्री मार्केट विक्रेता (Agri Market Seller)',
+      subtitle: 'ई-मार्केट दुकान, प्रोडक्ट व स्टॉक, ऑर्डर, कोटेशन व कूपन्स',
+      icon: Icons.shopping_bag_rounded,
+      iconColor: Color(0xFFF57C00),
+      iconBgColor: Color(0xFFFFF3E0),
+      endpoint: '/v1/users/me/profiles/agriMarketSeller/activate',
+    ),
   ];
 
   static PersonaOption findByKey(String? key) {

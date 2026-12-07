@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart' show MediaType;
 import '../models/user_model.dart';
@@ -90,27 +91,33 @@ class ApiService {
 
   static String? _marketAccessToken;
 
-  /// Retrieves a market token (persona: 'vyapari') specifically for APMC live Mandi data access.
-  /// Backend endpoint /v1/mandi/live enforces Market Trader roles (vyapari/broker/seller).
+  /// Retrieves a market token specifically for APMC live Mandi data access.
+  /// Backend endpoint /v1/mandi/live enforces Market Trader roles
+  /// (vyapari/broker/seller); the server dropped the 'vyapari' quick-login
+  /// persona (Dec-2026), so try each market persona until one works.
   static Future<String> ensureMarketAuth() async {
     if (_marketAccessToken != null && _marketAccessToken!.isNotEmpty) {
       return _marketAccessToken!;
     }
-    try {
-      final response = await http.post(
-        Uri.parse('$baseUrl/v1/auth/quick-login'),
-        headers: _headers,
-        body: jsonEncode({'persona': 'vyapari', 'mpin': '1234'}),
-      ).timeout(const Duration(milliseconds: 3000));
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        final token = data['accessToken'] as String?;
-        if (token != null && token.isNotEmpty) {
-          _marketAccessToken = token;
-          return token;
+    for (final persona in ['vyapari', 'broker', 'seller']) {
+      try {
+        final response = await http
+            .post(
+              Uri.parse('$baseUrl/v1/auth/quick-login'),
+              headers: _headers,
+              body: jsonEncode({'persona': persona, 'mpin': '1234'}),
+            )
+            .timeout(const Duration(milliseconds: 3000));
+        if (response.statusCode == 200) {
+          final data = jsonDecode(response.body);
+          final token = data['accessToken'] as String?;
+          if (token != null && token.isNotEmpty) {
+            _marketAccessToken = token;
+            return token;
+          }
         }
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
     return await ensureAuth();
   }
 
@@ -1635,6 +1642,7 @@ class ApiService {
     required int stars,
     required String comment,
     List<String> tags = const [],
+    String? targetRole = 'farmer',
   }) async {
     final token = await ensureAuth();
     try {
@@ -1649,7 +1657,7 @@ class ApiService {
           'bookingId': bookingId,
           'stars': stars,
           'comment': comment,
-          'targetRole': 'farmer',
+          'targetRole': ?targetRole,
           'tags': tags,
         }),
       );
@@ -3151,6 +3159,8 @@ class ApiService {
     double? minAcres,
     double? maxRent,
     bool? irrigated,
+    String? availableFrom,
+    String? sort,
   }) async {
     final token = await ensureAuth();
     try {
@@ -3160,6 +3170,10 @@ class ApiService {
       if (minAcres != null) params['acres'] = '$minAcres';
       if (maxRent != null) params['maxRent'] = '$maxRent';
       if (irrigated != null) params['irrigated'] = '$irrigated';
+      if (availableFrom != null && availableFrom.isNotEmpty) {
+        params['availableFrom'] = availableFrom;
+      }
+      if (sort != null && sort.isNotEmpty && sort != 'latest') params['sort'] = sort;
       final res = await http
           .get(
             Uri.parse('$baseUrl/v1/land/listings')
@@ -3186,6 +3200,8 @@ class ApiService {
     double? maxRentPerAcrePerYear,
     int durationMonths = 12,
     String intendedCrop = '',
+    String neededFrom = '',
+    bool? irrigated,
     String notes = '',
   }) async {
     final token = await ensureAuth();
@@ -3202,6 +3218,8 @@ class ApiService {
               'maxRentPerAcrePerYear': ?maxRentPerAcrePerYear,
               'durationMonths': durationMonths,
               'intendedCrop': intendedCrop,
+              if (neededFrom.isNotEmpty) 'neededFrom': neededFrom,
+              'irrigated': ?irrigated,
               'notes': notes,
               'termsAccepted': true,
             }),
@@ -3246,6 +3264,8 @@ class ApiService {
     String message = '',
     String intendedCrop = '',
     double? offeredRentRupees,
+    String? offeredRentUnit,
+    String proposedStartDate = '',
   }) async {
     final token = await ensureAuth();
     try {
@@ -3259,6 +3279,9 @@ class ApiService {
               'message': message,
               'intendedCrop': intendedCrop,
               'offeredRentRupees': ?offeredRentRupees,
+              'offeredRentUnit': ?offeredRentUnit,
+              if (proposedStartDate.isNotEmpty)
+                'proposedStartDate': proposedStartDate,
               'termsAccepted': true,
             }),
           )
@@ -3293,6 +3316,93 @@ class ApiService {
       }
     } catch (_) {}
     return [];
+  }
+
+  /// 9e-2. User-reported lease outcome — POST /v1/land/lease-requests/{id}/outcome
+  /// outcome: stillInContact | dealDone | didNotHappen | withdrawn
+  static Future<void> recordLeaseOutcome(
+    String requestId, {
+    required String outcome,
+    String notes = '',
+    String finalStartDate = '',
+    String finalEndDate = '',
+    double? finalRentRupees,
+    String? finalRentUnit,
+  }) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/land/lease-requests/$requestId/outcome'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({
+              'outcome': outcome,
+              if (notes.isNotEmpty) 'notes': notes,
+              if (finalStartDate.isNotEmpty) 'finalStartDate': finalStartDate,
+              if (finalEndDate.isNotEmpty) 'finalEndDate': finalEndDate,
+              'finalRentRupees': ?finalRentRupees,
+              'finalRentUnit': ?finalRentUnit,
+            }),
+          )
+          .timeout(const Duration(milliseconds: 4000));
+      if (res.statusCode == 200 || res.statusCode == 201) return;
+      throw _parseError(jsonDecode(res.body), res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not update outcome — please try again');
+    }
+  }
+
+  /// 9e-3. Close my land requirement — DELETE /v1/land/requirements/{id}
+  static Future<void> closeLandRequirement(String requirementId) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .delete(
+            Uri.parse('$baseUrl/v1/land/requirements/$requirementId'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(milliseconds: 4000));
+      if (res.statusCode == 200 || res.statusCode == 204) return;
+      throw _parseError(jsonDecode(res.body), res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not close the land request — please try again');
+    }
+  }
+
+  /// 9e-4. Report an issue on a land connection — POST /v1/land/reports
+  /// category: falseListing | ownershipConcern | conduct | paymentDispute |
+  /// landCondition | other
+  static Future<void> reportLandIssue({
+    required String targetUserId,
+    String requestId = '',
+    required String category,
+    String details = '',
+  }) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/land/reports'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({
+              'targetUserId': targetUserId,
+              if (requestId.isNotEmpty) 'requestId': requestId,
+              'category': category,
+              if (details.isNotEmpty) 'details': details,
+            }),
+          )
+          .timeout(const Duration(milliseconds: 4000));
+      if (res.statusCode == 200 || res.statusCode == 201) return;
+      throw _parseError(jsonDecode(res.body), res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not send the report — please try again');
+    }
   }
 
   /// 9f. My active leases — GET /v1/land/leases
@@ -3439,6 +3549,7 @@ class ApiService {
     String commodity = '',
     double? weightQuintals,
     String notes = '',
+    String transporterId = '',
   }) async {
     final token = await ensureAuth();
     try {
@@ -3455,7 +3566,8 @@ class ApiService {
               if (pickupTime.isNotEmpty) 'pickupTime': pickupTime,
               if (commodity.isNotEmpty) 'commodity': commodity,
               'weightQuintals': ?weightQuintals,
-              'notes': notes,
+              if (notes.isNotEmpty) 'notes': notes,
+              if (transporterId.isNotEmpty) 'transporterId': transporterId,
               'termsAccepted': true,
             }),
           )
@@ -3571,6 +3683,1868 @@ class ApiService {
     }
   }
 
+  /// 11h. Vehicle rate card — GET /v1/transport/vehicles (web `transport.vehicles`).
+  static Future<List<Map<String, dynamic>>> getTransportVehicles() async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/v1/transport/vehicles'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(milliseconds: 2500));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map && data['data'] is List) {
+          return List<Map<String, dynamic>>.from(data['data']);
+        }
+        if (data is List) return List<Map<String, dynamic>>.from(data);
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /// 11i. Verified transporter directory — GET /v1/transport/directory
+  /// (Option C discovery; contacts unlock only after the transporter accepts).
+  static Future<List<Map<String, dynamic>>> getTransportDirectory() async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/v1/transport/directory'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(milliseconds: 4000));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map && data['data'] is List) {
+          return List<Map<String, dynamic>>.from(data['data']);
+        }
+        if (data is List) return List<Map<String, dynamic>>.from(data);
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /// 11j. Post a transport requirement to the board — POST /v1/transport/loads
+  /// (web `transport.createLoad`, OpenLoadCreateRequest).
+  static Future<Map<String, dynamic>> createTransportLoad({
+    required String pickupLocation,
+    required String dropLocation,
+    String crop = '',
+    double? quantityQuintals,
+    String packaging = 'Gunny Bags',
+    String preferredVehicleType = '',
+    required String pickupDate,
+    String pickupTime = '',
+    double? targetFare,
+    String notes = '',
+    bool urgent = false,
+    String sourceLotId = '',
+  }) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/transport/loads'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({
+              'pickupLocation': pickupLocation,
+              'dropLocation': dropLocation,
+              if (crop.isNotEmpty) 'crop': crop,
+              'quantityQuintals': ?quantityQuintals,
+              'packaging': packaging,
+              if (preferredVehicleType.isNotEmpty && preferredVehicleType != 'Any')
+                'preferredVehicleType': preferredVehicleType,
+              'pickupDate': pickupDate,
+              if (pickupTime.isNotEmpty) 'pickupTime': '$pickupDate' 'T$pickupTime:00',
+              'targetFare': ?targetFare,
+              if (notes.isNotEmpty) 'notes': notes,
+              'urgent': urgent,
+              if (sourceLotId.isNotEmpty) 'sourceLotId': sourceLotId,
+              'termsAccepted': true,
+            }),
+          )
+          .timeout(const Duration(milliseconds: 6000));
+      final data = jsonDecode(res.body);
+      if ((res.statusCode == 200 || res.statusCode == 201) && data is Map) {
+        return Map<String, dynamic>.from(data);
+      }
+      throw _parseError(data, res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not post the requirement — please try again');
+    }
+  }
+
+  /// 11k. My posted transport requirements with applications —
+  /// GET /v1/transport/loads/mine
+  static Future<List<Map<String, dynamic>>> getMyTransportLoads() async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/v1/transport/loads/mine'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(milliseconds: 3000));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map && data['data'] is List) {
+          return List<Map<String, dynamic>>.from(data['data']);
+        }
+        if (data is List) return List<Map<String, dynamic>>.from(data);
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /// 11l. Cancel an open transport requirement —
+  /// POST /v1/transport/loads/{id}/cancel
+  static Future<void> cancelTransportLoad(String loadId,
+      {String reason = 'Cancelled by farmer'}) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/transport/loads/$loadId/cancel'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({'reason': reason}),
+          )
+          .timeout(const Duration(milliseconds: 4000));
+      if (res.statusCode == 200 || res.statusCode == 201) return;
+      throw _parseError(jsonDecode(res.body), res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not cancel the requirement — please try again');
+    }
+  }
+
+  /// 11m. Accept a transporter's application —
+  /// POST /v1/transport/loads/{loadId}/accept-bid (MPIN-gated). Returns the
+  /// contact-reveal payload.
+  static Future<Map<String, dynamic>> acceptTransportBid(
+    String loadId,
+    String bidId, {
+    String? mpin,
+  }) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/transport/loads/$loadId/accept-bid'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({
+              'bidId': bidId,
+              'termsAccepted': true,
+              if (mpin != null && mpin.isNotEmpty) 'mpin': mpin,
+            }),
+          )
+          .timeout(const Duration(milliseconds: 6000));
+      final data = jsonDecode(res.body);
+      if ((res.statusCode == 200 || res.statusCode == 201) && data is Map) {
+        return Map<String, dynamic>.from(data);
+      }
+      throw _parseError(data, res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not accept the application — please try again');
+    }
+  }
+
+  /// 11n. My saved load templates — GET /v1/transport/load-templates
+  static Future<List<Map<String, dynamic>>> getLoadTemplates() async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/v1/transport/load-templates'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(milliseconds: 2500));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map && data['data'] is List) {
+          return List<Map<String, dynamic>>.from(data['data']);
+        }
+        if (data is List) return List<Map<String, dynamic>>.from(data);
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /// 11o. Repost a template as a fresh load —
+  /// POST /v1/transport/load-templates/{id}/repeat
+  static Future<void> repeatLoadTemplate(
+    String templateId, {
+    required String pickupDate,
+    double? targetFare,
+  }) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/transport/load-templates/$templateId/repeat'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({
+              'pickupDate': pickupDate,
+              'targetFare': ?targetFare,
+            }),
+          )
+          .timeout(const Duration(milliseconds: 5000));
+      if (res.statusCode == 200 || res.statusCode == 201) return;
+      throw _parseError(jsonDecode(res.body), res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not repost the template — please try again');
+    }
+  }
+
+  /// 11p. Delete a load template — DELETE /v1/transport/load-templates/{id}
+  static Future<void> deleteLoadTemplate(String templateId) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .delete(
+            Uri.parse('$baseUrl/v1/transport/load-templates/$templateId'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(milliseconds: 4000));
+      if (res.statusCode == 200 || res.statusCode == 204) return;
+      throw _parseError(jsonDecode(res.body), res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not delete the template — please try again');
+    }
+  }
+
+  /// 11q. Share a trip's live tracking — POST /v1/transport/bookings/{id}/share
+  /// Returns the payload containing the share token.
+  static Future<Map<String, dynamic>> shareTransportBooking(String bookingId) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/transport/bookings/$bookingId/share'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({}),
+          )
+          .timeout(const Duration(milliseconds: 4000));
+      final data = jsonDecode(res.body);
+      if ((res.statusCode == 200 || res.statusCode == 201) && data is Map) {
+        return Map<String, dynamic>.from(data);
+      }
+      throw _parseError(data, res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not create the tracking link — please try again');
+    }
+  }
+
+  /// 11r. Saved addresses for pickup prefill — GET /v1/addresses
+  static Future<List<Map<String, dynamic>>> getSavedAddresses() async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/v1/addresses'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(milliseconds: 2500));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map && data['data'] is List) {
+          return List<Map<String, dynamic>>.from(data['data']);
+        }
+        if (data is List) return List<Map<String, dynamic>>.from(data);
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  // ==========================================
+  // ECOSYSTEM HUB (docs/01) — Batch A
+  // ==========================================
+
+  /// E1. Climate page — GET /v1/water/schedule (web `water.schedule()`;
+  /// the view reads sprayWindow/sprayAdvice from the first record).
+  static Future<Map<String, dynamic>> getWaterSchedule() async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/v1/water/schedule'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(milliseconds: 3000));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final list = data is Map ? data['data'] : data;
+        if (list is List && list.isNotEmpty && list.first is Map) {
+          return Map<String, dynamic>.from(list.first as Map);
+        }
+        if (data is Map && data['data'] is Map) {
+          return Map<String, dynamic>.from(data['data'] as Map);
+        }
+      }
+    } catch (_) {}
+    return {};
+  }
+
+  /// E2. State & National Agri Portals — GET /v1/schemes/portals
+  static Future<List<Map<String, dynamic>>> getSchemePortals() async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/v1/schemes/portals'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(milliseconds: 2500));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map && data['data'] is List) {
+          return List<Map<String, dynamic>>.from(data['data']);
+        }
+        if (data is List) return List<Map<String, dynamic>>.from(data);
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /// E3. Apply to a scheme — POST /v1/schemes/{id}/apply
+  static Future<void> applyToScheme(String schemeId) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/schemes/$schemeId/apply'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({}),
+          )
+          .timeout(const Duration(milliseconds: 4000));
+      if (res.statusCode == 200 || res.statusCode == 201) return;
+      throw _parseError(jsonDecode(res.body), res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not submit the application — please try again');
+    }
+  }
+
+  /// E4. Full referral summary payload — GET /v1/referrals/summary (raw:
+  /// referralCode, shareLink, stats, milestones, referred list).
+  static Future<Map<String, dynamic>> getReferralSummaryRaw() async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/v1/referrals/summary'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(milliseconds: 3000));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map) return Map<String, dynamic>.from(data);
+      }
+    } catch (_) {}
+    return {};
+  }
+
+  /// E5. Direct invite — POST /v1/referrals/invite {phone, channel}
+  static Future<void> sendReferralInvite({
+    required String phone,
+    String channel = 'whatsapp',
+  }) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/referrals/invite'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({'phone': phone, 'channel': channel}),
+          )
+          .timeout(const Duration(milliseconds: 4000));
+      if (res.statusCode == 200 || res.statusCode == 201) return;
+      throw _parseError(jsonDecode(res.body), res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not send the invite — please try again');
+    }
+  }
+
+  /// E6. 7/12 record search — GET /v1/land-records/search
+  /// (web params: surveyNumber, district; empty = preloaded imports).
+  static Future<List<Map<String, dynamic>>> searchLandRecordsWeb({
+    String surveyNumber = '',
+    String district = '',
+  }) async {
+    final token = await ensureAuth();
+    try {
+      final params = <String, String>{};
+      if (surveyNumber.isNotEmpty) params['surveyNumber'] = surveyNumber;
+      if (district.isNotEmpty) params['district'] = district;
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/v1/land-records/search')
+                .replace(queryParameters: params.isEmpty ? null : params),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(milliseconds: 4000));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map && data['data'] is List) {
+          return List<Map<String, dynamic>>.from(data['data']);
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /// E7. 7/12 PDF — GET /v1/land-records/{id}/pdf (raw bytes for download).
+  static Future<Uint8List?> downloadLandRecordPdf(String recordId) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/v1/land-records/$recordId/pdf'),
+            headers: {'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
+        return res.bodyBytes;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// E8. Import a 7/12 record — POST /v1/land-records/{id}/import
+  static Future<void> importLandRecord(String recordId) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/land-records/$recordId/import'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({}),
+          )
+          .timeout(const Duration(milliseconds: 4000));
+      if (res.statusCode == 200 || res.statusCode == 201) return;
+      throw _parseError(jsonDecode(res.body), res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not import the record — please try again');
+    }
+  }
+
+  /// E9. Saved items raw — GET /v1/users/me/saved (kind/refId/title/createdAt).
+  static Future<List<Map<String, dynamic>>> getSavedItemsRaw() async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/v1/users/me/saved'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(milliseconds: 2500));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map && data['data'] is List) {
+          return List<Map<String, dynamic>>.from(data['data']);
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /// E10. Followed people raw — GET /v1/users/me/follows
+  static Future<List<Map<String, dynamic>>> getFollowsRaw() async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/v1/users/me/follows'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(milliseconds: 2500));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final list = data is Map ? (data['items'] ?? data['data']) : data;
+        if (list is List) return List<Map<String, dynamic>>.from(list);
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /// E11. Unfollow uses the existing `unfollowUser` (DELETE /v1/users/{id}/follow).
+
+  /// E12. Saved searches — GET /v1/saved-searches
+  static Future<List<Map<String, dynamic>>> getSavedSearches() async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/v1/saved-searches'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(milliseconds: 2500));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map && data['data'] is List) {
+          return List<Map<String, dynamic>>.from(data['data']);
+        }
+        if (data is List) return List<Map<String, dynamic>>.from(data);
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /// E13. Delete a saved search — DELETE /v1/saved-searches/{id}
+  static Future<bool> deleteSavedSearch(String searchId) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .delete(
+            Uri.parse('$baseUrl/v1/saved-searches/$searchId'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(milliseconds: 3000));
+      return res.statusCode == 200 || res.statusCode == 204;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// E14. Product alerts — GET /v1/customer/product-alerts
+  static Future<List<Map<String, dynamic>>> getProductAlerts() async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/v1/customer/product-alerts'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(milliseconds: 2500));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final list = data is Map ? (data['items'] ?? data['data']) : data;
+        if (list is List) return List<Map<String, dynamic>>.from(list);
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /// E15. Remove a product alert — DELETE /v1/customer/product-alerts/{productId}
+  static Future<bool> removeProductAlert(String productId) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .delete(
+            Uri.parse('$baseUrl/v1/customer/product-alerts/$productId'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(milliseconds: 3000));
+      return res.statusCode == 200 || res.statusCode == 204;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// E16. Pending rating prompts — GET /v1/ratings/pending
+  static Future<List<Map<String, dynamic>>> getPendingRatings() async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/v1/ratings/pending'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(milliseconds: 2500));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final list = data is Map ? (data['data'] ?? data['items']) : data;
+        if (list is List) return List<Map<String, dynamic>>.from(list);
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /// E17. Ratings received raw — GET /v1/ratings/mine
+  /// ({average, count, trustTier, recent[]}).
+  static Future<Map<String, dynamic>> getRatingsMineRaw() async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/v1/ratings/mine'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(milliseconds: 2500));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map) return Map<String, dynamic>.from(data);
+      }
+    } catch (_) {}
+    return {};
+  }
+
+  /// E18. Ratings given raw — GET /v1/ratings/given
+  static Future<List<Map<String, dynamic>>> getRatingsGivenRaw() async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/v1/ratings/given'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(milliseconds: 2500));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final list = data is Map ? (data['items'] ?? data['data']) : data;
+        if (list is List) return List<Map<String, dynamic>>.from(list);
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /// E19. Reply to a received review — POST /v1/ratings/{id}/reply
+  static Future<void> replyToRating(String ratingId, String reply) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/ratings/$ratingId/reply'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({'reply': reply}),
+          )
+          .timeout(const Duration(milliseconds: 4000));
+      if (res.statusCode == 200 || res.statusCode == 201) return;
+      throw _parseError(jsonDecode(res.body), res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not post the reply — please try again');
+    }
+  }
+
+  // ==========================================
+  // ECOSYSTEM HUB (docs/01) — Batch B
+  // ==========================================
+
+  static Future<dynamic> _getJson(String path,
+      {Duration timeout = const Duration(milliseconds: 3000)}) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .get(Uri.parse('$baseUrl$path'),
+              headers: {..._headers, 'Authorization': 'Bearer $token'})
+          .timeout(timeout);
+      if (res.statusCode == 200) return jsonDecode(res.body);
+    } catch (_) {}
+    return null;
+  }
+
+  static List<Map<String, dynamic>> _listOf(dynamic data,
+      [List<String> keys = const ['data', 'items']]) {
+    if (data is List) return List<Map<String, dynamic>>.from(data.whereType<Map>());
+    if (data is Map) {
+      for (final k in keys) {
+        if (data[k] is List) {
+          return List<Map<String, dynamic>>.from((data[k] as List).whereType<Map>());
+        }
+      }
+    }
+    return [];
+  }
+
+  /// E20. Coins & Rewards — GET /v1/gamification/status (raw)
+  static Future<Map<String, dynamic>> getGamificationStatusRaw() async {
+    final d = await _getJson('/v1/gamification/status');
+    return d is Map ? Map<String, dynamic>.from(d) : {};
+  }
+
+  /// E21. Coin Ledger — GET /v1/gamification/ledger
+  static Future<List<Map<String, dynamic>>> getGamificationLedger() async =>
+      _listOf(await _getJson('/v1/gamification/ledger'), ['data', 'items', 'ledger']);
+
+  /// E22. Rewards catalog — GET /v1/gamification/rewards
+  static Future<List<Map<String, dynamic>>> getGamificationRewards() async =>
+      _listOf(await _getJson('/v1/gamification/rewards'), ['data', 'items', 'rewards']);
+
+  /// E23. Leaderboard — GET /v1/gamification/leaderboard
+  static Future<List<Map<String, dynamic>>> getGamificationLeaderboard() async =>
+      _listOf(await _getJson('/v1/gamification/leaderboard'), ['data', 'items', 'leaderboard']);
+
+  /// E24. Redeem a reward — POST /v1/gamification/redeem
+  static Future<void> redeemGamificationReward(String rewardId) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/gamification/redeem'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({'rewardId': rewardId}),
+          )
+          .timeout(const Duration(milliseconds: 4000));
+      if (res.statusCode == 200 || res.statusCode == 201) return;
+      throw _parseError(jsonDecode(res.body), res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not redeem the reward — please try again');
+    }
+  }
+
+  /// E25. Tree Plantation tab feeds — GET /v1/tree/{articles|ngos|biofuel|care-guides}?q=
+  static Future<List<Map<String, dynamic>>> getTreeFeed(String kind, {String q = ''}) async {
+    final path = switch (kind) {
+      'ngos' => '/v1/tree/ngos',
+      'biofuel' => '/v1/tree/biofuel',
+      'care' => '/v1/tree/care-guides',
+      _ => '/v1/tree/articles',
+    };
+    final qs = q.isNotEmpty ? '?q=${Uri.encodeQueryComponent(q)}' : '';
+    return _listOf(await _getJson('$path$qs'),
+        ['data', 'items', 'articles', 'ngos', 'crops', 'guides']);
+  }
+
+  /// E26. My sapling requests — GET /v1/tree/sapling-requests/mine
+  static Future<List<Map<String, dynamic>>> getMySaplingRequests() async =>
+      _listOf(await _getJson('/v1/tree/sapling-requests/mine'));
+
+  /// E27. My plantations — GET /v1/tree/plantations/mine
+  static Future<List<Map<String, dynamic>>> getMyPlantations() async =>
+      _listOf(await _getJson('/v1/tree/plantations/mine'));
+
+  /// E28. Request free saplings — POST /v1/tree/ngos/{id}/sapling-request
+  static Future<void> requestTreeSaplings(
+    String ngoId, {
+    String species = '',
+    int quantity = 1,
+    String purpose = 'boundary-plantation',
+  }) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/tree/ngos/$ngoId/sapling-request'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({
+              if (species.isNotEmpty) 'species': species,
+              'quantity': quantity,
+              'purpose': purpose,
+            }),
+          )
+          .timeout(const Duration(milliseconds: 4000));
+      if (res.statusCode == 200 || res.statusCode == 201) return;
+      throw _parseError(jsonDecode(res.body), res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not send the sapling request — please try again');
+    }
+  }
+
+  /// E29. My ad campaigns — GET /v1/ads/mine
+  static Future<List<Map<String, dynamic>>> getMyAds() async =>
+      _listOf(await _getJson('/v1/ads/mine'), ['data', 'items', 'ads']);
+
+  /// E30. Launch an ad campaign — POST /v1/ads
+  static Future<void> createAd({
+    required String title,
+    required String headline,
+    String description = '',
+    String bannerUrl = '',
+    required String targetType,
+    String targetId = '',
+    required num budgetRupees,
+  }) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/ads'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({
+              'title': title,
+              'headline': headline,
+              'description': description,
+              'bannerUrl': bannerUrl,
+              'targetType': targetType,
+              'targetId': targetId,
+              'budgetRupees': budgetRupees,
+            }),
+          )
+          .timeout(const Duration(milliseconds: 5000));
+      if (res.statusCode == 200 || res.statusCode == 201) return;
+      throw _parseError(jsonDecode(res.body), res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not launch the campaign — please try again');
+    }
+  }
+
+  /// E31. Pause/resume a campaign — PUT /v1/ads/{id} {status}
+  static Future<void> updateAdStatus(String adId, String status) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .put(
+            Uri.parse('$baseUrl/v1/ads/$adId'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({'status': status}),
+          )
+          .timeout(const Duration(milliseconds: 4000));
+      if (res.statusCode == 200) return;
+      throw _parseError(jsonDecode(res.body), res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not update the campaign — please try again');
+    }
+  }
+
+  /// E32. Delete a campaign — DELETE /v1/ads/{id}
+  static Future<void> deleteAd(String adId) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .delete(
+            Uri.parse('$baseUrl/v1/ads/$adId'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(milliseconds: 4000));
+      if (res.statusCode == 200 || res.statusCode == 204) return;
+      throw _parseError(jsonDecode(res.body), res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not delete the campaign — please try again');
+    }
+  }
+
+  /// E33. P&L summary — GET /v1/pnl/summary
+  static Future<Map<String, dynamic>> getPnlSummary() async {
+    final d = await _getJson('/v1/pnl/summary');
+    return d is Map ? Map<String, dynamic>.from(d) : {};
+  }
+
+  /// E34. Crop-wise economics — GET /v1/pnl/crops
+  static Future<List<Map<String, dynamic>>> getPnlCrops() async =>
+      _listOf(await _getJson('/v1/pnl/crops'), ['data', 'items', 'crops']);
+
+  /// E35. Diary analytics — GET /v1/diary/analytics/summary
+  static Future<Map<String, dynamic>> getDiaryAnalyticsSummary() async {
+    final d = await _getJson('/v1/diary/analytics/summary');
+    return d is Map ? Map<String, dynamic>.from(d) : {};
+  }
+
+  /// E36. Break-even calculator — POST /v1/pnl/break-even
+  /// Server schema (BreakEvenIn): {totalCost, expectedYieldQuintals} →
+  /// {minSafePricePerQuintal} (differs from the web's field names).
+  static Future<Map<String, dynamic>> computeBreakEven({
+    required num totalCost,
+    required num expectedYieldQuintals,
+  }) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/pnl/break-even'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({
+              'totalCost': totalCost,
+              'expectedYieldQuintals': expectedYieldQuintals,
+            }),
+          )
+          .timeout(const Duration(milliseconds: 5000));
+      final data = jsonDecode(res.body);
+      if ((res.statusCode == 200 || res.statusCode == 201) && data is Map) {
+        return Map<String, dynamic>.from(data);
+      }
+      throw _parseError(data, res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not compute break-even — please try again');
+    }
+  }
+
+  /// E37. Add crop expense — POST /v1/pnl/crops/{cropId}/expenses
+  static Future<void> addPnlCropExpense(
+    String cropId, {
+    required String category,
+    required num amount,
+    String note = '',
+  }) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/pnl/crops/$cropId/expenses'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({'category': category, 'amount': amount, 'note': note}),
+          )
+          .timeout(const Duration(milliseconds: 4000));
+      if (res.statusCode == 200 || res.statusCode == 201) return;
+      throw _parseError(jsonDecode(res.body), res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not add the expense — please try again');
+    }
+  }
+
+  /// E38. Season report PDF — GET /v1/pnl/report.pdf
+  static Future<Uint8List?> downloadPnlReport() async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/v1/pnl/report.pdf'),
+            headers: {'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
+        return res.bodyBytes;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// E39. News & Audio tab feeds — GET /v1/{news|videos|blogs|channels|expert-talks|workshops|channels/schedule}
+  static Future<List<Map<String, dynamic>>> getContentFeed(String kind) async {
+    final path = switch (kind) {
+      'videos' => '/v1/videos',
+      'blogs' => '/v1/blogs',
+      'channels' => '/v1/channels',
+      'talks' => '/v1/expert-talks',
+      'workshops' => '/v1/workshops',
+      'schedule' => '/v1/channels/schedule',
+      _ => '/v1/news',
+    };
+    return _listOf(await _getJson(path),
+        ['data', 'items', 'news', 'videos', 'blogs', 'channels', 'talks', 'workshops', 'schedule']);
+  }
+
+  /// E40. Blog like / bookmark — POST /v1/blogs/{id}/like|bookmark
+  static Future<bool> blogAction(String blogId, String action) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/blogs/$blogId/$action'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({}),
+          )
+          .timeout(const Duration(milliseconds: 3000));
+      return res.statusCode == 200 || res.statusCode == 201;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// E41. Register for an expert talk — POST /v1/expert-talks/{id}/register
+  static Future<bool> registerExpertTalk(String talkId) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/expert-talks/$talkId/register'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({}),
+          )
+          .timeout(const Duration(milliseconds: 3000));
+      return res.statusCode == 200 || res.statusCode == 201;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// E42. Enroll in a workshop — POST /v1/workshops/{id}/enroll
+  static Future<bool> enrollWorkshop(String workshopId) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/workshops/$workshopId/enroll'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({}),
+          )
+          .timeout(const Duration(milliseconds: 3000));
+      return res.statusCode == 200 || res.statusCode == 201;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// E43. Remind me for a broadcast — POST /v1/channels/schedule/{id}/remind
+  static Future<bool> remindBroadcast(String bcastId) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/channels/schedule/$bcastId/remind'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({}),
+          )
+          .timeout(const Duration(milliseconds: 3000));
+      return res.statusCode == 200 || res.statusCode == 201;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // ==========================================
+  // ECOSYSTEM HUB (docs/01) — Batch C
+  // ==========================================
+
+  /// E44. AI Analysis — GET /v1/ai-analysis?persona=
+  /// ({personaLabel, generatedAt, overall[], suggestions[]}).
+  static Future<Map<String, dynamic>> getAiAnalysis({String persona = 'farmer'}) async {
+    final d = await _getJson('/v1/ai-analysis?persona=${Uri.encodeQueryComponent(persona)}',
+        timeout: const Duration(seconds: 8));
+    return d is Map ? Map<String, dynamic>.from(d) : {};
+  }
+
+  /// E45. Edit a diary entry — PUT /v1/diary/entries/{id}
+  static Future<bool> updateDiaryEntry(String entryId, Map<String, dynamic> updates) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .put(
+            Uri.parse('$baseUrl/v1/diary/entries/$entryId'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode(updates),
+          )
+          .timeout(const Duration(milliseconds: 4000));
+      return res.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// E46. Attach photos to a diary entry — POST /v1/diary/entries/{id}/photos
+  static Future<bool> addDiaryEntryPhotos(String entryId, List<String> photoUrls) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/diary/entries/$entryId/photos'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({'photoUrls': photoUrls}),
+          )
+          .timeout(const Duration(milliseconds: 4000));
+      return res.statusCode == 200 || res.statusCode == 201;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// E47. Ecosystem AI Crop Scanner — POST /v1/advisory/disease-scan
+  /// (multipart `image` + optional `plotId`; web DiseaseScanView parity).
+  static Future<Map<String, dynamic>> scanLeafPhoto({
+    required List<int> bytes,
+    required String filename,
+    String plotId = '',
+  }) async {
+    final token = await ensureAuth();
+    try {
+      final ext = filename.contains('.') ? filename.split('.').last.toLowerCase() : 'jpg';
+      const mimeByExt = <String, String>{'jpg': 'jpeg', 'jpeg': 'jpeg', 'png': 'png', 'webp': 'webp'};
+      final request = http.MultipartRequest(
+        'POST',
+        Uri.parse('$baseUrl/v1/advisory/disease-scan'),
+      );
+      request.headers['Authorization'] = 'Bearer $token';
+      if (plotId.trim().isNotEmpty) request.fields['plotId'] = plotId.trim();
+      request.files.add(http.MultipartFile.fromBytes(
+        'image',
+        bytes,
+        filename: filename,
+        contentType: MediaType('image', mimeByExt[ext] ?? 'jpeg'),
+      ));
+      final streamed = await request.send().timeout(const Duration(seconds: 90));
+      final response = await http.Response.fromStream(streamed);
+      final data = jsonDecode(response.body);
+      if ((response.statusCode == 200 || response.statusCode == 201) && data is Map) {
+        final payload = data['data'] is Map ? data['data'] : data;
+        return Map<String, dynamic>.from(payload as Map);
+      }
+      throw _parseError(data, response.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Scan failed — please try again with a clearer photo');
+    }
+  }
+
+  // ==========================================
+  // ECOSYSTEM HUB (docs/01) — Batch D (Agri Market + Courses)
+  // ==========================================
+
+  /// E48. Mall wishlist — GET /v1/wishlist
+  static Future<List<Map<String, dynamic>>> getMallWishlist() async =>
+      _listOf(await _getJson('/v1/wishlist'), ['data', 'items', 'products', 'wishlist']);
+
+  /// E49. Remove from wishlist — DELETE /v1/wishlist/items/{productId}
+  static Future<bool> removeFromWishlist(String productId) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .delete(
+            Uri.parse('$baseUrl/v1/wishlist/items/$productId'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(milliseconds: 3000));
+      return res.statusCode == 200 || res.statusCode == 204;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// E50. Add to cart — POST /v1/cart/items
+  static Future<bool> addToCart(String productId, {int qty = 1}) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/cart/items'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({'productId': productId, 'qty': qty}),
+          )
+          .timeout(const Duration(milliseconds: 3000));
+      return res.statusCode == 200 || res.statusCode == 201;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// E51. My marketplace orders — GET /v1/orders
+  static Future<List<Map<String, dynamic>>> getMyMallOrders() async =>
+      _listOf(await _getJson('/v1/orders'), ['data', 'items', 'orders']);
+
+  /// E52. Cancel an order — POST /v1/orders/{id}/cancel
+  static Future<void> cancelMallOrder(String orderId, {String reason = ''}) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/orders/$orderId/cancel'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({if (reason.isNotEmpty) 'reason': reason}),
+          )
+          .timeout(const Duration(milliseconds: 4000));
+      if (res.statusCode == 200 || res.statusCode == 201) return;
+      throw _parseError(jsonDecode(res.body), res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not cancel the order — please try again');
+    }
+  }
+
+  /// E53. Reorder a delivered order — POST /v1/orders/{id}/reorder
+  static Future<bool> reorderMallOrder(String orderId) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/orders/$orderId/reorder'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({}),
+          )
+          .timeout(const Duration(milliseconds: 4000));
+      return res.statusCode == 200 || res.statusCode == 201;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// E54. Order invoice PDF — GET /v1/orders/{id}/invoice.pdf
+  static Future<Uint8List?> downloadOrderInvoice(String orderId) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/v1/orders/$orderId/invoice.pdf'),
+            headers: {'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
+        return res.bodyBytes;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// E55. Course catalog — GET /v1/courses?search=&category=&isFree=
+  static Future<List<Map<String, dynamic>>> getCourseCatalog({
+    String search = '',
+    String category = '',
+    bool? isFree,
+  }) async {
+    final params = <String, String>{};
+    if (search.isNotEmpty) params['search'] = search;
+    if (category.isNotEmpty && category != 'All') params['category'] = category;
+    if (isFree != null) params['isFree'] = '$isFree';
+    final qs = params.entries.map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value)}').join('&');
+    return _listOf(await _getJson('/v1/courses${qs.isNotEmpty ? '?$qs' : ''}'),
+        ['data', 'items', 'courses']);
+  }
+
+  /// E56. My Learning — GET /v1/courses/my-learning
+  /// Grouped learner surface (swagger): `continueLearning` / `freeCourses` /
+  /// `paidCourses` (access granted) / `awaitingAccess` (contact unlocked,
+  /// instructor has not granted yet) / `completedCourses` / `savedCourses`.
+  /// `all` carries the flat `data` list as a fallback.
+  static Future<Map<String, List<Map<String, dynamic>>>> getMyLearning() async {
+    const groups = [
+      'continueLearning',
+      'freeCourses',
+      'paidCourses',
+      'awaitingAccess',
+      'completedCourses',
+      'savedCourses',
+    ];
+    final out = <String, List<Map<String, dynamic>>>{'all': []};
+    for (final g in groups) {
+      out[g] = [];
+    }
+    final d = await _getJson('/v1/courses/my-learning');
+    if (d is Map) {
+      out['all'] = _listOf(d['data'], ['data', 'items', 'courses', 'enrollments']);
+      for (final g in groups) {
+        out[g] = _listOf(d[g]);
+      }
+    }
+    return out;
+  }
+
+  /// E56b. My Courses — GET /v1/courses/mine
+  static Future<List<Map<String, dynamic>>> getMyCourses() async =>
+      _listOf(await _getJson('/v1/courses/mine'), ['data', 'items', 'courses']);
+
+  /// E56c. My Questions — GET /v1/courses/my-questions
+  /// Every question the learner asked, across courses, with the
+  /// answered/unanswered state and the instructor's answers.
+  static Future<List<Map<String, dynamic>>> getMyCourseQuestions() async =>
+      _listOf(await _getJson('/v1/courses/my-questions'), ['data', 'items', 'questions']);
+
+  /// E56d. Ask a course question — POST /v1/courses/{id}/questions
+  /// Body: `{question (4–1000 chars), lessonId?}`.
+  static Future<void> askCourseQuestion(String courseId, String question,
+      {String? lessonId}) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/courses/$courseId/questions'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({
+              'question': question,
+              if (lessonId != null && lessonId.isNotEmpty) 'lessonId': lessonId,
+            }),
+          )
+          .timeout(const Duration(milliseconds: 5000));
+      if (res.statusCode == 200 || res.statusCode == 201) return;
+      throw _parseError(jsonDecode(res.body), res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not post the question — please try again');
+    }
+  }
+
+  /// E56e. Open the 1:1 doubt-solving chat with the course instructor —
+  /// POST /v1/courses/{id}/chat. Unlocks for learners with granted access and
+  /// for paid-course learners with an active contact connection. Returns the
+  /// room payload (room id under `roomId` / `chatRoomId` / `id`).
+  static Future<Map<String, dynamic>> openCourseInstructorChat(String courseId) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/courses/$courseId/chat'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({}),
+          )
+          .timeout(const Duration(milliseconds: 5000));
+      final data = jsonDecode(res.body);
+      if ((res.statusCode == 200 || res.statusCode == 201) && data is Map) {
+        return Map<String, dynamic>.from(data);
+      }
+      throw _parseError(data, res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not open the instructor chat — please try again');
+    }
+  }
+
+  /// E56f. Chat room info — GET /v1/chat/rooms/{id}
+  static Future<Map<String, dynamic>> getChatRoom(String roomId) async {
+    final d = await _getJson('/v1/chat/rooms/$roomId');
+    return d is Map ? Map<String, dynamic>.from(d) : {};
+  }
+
+  /// E56g. Chat room messages — GET /v1/chat/rooms/{id}/messages
+  static Future<List<Map<String, dynamic>>> getChatRoomMessages(String roomId) async =>
+      _listOf(await _getJson('/v1/chat/rooms/$roomId/messages'),
+          ['data', 'items', 'messages']);
+
+  /// E56h. Send a chat message — POST /v1/chat/rooms/{id}/messages `{text}`
+  /// (MessageIn: text maxLength 500). Returns the created message payload.
+  static Future<Map<String, dynamic>> sendChatRoomMessage(String roomId, String text) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/chat/rooms/$roomId/messages'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({'text': text}),
+          )
+          .timeout(const Duration(milliseconds: 5000));
+      final data = jsonDecode(res.body);
+      if ((res.statusCode == 200 || res.statusCode == 201) && data is Map) {
+        return Map<String, dynamic>.from(data);
+      }
+      throw _parseError(data, res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Message could not be sent — please try again');
+    }
+  }
+
+  /// E56i. Mark a chat room read — POST /v1/chat/rooms/{id}/read
+  static Future<bool> markChatRoomRead(String roomId) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/chat/rooms/$roomId/read'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({}),
+          )
+          .timeout(const Duration(milliseconds: 2500));
+      return res.statusCode == 200 || res.statusCode == 201 || res.statusCode == 204;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// E57. Enroll in a free course — POST /v1/courses/{id}/enroll
+  static Future<void> enrollCourse(String courseId) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/courses/$courseId/enroll'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({}),
+          )
+          .timeout(const Duration(milliseconds: 5000));
+      if (res.statusCode == 200 || res.statusCode == 201) return;
+      throw _parseError(jsonDecode(res.body), res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not enroll — please try again');
+    }
+  }
+
+  /// E58. Save / unsave a course — POST|DELETE /v1/courses/{id}/save
+  static Future<bool> toggleCourseSave(String courseId, {required bool save}) async {
+    final token = await ensureAuth();
+    try {
+      final req = save ? http.post : http.delete;
+      final res = await req(
+        Uri.parse('$baseUrl/v1/courses/$courseId/save'),
+        headers: {..._headers, 'Authorization': 'Bearer $token'},
+      ).timeout(const Duration(milliseconds: 3000));
+      return res.statusCode == 200 || res.statusCode == 201 || res.statusCode == 204;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // ==========================================
+  // WOMAN HUB MODULE (docs/03) — /v1/women/*
+  // ==========================================
+
+  static String? _amsAccessToken;
+
+  /// Token for the Agri Market Seller console — /v1/agri-market-seller/* is
+  /// role-gated (`FORBIDDEN_ROLE` for other personas), so like
+  /// [ensureMarketAuth] a dedicated `agriMarketSeller` quick-login is used,
+  /// falling back to the normal session.
+  static Future<String> ensureAmsAuth() async {
+    if (_amsAccessToken != null && _amsAccessToken!.isNotEmpty) {
+      return _amsAccessToken!;
+    }
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/v1/auth/quick-login'),
+            headers: _headers,
+            body: jsonEncode({'persona': 'agriMarketSeller', 'mpin': '1234'}),
+          )
+          .timeout(const Duration(milliseconds: 3000));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        final token = data['accessToken'] as String?;
+        if (token != null && token.isNotEmpty) {
+          _amsAccessToken = token;
+          return token;
+        }
+      }
+    } catch (_) {}
+    return await ensureAuth();
+  }
+
+  static Future<dynamic> _sendJson(String method, String path,
+      [Map<String, dynamic>? body, Future<String> Function()? auth]) async {
+    final token = await (auth ?? ensureAuth)();
+    final uri = Uri.parse('$baseUrl$path');
+    final headers = {..._headers, 'Authorization': 'Bearer $token'};
+    final req = switch (method) {
+      'POST' => http.post(uri, headers: headers, body: jsonEncode(body ?? {})),
+      'PUT' => http.put(uri, headers: headers, body: jsonEncode(body ?? {})),
+      'DELETE' => http.delete(uri, headers: headers),
+      _ => http.get(uri, headers: headers),
+    };
+    final res = await req.timeout(const Duration(milliseconds: 6000));
+    dynamic data;
+    try {
+      data = jsonDecode(res.body);
+    } catch (_) {
+      data = null;
+    }
+    if (res.statusCode >= 200 && res.statusCode < 300) return data;
+    throw _parseError(data, res.statusCode);
+  }
+
+  /// WH1. Woman Hub dashboard — GET /v1/women/dashboard
+  static Future<Map<String, dynamic>> getWomenDashboard() async {
+    try {
+      final d = await _sendJson('GET', '/v1/women/dashboard');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// WH2. My businesses — GET /v1/women/businesses (?q= search)
+  static Future<List<Map<String, dynamic>>> getWomenBusinesses({String q = ''}) async {
+    try {
+      final d = await _sendJson('GET',
+          '/v1/women/businesses${q.isNotEmpty ? '?q=${Uri.encodeQueryComponent(q)}' : ''}');
+      return _listOf(d, ['items', 'data', 'businesses']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// WH3. Business detail — GET /v1/women/businesses/{id}
+  static Future<Map<String, dynamic>> getWomenBusinessDetail(String id) async {
+    final d = await _sendJson('GET', '/v1/women/businesses/$id');
+    return d is Map ? Map<String, dynamic>.from(d) : {};
+  }
+
+  /// WH4. Create / update / delete a business.
+  static Future<void> saveWomenBusiness(Map<String, dynamic> payload, {String? id}) async {
+    await _sendJson(id != null ? 'PUT' : 'POST',
+        '/v1/women/businesses${id != null ? '/$id' : ''}', payload);
+  }
+
+  static Future<void> deleteWomenBusiness(String id) async {
+    await _sendJson('DELETE', '/v1/women/businesses/$id');
+  }
+
+  /// WH5. Pause / resume — POST /v1/women/businesses/{id}/pause|resume
+  static Future<void> setWomenBusinessPaused(String id, {required bool paused}) async {
+    await _sendJson('POST', '/v1/women/businesses/$id/${paused ? 'pause' : 'resume'}');
+  }
+
+  /// WH6. Products — POST/PUT/DELETE /v1/women/businesses/{id}/products[/{pid}]
+  static Future<void> saveWomenProduct(String businessId, Map<String, dynamic> payload,
+      {String? productId}) async {
+    await _sendJson(productId != null ? 'PUT' : 'POST',
+        '/v1/women/businesses/$businessId/products${productId != null ? '/$productId' : ''}',
+        payload);
+  }
+
+  static Future<void> deleteWomenProduct(String businessId, String productId) async {
+    await _sendJson('DELETE', '/v1/women/businesses/$businessId/products/$productId');
+  }
+
+  /// WH7. Customers — GET/POST /v1/women/businesses/{id}/customers, PUT/DELETE …/{cid}
+  static Future<List<Map<String, dynamic>>> getWomenCustomers(String businessId) async {
+    try {
+      final d = await _sendJson('GET', '/v1/women/businesses/$businessId/customers');
+      return _listOf(d, ['items', 'data', 'customers']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> saveWomenCustomer(String businessId, Map<String, dynamic> payload,
+      {String? customerId}) async {
+    await _sendJson(customerId != null ? 'PUT' : 'POST',
+        '/v1/women/businesses/$businessId/customers${customerId != null ? '/$customerId' : ''}',
+        payload);
+  }
+
+  static Future<void> deleteWomenCustomer(String businessId, String customerId) async {
+    await _sendJson('DELETE', '/v1/women/businesses/$businessId/customers/$customerId');
+  }
+
+  /// WH8. Customer khata records —
+  /// POST/PUT/DELETE /v1/women/businesses/{id}/customers/{cid}/records[/{rid}]
+  static Future<void> saveWomenCustomerRecord(
+      String businessId, String customerId, Map<String, dynamic> payload,
+      {String? recordId}) async {
+    await _sendJson(
+        recordId != null ? 'PUT' : 'POST',
+        '/v1/women/businesses/$businessId/customers/$customerId/records${recordId != null ? '/$recordId' : ''}',
+        payload);
+  }
+
+  static Future<void> deleteWomenCustomerRecord(
+      String businessId, String customerId, String recordId) async {
+    await _sendJson('DELETE',
+        '/v1/women/businesses/$businessId/customers/$customerId/records/$recordId');
+  }
+
+  /// WH9. Garden crops — GET /v1/women/garden-crops
+  /// ({items, stages, dueReminders, calendar}).
+  static Future<Map<String, dynamic>> getGardenCrops() async {
+    try {
+      final d = await _sendJson('GET', '/v1/women/garden-crops');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// WH10. Add / update / delete a garden crop.
+  static Future<void> saveGardenCrop(Map<String, dynamic> payload, {String? cropId}) async {
+    await _sendJson(cropId != null ? 'PUT' : 'POST',
+        '/v1/women/garden-crops${cropId != null ? '/$cropId' : ''}', payload);
+  }
+
+  static Future<void> deleteGardenCrop(String cropId) async {
+    await _sendJson('DELETE', '/v1/women/garden-crops/$cropId');
+  }
+
+  /// WH11. Advance crop stage — POST /v1/women/garden-crops/{id}/stage
+  static Future<void> setGardenCropStage(String cropId, String stage) async {
+    await _sendJson('POST', '/v1/women/garden-crops/$cropId/stage', {'stage': stage});
+  }
+
+  /// WH12. Log yield — POST /v1/women/garden-crops/{id}/yield
+  static Future<void> addGardenCropYield(String cropId, Map<String, dynamic> payload) async {
+    await _sendJson('POST', '/v1/women/garden-crops/$cropId/yield', payload);
+  }
+
+  /// WH13. Reminders — POST …/reminders, POST …/reminders/{rid}/done
+  static Future<void> addGardenCropReminder(
+      String cropId, Map<String, dynamic> payload) async {
+    await _sendJson('POST', '/v1/women/garden-crops/$cropId/reminders', payload);
+  }
+
+  static Future<void> completeGardenCropReminder(String cropId, String reminderId) async {
+    await _sendJson('POST', '/v1/women/garden-crops/$cropId/reminders/$reminderId/done');
+  }
+
+  /// WH14. Garden templates — GET /v1/women/garden-templates
+  static Future<List<Map<String, dynamic>>> getGardenTemplates() async {
+    try {
+      final d = await _sendJson('GET', '/v1/women/garden-templates');
+      return _listOf(d, ['data', 'items', 'templates']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// WH15. Home enterprise lines — GET /v1/women/home-enterprise
+  /// ({lines, totalMonthlyProfitPaisa}).
+  static Future<Map<String, dynamic>> getHomeEnterprise() async {
+    try {
+      final d = await _sendJson('GET', '/v1/women/home-enterprise');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// WH16. Create a product line — POST /v1/women/home-enterprise
+  static Future<void> createEnterpriseLine(Map<String, dynamic> payload) async {
+    await _sendJson('POST', '/v1/women/home-enterprise', payload);
+  }
+
+  /// WH17. Monthly entry — POST /v1/women/home-enterprise/{lineId}/entries
+  static Future<void> upsertEnterpriseEntry(
+      String lineId, Map<String, dynamic> payload) async {
+    await _sendJson('POST', '/v1/women/home-enterprise/$lineId/entries', payload);
+  }
+
+  /// WH18. Expense — POST /v1/women/home-enterprise/{lineId}/expenses,
+  /// DELETE /v1/women/home-enterprise/expenses/{expenseId}
+  static Future<void> addEnterpriseExpense(
+      String lineId, Map<String, dynamic> payload) async {
+    await _sendJson('POST', '/v1/women/home-enterprise/$lineId/expenses', payload);
+  }
+
+  static Future<void> deleteEnterpriseExpense(String expenseId) async {
+    await _sendJson('DELETE', '/v1/women/home-enterprise/expenses/$expenseId');
+  }
+
+  /// WH19. Ledger — GET /v1/women/home-enterprise/ledger?from=&to=
+  static Future<Map<String, dynamic>> getEnterpriseLedger(
+      {String from = '', String to = ''}) async {
+    try {
+      final qs = [
+        if (from.isNotEmpty) 'from=${Uri.encodeQueryComponent(from)}',
+        if (to.isNotEmpty) 'to=${Uri.encodeQueryComponent(to)}',
+      ].join('&');
+      final d = await _sendJson('GET', '/v1/women/home-enterprise/ledger${qs.isNotEmpty ? '?$qs' : ''}');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// WH20. Profit graph — GET /v1/women/home-enterprise/graph
+  static Future<List<Map<String, dynamic>>> getEnterpriseGraph() async {
+    try {
+      final d = await _sendJson('GET', '/v1/women/home-enterprise/graph');
+      if (d is Map && d['series'] is List) {
+        return List<Map<String, dynamic>>.from((d['series'] as List).whereType<Map>());
+      }
+      return _listOf(d, ['data', 'items']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// WH21. Ledger export — GET /v1/women/home-enterprise/export (file bytes).
+  static Future<Uint8List?> exportEnterpriseLedger({String from = '', String to = ''}) async {
+    final token = await ensureAuth();
+    try {
+      final qs = [
+        if (from.isNotEmpty) 'from=${Uri.encodeQueryComponent(from)}',
+        if (to.isNotEmpty) 'to=${Uri.encodeQueryComponent(to)}',
+      ].join('&');
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/v1/women/home-enterprise/export${qs.isNotEmpty ? '?$qs' : ''}'),
+            headers: {'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) return res.bodyBytes;
+    } catch (_) {}
+    return null;
+  }
+
+  // ==========================================
+  // AGRI MARKET SELLER MODULE (docs/04) — /v1/agri-market-seller/*
+  // ==========================================
+
+  static const String _ams = '/v1/agri-market-seller';
+
+  /// AMS1. Dashboard — GET /v1/agri-market-seller/dashboard
+  static Future<Map<String, dynamic>> getAmsDashboard() async {
+    try {
+      final d = await _sendJson('GET', '$_ams/dashboard', null, ensureAmsAuth);
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// AMS2. Shop profile — GET/PUT /v1/agri-market-seller/shop,
+  /// directory GET /v1/agri-market-seller/shops
+  static Future<Map<String, dynamic>> getAmsShop() async {
+    try {
+      final d = await _sendJson('GET', '$_ams/shop', null, ensureAmsAuth);
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<void> saveAmsShop(Map<String, dynamic> payload) async {
+    await _sendJson('PUT', '$_ams/shop', payload, ensureAmsAuth);
+  }
+
+  static Future<List<Map<String, dynamic>>> getAmsShops() async {
+    try {
+      return _listOf(await _sendJson('GET', '$_ams/shops', null, ensureAmsAuth), ['items', 'data', 'shops']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// AMS3. Products — GET /v1/agri-market-seller/products;
+  /// create via POST /v1/my-products, delete via DELETE /v1/my-products/{id}
+  /// (web ProductsView parity), pricing via PUT …/products/{id}/pricing.
+  static Future<List<Map<String, dynamic>>> getAmsProducts() async {
+    try {
+      return _listOf(await _sendJson('GET', '$_ams/products', null, ensureAmsAuth), ['items', 'data', 'products']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> createMyProduct(Map<String, dynamic> payload) async {
+    await _sendJson('POST', '/v1/my-products', payload, ensureAmsAuth);
+  }
+
+  static Future<void> deleteMyProduct(String productId) async {
+    await _sendJson('DELETE', '/v1/my-products/$productId', null, ensureAmsAuth);
+  }
+
+  static Future<void> saveAmsPricing(String productId, Map<String, dynamic> payload) async {
+    await _sendJson('PUT', '$_ams/products/$productId/pricing', payload, ensureAmsAuth);
+  }
+
+  /// AMS4. Stock — GET /stock, POST /stock/entries, GET /stock/movements
+  static Future<Map<String, dynamic>> getAmsStock() async {
+    try {
+      final d = await _sendJson('GET', '$_ams/stock', null, ensureAmsAuth);
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<void> addAmsStockEntry(Map<String, dynamic> payload) async {
+    await _sendJson('POST', '$_ams/stock/entries', payload, ensureAmsAuth);
+  }
+
+  static Future<List<Map<String, dynamic>>> getAmsStockMovements() async {
+    try {
+      return _listOf(await _sendJson('GET', '$_ams/stock/movements', null, ensureAmsAuth), ['items', 'data', 'movements']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// AMS5. Orders — GET /orders, POST /orders/{id}/action,
+  /// GET/PUT /orders/{id}/dispatch
+  static Future<List<Map<String, dynamic>>> getAmsOrders() async {
+    try {
+      return _listOf(await _sendJson('GET', '$_ams/orders', null, ensureAmsAuth), ['items', 'data', 'orders']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> amsOrderAction(String orderId, String action) async {
+    await _sendJson('POST', '$_ams/orders/$orderId/action', {'action': action}, ensureAmsAuth);
+  }
+
+  static Future<void> saveAmsDispatch(String orderId, Map<String, dynamic> payload) async {
+    await _sendJson('PUT', '$_ams/orders/$orderId/dispatch', payload, ensureAmsAuth);
+  }
+
+  /// AMS6. Enquiries — GET /enquiries, POST …/{id}/respond|convert
+  static Future<List<Map<String, dynamic>>> getAmsEnquiries() async {
+    try {
+      return _listOf(await _sendJson('GET', '$_ams/enquiries', null, ensureAmsAuth), ['items', 'data', 'enquiries']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> respondAmsEnquiry(String enquiryId, String response) async {
+    await _sendJson('POST', '$_ams/enquiries/$enquiryId/respond', {'response': response}, ensureAmsAuth);
+  }
+
+  static Future<void> convertAmsEnquiry(String enquiryId) async {
+    await _sendJson('POST', '$_ams/enquiries/$enquiryId/convert', null, ensureAmsAuth);
+  }
+
+  /// AMS7. Quotations — GET/POST /quotations
+  static Future<List<Map<String, dynamic>>> getAmsQuotations() async {
+    try {
+      return _listOf(await _sendJson('GET', '$_ams/quotations', null, ensureAmsAuth), ['items', 'data', 'quotations']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> createAmsQuotation(Map<String, dynamic> payload) async {
+    await _sendJson('POST', '$_ams/quotations', payload, ensureAmsAuth);
+  }
+
+  /// AMS8. Coupons — GET/POST /coupons; offers via product pricing (AMS3).
+  static Future<List<Map<String, dynamic>>> getAmsCoupons() async {
+    try {
+      return _listOf(await _sendJson('GET', '$_ams/coupons', null, ensureAmsAuth), ['items', 'data', 'coupons']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> createAmsCoupon(Map<String, dynamic> payload) async {
+    await _sendJson('POST', '$_ams/coupons', payload, ensureAmsAuth);
+  }
+
+  /// AMS9. Earnings — GET /earnings
+  static Future<Map<String, dynamic>> getAmsEarnings() async {
+    try {
+      final d = await _sendJson('GET', '$_ams/earnings', null, ensureAmsAuth);
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// AMS10. Reviews — GET /reviews, POST /reviews/{id}/respond
+  static Future<List<Map<String, dynamic>>> getAmsReviews() async {
+    try {
+      return _listOf(await _sendJson('GET', '$_ams/reviews', null, ensureAmsAuth), ['items', 'data', 'reviews']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> respondAmsReview(String ratingId, String response) async {
+    await _sendJson('POST', '$_ams/reviews/$ratingId/respond', {'response': response}, ensureAmsAuth);
+  }
+
+  /// AMS11. Sales report — GET /reports/sales
+  static Future<Map<String, dynamic>> getAmsSalesReport() async {
+    try {
+      final d = await _sendJson('GET', '$_ams/reports/sales', null, ensureAmsAuth);
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// AMS12. Insights — GET /insights
+  static Future<Map<String, dynamic>> getAmsInsights() async {
+    try {
+      final d = await _sendJson('GET', '$_ams/insights', null, ensureAmsAuth);
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
   // ==========================================
   // FARMER PAGES — LEADS / DEMAND APPLICATIONS (docs/02)
   // ==========================================
@@ -3674,17 +5648,63 @@ class ApiService {
   }
 
   /// Withdraw / update a lead — PATCH /v1/leads/{lead_id} ({status, finalRate?}).
-  static Future<bool> updateLeadStatus(String leadId, String status) async {
+  static Future<bool> updateLeadStatus(String leadId, String status,
+      {int? finalRate}) async {
     final token = await ensureAuth();
     try {
       final res = await http
           .patch(
             Uri.parse('$baseUrl/v1/leads/$leadId'),
             headers: {..._headers, 'Authorization': 'Bearer $token'},
-            body: jsonEncode({'status': status}),
+            body: jsonEncode({'status': status, 'finalRate': ?finalRate}),
           )
           .timeout(const Duration(seconds: 8));
       return res.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 12x. Leads for one direction with optional source filter —
+  /// GET /v1/leads/mine?filter=received|sent&source=lot|demand
+  /// (web `getMyLeads(filter, status, source)`).
+  static Future<List<Map<String, dynamic>>> getLeadsMine({
+    String filter = 'received',
+    String? source,
+  }) async {
+    final token = await ensureAuth();
+    try {
+      final params = <String, String>{'filter': filter};
+      if (source != null && source.isNotEmpty) params['source'] = source;
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/v1/leads/mine')
+                .replace(queryParameters: params),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(milliseconds: 3000));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map && data['data'] is List) {
+          return List<Map<String, dynamic>>.from(data['data']);
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /// 12y. Mark a lot sold after a direct deal — POST /v1/market/lots/{id}/mark-sold
+  static Future<bool> markLotSold(String lotId, {num? finalRate}) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/market/lots/$lotId/mark-sold'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({'finalRate': ?finalRate}),
+          )
+          .timeout(const Duration(milliseconds: 4000));
+      return res.statusCode == 200 || res.statusCode == 201;
     } catch (_) {
       return false;
     }

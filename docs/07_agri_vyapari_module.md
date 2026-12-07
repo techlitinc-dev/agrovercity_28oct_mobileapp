@@ -1,8 +1,10 @@
-# 07. Agri Vyapari Module (persona key: `vyapari`)
+# 07. Agri Vyapari Module (persona key: `seller` — canonical web ID for Agri Vyapari per `mainfeatures.md` §1; the app roster's `vyapari` key currently maps to the removed v2 `broker` persona, see `gapmodule0.md`)
 
 Base URL: `http://65.20.92.22:8000`
 Swagger docs: `http://65.20.92.22:8000/docs#/`
 OpenAPI spec: `http://65.20.92.22:8000/openapi.json`
+
+> **Parity policy (docs/11 §Scope & Parity Policy):** when this module is built, every page/tab/option of the web Agri Vyapari console (`/vyapari*` — Dashboard, Find Produce, Post Requirement, My Connections, Mandi Prices, Profile & Verification) must be mirrored 1:1 — verbatim labels per `docs/13`, same dialogs and API calls. Scope = `mainfeatures.md` §3.4.
 
 **Status legend**
 - `[x]` = UI + API wired (live or with mock fallback)

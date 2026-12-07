@@ -265,10 +265,12 @@ Widget farmerSampleBanner(String lang) {
   );
 }
 
-InputDecoration farmerInputDeco(String label, {IconData? icon}) {
+InputDecoration farmerInputDeco(String label, {IconData? icon, String? hint}) {
   return InputDecoration(
     labelText: label,
+    hintText: hint,
     labelStyle: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFF64748B)),
+    hintStyle: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF94A3B8)),
     prefixIcon: icon != null ? Icon(icon, size: 18, color: const Color(0xFF94A3B8)) : null,
     isDense: true,
     contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),

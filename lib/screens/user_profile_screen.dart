@@ -9,9 +9,9 @@ import '../widgets/user_avatar.dart';
 import 'login_screen.dart';
 import 'profile/user_details_screen.dart';
 import 'profile/edit_profile_screen.dart';
-import 'profile/ratings_reviews_screen.dart';
-import 'profile/saved_following_screen.dart';
-import 'profile/refer_earn_screen.dart';
+import 'ecosystem/ratings_center_page.dart';
+import 'ecosystem/saved_following_page.dart';
+import 'ecosystem/invite_earn_page.dart';
 import 'profile/document_vault_screen.dart';
 
 /// Agrovercity Main User Profile Screen
@@ -927,7 +927,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                       Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (ctx) => const RatingsReviewsScreen(),
+                          builder: (ctx) => const RatingsCenterPage(lang: 'en'),
                         ),
                       );
                     },
@@ -945,7 +945,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                       Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (ctx) => const SavedFollowingScreen(),
+                          builder: (ctx) => const SavedFollowingPage(lang: 'en'),
                         ),
                       );
                     },
@@ -955,7 +955,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                   // 6. REFER & EARN
                   // ==========================================
                   _buildMenuCard(
-                    title: 'Refer & Earn',
+                    title: 'Invite & Earn',
                     icon: Icons.card_giftcard_rounded,
                     iconBgColor: const Color(0xFFE1F5FE),
                     iconColor: const Color(0xFF0288D1),
@@ -963,7 +963,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                       Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (ctx) => const ReferEarnScreen(),
+                          builder: (ctx) => const InviteEarnPage(lang: 'en'),
                         ),
                       );
                     },

@@ -1,8 +1,10 @@
-# 09. Milk Vendor Module (persona key: `milkVendor`)
+# 09. Milk Vendor Module (persona key: `milkSeller` — canonical web ID per `mainfeatures.md` §1; the app roster currently uses `milkVendor`, see `gapmodule0.md`)
 
 Base URL: `http://65.20.92.22:8000`
 Swagger docs: `http://65.20.92.22:8000/docs#/`
 OpenAPI spec: `http://65.20.92.22:8000/openapi.json`
+
+> **Parity policy (docs/11 §Scope & Parity Policy):** when this module is built, every page/tab/option of the web Milk Vendor console (`/milkVendor*` — Dashboard, Vendor Desk: Today's Schedule / Clients / Bills & Payments / Milk & Rates, Punch Sheet Desk: Punch Sheet / Customer Passbook / Monthly Billing & Pay / Delivery Analytics) must be mirrored 1:1 — verbatim labels per `docs/13` (incl. "Todays Schedule" as-is), same dialogs and API calls. Scope = `mainfeatures.md` §3.6.
 
 **Status legend**
 - `[x]` = UI + API wired (live or with mock fallback)

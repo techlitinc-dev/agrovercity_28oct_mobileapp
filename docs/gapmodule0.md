@@ -2,7 +2,7 @@
 
 > **Date:** 2026-12-01
 > **Analyzed document:** `docs/00_auth_registration_persona_management.md` (incl. Implementation Notes 2026-11-28 + 2026-12-01, commit `ca0d240`)
-> **Scope reference:** `mainfeatures.md` §1 (finalized 9 personas), §2.1 (Account & Access), §2.4 (Public / Pre-login)
+> **Scope reference:** `mainfeatures.md` §1 (finalized 9 personas), §2.1 (Account & Access), §2.4 (Public / Pre-login) — governed by the Dec-2026 **Scope & Parity Policy** in `docs/11_cross_cutting_and_build_order.md` (every web page/tab/option in scope per `mainfeatures.md` §1–§3; §4 appendix surfaces excluded; canonical persona IDs: `farmer`, `landlord`, `transporter`, `seller`, `equipmentOwner`, `milkSeller`, `womenHub`, `agriMarketSeller`, `instructor`)
 > **Code verified:** `lib/models/persona_option.dart`, `lib/services/api_service.dart`, `lib/services/storage_service.dart`, `lib/screens/registration_wizard_screen.dart`, `lib/widgets/profile_switcher_sheet.dart`, `lib/l10n/auth_strings.dart`
 > **Verification run for this analysis:** `flutter analyze` → **No issues found** (12.2s, 2026-12-01)
 
@@ -14,7 +14,7 @@
 
 | # | Gap | Severity | Area |
 |---|-----|----------|------|
-| 1 | `agriMarketSeller` persona missing from the app | 🔴 | Persona roster |
+| 1 | `agriMarketSeller` persona missing from the app | 🔴 | Persona roster — **✅ fixed 2026-12-04** (persona + 12-tile menu + 12 pages, docs/04) |
 | 2 | Duplicate "Vyapari" tiles (`seller` vs `vyapari`→server `broker`, a v2-removed persona) | 🔴 | Persona roster |
 | 3 | No manual persona hide / unlink UI | 🟡 | Persona lifecycle |
 | 4 | Public surfaces missing: legal pages, landing page, Track Delivery, public Milk Bill | 🟡 | §2.4 parity |
