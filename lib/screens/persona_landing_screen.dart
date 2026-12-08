@@ -11,7 +11,14 @@ import '../widgets/profile_completion_badge.dart';
 import 'farmer_landing_screen.dart';
 import 'agri_market_seller/ams_landing_screen.dart';
 import 'agri_market_seller/ams_router.dart';
+import 'landlord/landlord_landing_screen.dart';
 import 'landlord/landlord_router.dart';
+import 'transporter/transporter_landing_screen.dart';
+import 'transporter/transporter_router.dart';
+import 'vyapari/vyapari_landing_screen.dart';
+import 'equipment/equipment_owner_landing_screen.dart';
+import 'vyapari/vyapari_router.dart';
+import 'equipment/equipment_router.dart';
 import 'woman_hub/woman_hub_landing_screen.dart';
 import 'woman_hub/woman_hub_router.dart';
 
@@ -74,6 +81,26 @@ class _PersonaLandingScreenState extends State<PersonaLandingScreen> {
           Navigator.pushReplacement(
             context,
             MaterialPageRoute(builder: (_) => AmsLandingScreen(user: newUser)),
+          );
+        } else if (persona.key == 'landlord') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => LandlordLandingScreen(user: newUser)),
+          );
+        } else if (persona.key == 'transporter') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => TransporterLandingScreen(user: newUser)),
+          );
+        } else if (persona.key == 'seller') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => VyapariLandingScreen(user: newUser)),
+          );
+        } else if (persona.key == 'equipmentOwner') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => EquipmentOwnerLandingScreen(user: newUser)),
           );
         } else {
           setState(() => _currentUser = newUser);
@@ -293,7 +320,7 @@ class _PersonaLandingScreenState extends State<PersonaLandingScreen> {
                   crossAxisCount: 3,
                   mainAxisSpacing: 10,
                   crossAxisSpacing: 10,
-                  childAspectRatio: 0.95,
+                  childAspectRatio: 0.88,
                 ),
                 itemCount: items.length,
                 itemBuilder: (context, index) {
@@ -312,6 +339,18 @@ class _PersonaLandingScreenState extends State<PersonaLandingScreen> {
                       }
                       if (persona.key == 'landlord' &&
                           openLandlordFeature(context, item.title)) {
+                        return;
+                      }
+                      if (persona.key == 'transporter' &&
+                          openTransporterFeature(context, item.title)) {
+                        return;
+                      }
+                      if (persona.key == 'seller' &&
+                          openVyapariFeature(context, item.title)) {
+                        return;
+                      }
+                      if (persona.key == 'equipmentOwner' &&
+                          openEquipmentOwnerFeature(context, item.title)) {
                         return;
                       }
                       _showComingSoonSheet(item, persona);
@@ -340,7 +379,7 @@ class _PersonaLandingScreenState extends State<PersonaLandingScreen> {
                           Text(
                             item.title,
                             textAlign: TextAlign.center,
-                            maxLines: 3,
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.inter(
                               fontSize: 11,

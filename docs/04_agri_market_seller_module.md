@@ -6,6 +6,8 @@ OpenAPI spec: `http://65.20.92.22:8000/openapi.json`
 
 > **Parity policy (docs/11 §Scope & Parity Policy):** when this module is built, every page/tab/option of the web Agri Market Seller console (`/agriMarketSeller*` — Dashboard, Shop Profile, My Products, Stock Management, Orders Received, Enquiry Management, Quotation Management, Offers & Discounts + routed extras Earnings / Reviews / Reports / Insights) must be mirrored 1:1 — verbatim labels per `docs/13`, same dialogs and API calls. Scope = `mainfeatures.md` §3.8.
 
+> **Persona activation (fixed 2026-12-08):** the server profile type is exactly **`agriMarketSeller`** (`POST /v1/users/me/profiles/agriMarketSeller/activate`). `switchPersona` previously fuzzy-matched it to `seller` (contains `'seller'`), activating the wrong Vyapari profile so the AMS farmer-layout home never opened; exact app keys now pass through untouched (the 409 `PROFILE_ALREADY_LINKED` on re-link was already handled and is benign console noise). Regression cover: `test/persona_switch_routing_test.dart`.
+
 **Status legend**
 - `[x]` = UI + API wired (live or with mock fallback)
 - `[~]` = stub only (UI placeholder added, "Coming Soon" sheet — endpoints listed below are the wiring targets)

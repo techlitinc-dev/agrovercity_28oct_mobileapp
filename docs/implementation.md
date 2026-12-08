@@ -14,7 +14,7 @@ Feature scope source: `mainfeatures.md` (finalized 9 personas + common features,
 - `[~]` = stub only (UI placeholder added, "Coming Soon" sheet — endpoints listed below are the wiring targets)
 - `[ ]` = not started
 
-**Auth note:** all endpoints need `Authorization: Bearer <token>` from `POST /v1/auth/login` (persona + MPIN) or OTP flow. Persona activation: `POST /v1/users/me/profiles/{profile_type}/activate` with `profile_type` ∈ `farmer`, `seller`, `transporter`, `womenShg`, `equipmentOwner`, `instructor`, `landlord`, `milkVendor`, `vyapari`.
+**Auth note:** all endpoints need `Authorization: Bearer <token>` from `POST /v1/auth/login` (persona + MPIN) or OTP flow. Persona activation: `POST /v1/users/me/profiles/{profile_type}/activate` with app persona keys (`farmer`, `seller`, `transporter`, `womenShg`, `equipmentOwner`, `instructor`, `landlord`, `milkVendor`, `vyapari`, `agriMarketSeller`). Server type aliases are translated in `ApiService.serverProfileType` / `appPersonaKey` (`vyapari→broker`, `milkVendor→dairyManager`, `womenShg→womenHub`; `farmLandlord`→`landlord` on the reverse map). Exact app keys always pass through `switchPersona` untouched — fuzzy alias matching is reserved for free-text input (fixed 2026-12-08, see `gapmodule0.md` §14 + `test/persona_switch_routing_test.dart`).
 
 ---
 
@@ -144,38 +144,43 @@ App entry: `landlord` persona tile → **`LandlordLandingScreen`** (2026-12-07 �
 
 ## 6. Transporter Module (persona key: `transporter`)
 
-App entry: stub grid in `lib/screens/persona_landing_screen.dart`.
+App entry: **`TransporterLandingScreen`** (`lib/screens/transporter/`) — farmer landing layout, blue `#0288D1` accents. Phases 1+2 (2026-12-08): all 4 surfaces live.
 
-- [~] **Dashboard** — `GET /v1/users/me/dashboard/transporter`, `GET/PUT /v1/transport/profile`
-- [~] **Vehicles and Drivers** — `GET/POST /v1/transport/vehicles`, `GET /v1/transport/vehicles/my`, `PUT/DELETE /v1/transport/vehicles/{vehicle_id}`, `PUT /v1/transport/vehicles/{vehicle_id}/availability`, `POST /v1/transport/vehicles/{vehicle_id}/location`, `GET /v1/transport/vehicles/{vehicle_id}/calendar`
-- [~] **Booking Requests** — `GET/POST /v1/transport/bookings`, `GET/PATCH /v1/transport/bookings/{booking_id}`, `POST .../accept`, `POST .../reject`, `GET .../pod-otp`, `POST .../verify-pod-otp`, `POST .../confirm-delivery`
-- Supporting (loads/bidding): `POST /v1/transport/loads/{load_id}/accept-bid`, `POST /v1/transport/fare-estimate`
+- [x] **Dashboard** — cockpit 4 tabs (`TransporterDashboardPage` + `TransporterTripDetailPage` trip detail): Load Board (`GET /v1/transport/loads[?status=]`, `/matched`, `/my-bids`; `POST .../bid`, `.../bids/{bidId}/withdraw`), Live Trips (`GET /v1/transport/bookings` 11c + status timeline), Bilty (`GET .../bilty` + `.../receipt`), Trip P&L (`GET|POST .../expenses`, `GET /v1/transport/ledger/mine`); POD OTP `GET .../pod-otp` (11e) + `POST .../verify-pod-otp` + `.../confirm-delivery` (11f); `GET|PUT /v1/transport/profile`
+- [x] **Vehicles and Drivers** — `TransporterVehiclesPage`: `GET /v1/transport/vehicles/my`, `POST/PUT/DELETE /v1/transport/vehicles[/{id}]`, `PUT .../availability {availableDates[]}`, `POST .../location`, `GET|POST /v1/transport/drivers`
+- [x] **Booking Requests** — `TransporterBookingRequestsPage` (inbox buckets, Accept/Reject-with-reason, farmer chat, trip deep-link) — 11c + `T8-T11`
+- [x] **My Connections** — `TransporterConnectionsPage` (booking counterparties + chat rooms with unread badges) — `GET /v1/chat/rooms`, `POST /v1/chat/direct {bookingId}` → `ChatThreadPage` (`T18`)
+- Supporting (loads/bidding): `POST /v1/transport/loads/{load_id}/accept-bid` is the **farmer-side** MPIN-gated accept (11m, reused by docs/02); `POST /v1/transport/fare-estimate` (11a) — booking creation is farmer-side, no transporter UI
+- Tests: `test/transporter_landing_test.dart` (7) + `test/transporter_module_test.dart` (7) + `test/transporter_phase2_test.dart` (5) + Playwright `test_transporter.py` (23 checks ×2)
 
 ---
 
-## 7. Agri Vyapari Module (persona key: `vyapari`)
+## 7. Agri Vyapari Module (persona key: `seller` — canonical per `mainfeatures.md` §1; app `vyapari` key = removed-v2 broker, see `gapmodule0.md` §2)
 
-App entry: stub grid in `lib/screens/persona_landing_screen.dart`.
+App entry: **`VyapariLandingScreen`** (`lib/screens/vyapari/`) — farmer landing layout, amber `#F57C00`; routed from `HomeScreen` + all persona-switch callbacks. All 6 §3.4 surfaces live (2026-12-08).
 
-- [~] **Dashboard** — `GET /v1/broker/dashboard`, `GET /v1/broker/trust-tier`, `GET /v1/broker/commissions`, `GET /v1/broker/settlements`
-- [~] **Find Produce** — `GET /v1/market/lots/browse`, `GET /v1/market/lots/{lot_id}`, `GET /v1/market/lots/{lot_id}/offers`, `POST /v1/offers/{offer_id}/accept`
-- [~] **Post Requirement** — `POST/GET /v1/broker/buyer-requirements`, `POST /v1/broker/buyer-requirements/{requirement_id}/respond`
-- [~] **My Connections** — `GET/POST /v1/broker/leads`, `PUT/DELETE /v1/broker/leads/{lead_id}`, `GET /v1/broker/deals`, `POST /v1/broker/deals/{deal_id}/chat-room`
-- [~] **Mandi Prices** — `GET /v1/mandi/vyapari-rates`, `GET /v1/mandi/live`, `GET /v1/mandi/prices`, `GET /v1/mandi/compare`, `GET /v1/mandi/analytics/movers`
-- Deal lifecycle (supporting): `POST/GET /v1/broker/deals`, `GET/PUT/DELETE /v1/broker/deals/{deal_id}`, `POST .../milestones`, `POST .../payment-capture`, `POST .../release-payout`, `GET .../contract`, `GET .../receipt`, `POST .../disputes`
+- [x] **Dashboard** — `VyapariDashboardPage`: pipeline/commission/trust-tier/network/offers-awaiting (`GET /v1/broker/dashboard`, `trust-tier`, `commissions`, `settlements` — V1-V4)
+- [x] **Find Produce** — `FindProducePage` + `LotDetailPage`: lots browse, offers, place/withdraw (`/v1/market/lots/*`, `/v1/offers*` — V5-V9)
+- [x] **Post Requirement** — `PostRequirementPage`: mine (by buyerId) + board + respond (`/v1/broker/buyer-requirements` — V11-V12)
+- [x] **My Connections** — `VyapariConnectionsPage` + `DealDetailPage`: leads CRUD, deals + milestones + payment-capture/release-payout + contract/receipt + chat (V13-V15; reuses `openDealChatRoom`)
+- [x] **Mandi Prices** — `VyapariMandiPricesPage`: vyapari rates (reuse 12g), live, compare (`/v1/mandi/compare?crop=` — V16-V17)
+- [x] **Profile & Verification** — `ProfileVerificationPage`: `GET|PUT /v1/seller/profile` + trust-tier card (V18)
+- Server truths: `/v1/broker/*` reads 403 without the broker role (degrade); requirement POST is open (201), its GET gated; movers 501 — parity behaviour documented in `docs/07`.
+- Tests: `test/vyapari_landing_test.dart` (6) + `test/vyapari_module_test.dart` (7) + Playwright `test_vyapari.py` (22 checks ×2)
 
 ---
 
 ## 8. Equipment Owner Module (persona key: `equipmentOwner`)
 
-App entry: stub grid in `lib/screens/persona_landing_screen.dart`.
+App entry: **`EquipmentOwnerLandingScreen`** (`lib/screens/equipment/`) — farmer landing layout, purple `#7B1FA2`; routed from `HomeScreen` + all persona-switch callbacks. All 5 §3.5 surfaces live (2026-12-08).
 
-- [~] **Dashboard** — `GET /v1/equipment/owner/dashboard`, `GET /v1/equipment/owner/analytics`, `GET /v1/equipment/owner/maintenance`
-- [~] **My Equipment** — `GET/POST /v1/equipment`, `PUT /v1/equipment/{equipment_id}`, `PUT /v1/equipment/{equipment_id}/pricing-rules`, `GET /v1/equipment/owner/fleet`
-- [~] **Equipment Schedule** — `GET /v1/equipment/{equipment_id}/slots`, availability via pricing-rules/slots
-- [~] **Booking Request** — `GET /v1/equipment/owner/requests`, `GET /v1/equipment/bookings/pending`, `POST /v1/equipment/bookings/{booking_id}/approve`, `POST .../reject`, `POST .../counter`, `GET /v1/equipment/my-bookings`
-- [~] **Progress Status** — `GET/POST /v1/equipment/bookings/{booking_id}/execution`, `POST .../check-in`, `GET .../invoice`, `POST .../payments`, `GET .../contract/pdf`, `POST .../disputes`
-- Supporting: damage claims `GET/POST /v1/equipment/owner/damage-claims`, `POST .../resolve`; TDS `GET /v1/equipment/owner/tds-statements`
+- [x] **Dashboard** — `EquipmentDashboardPage` (`owner/dashboard` E1; `analytics`/`maintenance` 402-degraded; `tds-statements` E17)
+- [x] **My Equipment** — `MyEquipmentPage` (fleet E4-E5, add/edit 422-fields, pricing rules E6)
+- [x] **Equipment Schedule** — `EquipmentSchedulePage` (slots via the farmer module's `getEquipmentSlots` 7b — E7)
+- [x] **Booking Request** (singular) — `EquipmentBookingRequestsPage` (requests + pending merged; approve/reject-with-reason/counter — E8-E11)
+- [x] **Progress Status** — `EquipmentProgressStatusPage` (execution E12-E13, check-in, invoice, chat-room GET → `ChatThreadPage`, damage claims E16, TDS row)
+- Server truths: `owner/maintenance`/`analytics` 402 (free plan), `my-bookings` 403 (renter-side) — documented in `docs/08`.
+- Tests: `test/equipment_owner_landing_test.dart` (5) + `test/equipment_owner_module_test.dart` (7) + Playwright `test_equipment_owner.py` (16 checks ×2)
 
 ---
 

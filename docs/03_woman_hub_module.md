@@ -6,6 +6,8 @@ OpenAPI spec: `http://65.20.92.22:8000/openapi.json`
 
 > **Parity policy (docs/11 §Scope & Parity Policy):** when this module is built, every page/tab/option of the web Woman Hub (`/womenHub*`) must be mirrored 1:1 — verbatim labels per `docs/13` §8, same dialogs and API calls. Scope = the 4 features below (`mainfeatures.md` §3.7).
 
+> **Persona activation (fixed 2026-12-08):** the app roster key is `womenShg`; the server profile type is **`womenHub`**. `ApiService.serverProfileType` now maps `womenShg→womenHub` (the miss made `POST /v1/users/me/profiles` return **422 `INVALID_PROFILE_TYPE`**), and `switchPersona` passes exact app keys through untouched. Regression cover: `test/persona_switch_routing_test.dart`.
+
 **Status legend**
 - `[x]` = UI + API wired (live or with mock fallback)
 - `[~]` = stub only (UI placeholder added, "Coming Soon" sheet — endpoints listed below are the wiring targets)

@@ -17,7 +17,7 @@ void main() {
   });
 
   Future<void> seedSession() => StorageService.saveTokens(
-      accessToken: 'eyJseeded-access', refreshToken: 'eyJseeded-refresh');
+      accessToken: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ0ZXN0LXVzZXIiLCJ0eXBlIjoiYWNjZXNzIiwiZXhwIjo0MDAwMDAwMDAwLCJpYXQiOjE3MDAwMDAwMDB9.testsig', refreshToken: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ0ZXN0LXVzZXIiLCJ0eXBlIjoicmVmcmVzaCIsImV4cCI6NDAwMDAwMDAwMCwiaWF0IjoxNzAwMDAwMDAwfQ.testsig');
 
   Future<void> seedUser() => StorageService.saveUser(UserModel(
       id: 'u1',

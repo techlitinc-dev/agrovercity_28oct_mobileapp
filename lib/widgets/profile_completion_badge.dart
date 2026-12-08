@@ -181,12 +181,16 @@ class _ProfileCompletionBadgeState extends State<ProfileCompletionBadge> {
                             const Icon(Icons.gpp_maybe_rounded,
                                 size: 12, color: Color(0xFFB45309)),
                             const SizedBox(width: 4),
-                            Text(
-                              'e-KYC: pending verification',
-                              style: GoogleFonts.inter(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w600,
-                                color: const Color(0xFFB45309),
+                            Flexible(
+                              child: Text(
+                                'e-KYC: pending verification',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.inter(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: const Color(0xFFB45309),
+                                ),
                               ),
                             ),
                           ],

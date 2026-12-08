@@ -24,7 +24,7 @@ void main() {
   });
 
   Future<void> seedSession() => StorageService.saveTokens(
-      accessToken: 'eyJseeded-access', refreshToken: 'eyJr');
+      accessToken: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ0ZXN0LXVzZXIiLCJ0eXBlIjoiYWNjZXNzIiwiZXhwIjo0MDAwMDAwMDAwLCJpYXQiOjE3MDAwMDAwMDB9.testsig', refreshToken: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ0ZXN0LXVzZXIiLCJ0eXBlIjoicmVmcmVzaCIsImV4cCI6NDAwMDAwMDAwMCwiaWF0IjoxNzAwMDAwMDAwfQ.testsig');
 
   Map<String, dynamic> userJson(String photoUrl) => {
         'id': 'u1',
@@ -44,7 +44,7 @@ void main() {
         () => MockClient((request) async {
           expect(request.method, 'POST');
           expect(request.url.path, '/v1/uploads');
-          expect(request.headers['Authorization'], contains('eyJseeded'));
+          expect(request.headers['Authorization'], contains('testsig'));
           // Regression: the request must be a real multipart file part —
           // field name `files`, a filename, and an image/* content type.
           // Building this from a picker path (content:// URIs) used to

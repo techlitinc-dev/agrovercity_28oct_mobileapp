@@ -8,11 +8,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:agrovercity_mobile/services/api_service.dart';
 import 'package:agrovercity_mobile/services/storage_service.dart';
 
+/// Well-formed fake JWTs (exp 2096) so `ApiService.ensureAuth`'s expiry
+/// check passes them through without HTTP.
+const String kFakeAccessJwt =
+    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ0ZXN0LXVzZXIiLCJ0eXBlIjoiYWNjZXNzIiwiZXhwIjo0MDAwMDAwMDAwLCJpYXQiOjE3MDAwMDAwMDB9.testsig';
+const String kFakeRefreshJwt =
+    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ0ZXN0LXVzZXIiLCJ0eXBlIjoicmVmcmVzaCIsImV4cCI6NDAwMDAwMDAwMCwiaWF0IjoxNzAwMDAwMDAwfQ.testsig';
+
 /// Login payload for a user who selected ONLY Women Hub at registration.
 /// The server auto-linked farmer — the app must hide it.
 Map<String, dynamic> _womenHubLoginPayload() => {
-      'accessToken': 'eyJlogin-token',
-      'refreshToken': 'refresh',
+      'accessToken': kFakeAccessJwt,
+      'refreshToken': kFakeRefreshJwt,
       'isNewUser': false,
       'user': {
         'id': 'user_1',
@@ -48,7 +55,7 @@ void main() {
         () async {
       await StorageService.saveChosenPersonas(['womenShg']);
       await StorageService.saveTokens(
-          accessToken: 'eyJabc', refreshToken: 'r');
+          accessToken: kFakeAccessJwt, refreshToken: kFakeRefreshJwt);
       await StorageService.clearAll();
       expect(await StorageService.getChosenPersonas(), {'womenShg'});
       expect(await StorageService.getAccessToken(), isNull);
@@ -106,7 +113,7 @@ void main() {
     test('farmer stripped when not chosen', () async {
       await StorageService.saveChosenPersonas(['womenShg']);
       await StorageService.saveTokens(
-          accessToken: 'eyJabc', refreshToken: 'r');
+          accessToken: kFakeAccessJwt, refreshToken: kFakeRefreshJwt);
       final profiles = await http.runWithClient(
         () => ApiService.getMyProfiles(),
         () => MockClient((request) async {
@@ -120,7 +127,7 @@ void main() {
     test('farmer kept when chosen', () async {
       await StorageService.saveChosenPersonas(['farmer']);
       await StorageService.saveTokens(
-          accessToken: 'eyJabc', refreshToken: 'r');
+          accessToken: kFakeAccessJwt, refreshToken: kFakeRefreshJwt);
       final profiles = await http.runWithClient(
         () => ApiService.getMyProfiles(),
         () => MockClient((request) async =>
@@ -133,7 +140,7 @@ void main() {
   group('unlinkProfile — DELETE /v1/users/me/profiles/{type}', () {
     test('returns true when the server unlinks', () async {
       await StorageService.saveTokens(
-          accessToken: 'eyJabc', refreshToken: 'r');
+          accessToken: kFakeAccessJwt, refreshToken: kFakeRefreshJwt);
       final ok = await http.runWithClient(
         () => ApiService.unlinkProfile('farmer'),
         () => MockClient((request) async {
@@ -148,7 +155,7 @@ void main() {
     test('returns false (no throw) when token is scoped out — retried later',
         () async {
       await StorageService.saveTokens(
-          accessToken: 'eyJabc', refreshToken: 'r');
+          accessToken: kFakeAccessJwt, refreshToken: kFakeRefreshJwt);
       final ok = await http.runWithClient(
         () => ApiService.unlinkProfile('farmer'),
         () => MockClient((request) async => http.Response(

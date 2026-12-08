@@ -9,6 +9,9 @@ import 'persona_landing_screen.dart';
 import 'woman_hub/woman_hub_landing_screen.dart';
 import 'agri_market_seller/ams_landing_screen.dart';
 import 'landlord/landlord_landing_screen.dart';
+import 'transporter/transporter_landing_screen.dart';
+import 'vyapari/vyapari_landing_screen.dart';
+import 'equipment/equipment_owner_landing_screen.dart';
 
 /// Main Entry Dashboard Screen.
 /// Routes to the Farmer landing page or the generic persona stub
@@ -90,6 +93,21 @@ class _HomeScreenState extends State<HomeScreen> {
       // Farm Landlord home = the farmer landing layout with the 5 landlord
       // surfaces (docs/05).
       return LandlordLandingScreen(user: widget.user);
+    }
+    if (persona.key == 'transporter') {
+      // Transporter home = the farmer landing layout with the 4 transporter
+      // surfaces (docs/06).
+      return TransporterLandingScreen(user: widget.user);
+    }
+    if (persona.key == 'seller') {
+      // Agri Vyapari home = the farmer landing layout with the 6 vyapari
+      // surfaces (docs/07).
+      return VyapariLandingScreen(user: widget.user);
+    }
+    if (persona.key == 'equipmentOwner') {
+      // Equipment Owner home = the farmer landing layout with the 5
+      // equipment surfaces (docs/08).
+      return EquipmentOwnerLandingScreen(user: widget.user);
     }
     return PersonaLandingScreen(user: widget.user);
   }

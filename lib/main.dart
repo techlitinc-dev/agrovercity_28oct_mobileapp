@@ -36,6 +36,21 @@ import 'screens/landlord/landlord_dashboard_page.dart';
 import 'screens/landlord/my_connections_page.dart';
 import 'screens/landlord/post_land_request_page.dart';
 import 'screens/landlord/requirement_requests_page.dart';
+import 'screens/transporter/booking_requests_page.dart';
+import 'screens/transporter/my_connections_page.dart';
+import 'screens/transporter/transporter_dashboard_page.dart';
+import 'screens/transporter/vehicles_drivers_page.dart';
+import 'screens/vyapari/find_produce_page.dart';
+import 'screens/vyapari/mandi_prices_page.dart';
+import 'screens/vyapari/my_connections_page.dart';
+import 'screens/vyapari/post_requirement_page.dart';
+import 'screens/vyapari/profile_verification_page.dart';
+import 'screens/vyapari/vyapari_dashboard_page.dart';
+import 'screens/equipment/booking_requests_page.dart';
+import 'screens/equipment/equipment_dashboard_page.dart';
+import 'screens/equipment/equipment_schedule_page.dart';
+import 'screens/equipment/my_equipment_page.dart';
+import 'screens/equipment/progress_status_page.dart';
 import 'screens/agri_market_seller/ams_orders_page.dart';
 import 'screens/agri_market_seller/ams_products_page.dart';
 import 'screens/agri_market_seller/ams_quotations_page.dart';
@@ -56,7 +71,7 @@ import 'screens/farmer/farmer_cockpit_page.dart';
 import 'screens/farmer/my_crops_page.dart';
 import 'screens/farmer/ai_crop_plan_page.dart';
 import 'screens/farmer/ai_crop_doctor_page.dart';
-import 'screens/farmer/mandi_prices_page.dart';
+import 'screens/farmer/mandi_prices_page.dart' as farmer_mandi;
 import 'screens/farmer/my_produce_page.dart';
 import 'screens/farmer/rent_machinery_page.dart';
 import 'screens/farmer/vyapari_requirements_page.dart';
@@ -198,6 +213,39 @@ class AgrovercityApp extends StatelessWidget {
         return const RequirementRequestsPage(lang: 'mr');
       case '/landlord-connections':
         return const LandlordConnectionsPage(lang: 'mr');
+      case '/transporter':
+      case '/transporter-dashboard':
+        return const TransporterDashboardPage(lang: 'mr');
+      case '/transporter-vehicles':
+        return const TransporterVehiclesPage(lang: 'mr');
+      case '/transporter-bookings':
+        return const TransporterBookingRequestsPage(lang: 'mr');
+      case '/transporter-connections':
+        return const TransporterConnectionsPage(lang: 'mr');
+      case '/vyapari':
+      case '/vyapari-dashboard':
+        return const VyapariDashboardPage(lang: 'mr');
+      case '/vyapari-find-produce':
+        return const FindProducePage(lang: 'mr');
+      case '/vyapari-post-requirement':
+        return const PostRequirementPage(lang: 'mr');
+      case '/vyapari-connections':
+        return const VyapariConnectionsPage(lang: 'mr');
+      case '/vyapari-mandi':
+        return const VyapariMandiPricesPage(lang: 'mr');
+      case '/vyapari-profile':
+        return const ProfileVerificationPage(lang: 'mr');
+      case '/equipment':
+      case '/equipment-dashboard':
+        return const EquipmentDashboardPage(lang: 'mr');
+      case '/equipment-machines':
+        return const MyEquipmentPage(lang: 'mr');
+      case '/equipment-schedule':
+        return const EquipmentSchedulePage(lang: 'mr');
+      case '/equipment-requests':
+        return const EquipmentBookingRequestsPage(lang: 'mr');
+      case '/equipment-jobs':
+        return const EquipmentProgressStatusPage(lang: 'mr');
       case '/document-vault':
         return const DocumentVaultScreen();
       case '/menu':
@@ -226,7 +274,7 @@ class AgrovercityApp extends StatelessWidget {
         return const AiCropDoctorPage(lang: 'mr');
       case '/mandi-prices':
       case '/live-mandi-prices':
-        return const MandiPricesPage(lang: 'mr');
+        return const farmer_mandi.MandiPricesPage(lang: 'mr');
       case '/sell-lots':
       case '/sell-produce-lots':
         return const MyProducePage(lang: 'mr');

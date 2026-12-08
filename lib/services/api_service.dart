@@ -7,6 +7,7 @@ import 'package:http_parser/http_parser.dart' show MediaType;
 import '../models/user_model.dart';
 import '../models/profile_models.dart';
 import '../models/kyc_model.dart';
+import '../models/persona_option.dart';
 import 'storage_service.dart';
 
 class ApiException implements Exception {
@@ -46,10 +47,65 @@ class ApiService {
   }
 
   /// Ensure we have a valid auth token. If missing, auto-authenticates the Rajesh Kumar farmer account.
+  /// True when [token] is a JWT whose `exp` claim is past (with a small
+  /// clock-skew margin). Malformed tokens are treated as expired so callers
+  /// fall through to the refresh path instead of sending a dead token.
+  static bool isJwtExpired(String token, {int skewSeconds = 60}) {
+    try {
+      final parts = token.split('.');
+      if (parts.length != 3) return true;
+      final payload = parts[1];
+      final normalized = base64Url.normalize(payload);
+      final claims = jsonDecode(utf8.decode(base64Url.decode(normalized))) as Map<String, dynamic>;
+      final exp = claims['exp'];
+      if (exp is! num) return true;
+      final expiry = DateTime.fromMillisecondsSinceEpoch(exp.toInt() * 1000, isUtc: true);
+      return DateTime.now().toUtc().add(Duration(seconds: skewSeconds)).isAfter(expiry);
+    } catch (_) {
+      return true;
+    }
+  }
+
   static Future<String> ensureAuth() async {
-    String? token = await StorageService.getAccessToken();
-    if (token != null && token.isNotEmpty && token.startsWith('eyJ')) {
-      return token;
+    final stored = await StorageService.getAccessToken();
+    if (stored != null &&
+        stored.isNotEmpty &&
+        stored.startsWith('eyJ') &&
+        !isJwtExpired(stored)) {
+      return stored;
+    }
+
+    // The stored access token is missing or expired. A logged-in user (OTP /
+    // MPIN flow) always has a refresh token — exchange it via
+    // /v1/auth/refresh instead of sending a dead token that the server
+    // rejects with 401 INVALID_TOKEN ("invalid or expired token").
+    final hadStoredToken = stored != null && stored.startsWith('eyJ');
+    final refreshToken = await StorageService.getRefreshToken();
+    if (refreshToken != null && refreshToken.isNotEmpty && !isJwtExpired(refreshToken)) {
+      try {
+        final res = await http
+            .post(
+              Uri.parse('$baseUrl/v1/auth/refresh'),
+              headers: _headers,
+              body: jsonEncode({'refreshToken': refreshToken}),
+            )
+            .timeout(const Duration(seconds: 12));
+        if (res.statusCode == 200) {
+          final data = jsonDecode(res.body) as Map<String, dynamic>;
+          final access = data['accessToken'] as String?;
+          final nextRefresh = data['refreshToken'] as String? ?? refreshToken;
+          if (access != null && access.isNotEmpty) {
+            await StorageService.saveTokens(accessToken: access, refreshToken: nextRefresh);
+            return access;
+          }
+        }
+      } catch (_) {}
+    }
+
+    // The user HAD a session but it could not be renewed — say so plainly
+    // instead of silently dropping into the demo account below.
+    if (hadStoredToken) {
+      throw ApiException('Session expired — please log in again.');
     }
 
     try {
@@ -356,9 +412,12 @@ class ApiService {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         final user = UserModel.fromJson(data);
         final currentToken = await StorageService.getAccessToken() ?? token;
+        // Preserve the stored refresh token — writing '' here would destroy
+        // the session's ability to renew (ensureAuth refresh path).
+        final currentRefresh = await StorageService.getRefreshToken() ?? '';
         final auth = AuthResponse(
           accessToken: currentToken,
-          refreshToken: '',
+          refreshToken: currentRefresh,
           isNewUser: false,
           user: user,
         );
@@ -408,9 +467,11 @@ class ApiService {
       final updated = UserModel.fromJson(data);
       final currentToken = await StorageService.getAccessToken() ??
           await ensureAuth();
+      // Preserve the stored refresh token (see the getUserProfile note).
+      final currentRefresh = await StorageService.getRefreshToken() ?? '';
       final auth = AuthResponse(
         accessToken: currentToken,
-        refreshToken: '',
+        refreshToken: currentRefresh,
         isNewUser: false,
         user: updated,
       );
@@ -514,9 +575,11 @@ class ApiService {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         final updated = UserModel.fromJson(data);
         final currentToken = await StorageService.getAccessToken() ?? token;
+        // Preserve the stored refresh token (see the getUserProfile note).
+        final currentRefresh = await StorageService.getRefreshToken() ?? '';
         await StorageService.saveAuthData(AuthResponse(
           accessToken: currentToken,
-          refreshToken: '',
+          refreshToken: currentRefresh,
           isNewUser: false,
           user: updated,
         ));
@@ -723,27 +786,42 @@ class ApiService {
   static Future<UserModel> switchPersona(String profileType) async {
     final token = await ensureAuth();
 
-    // Map UI titles or keys to backend API persona keys
+    // Map UI titles or free-text aliases to backend API persona keys.
+    // Exact app persona keys (agriMarketSeller, womenShg, …) pass through
+    // untouched: the fuzzy contains() checks below would otherwise hijack
+    // them ('agriMarketSeller' contains 'seller' → wrong 'seller'/Vyapari
+    // profile activated).
     String apiProfile = profileType;
-    final lower = profileType.toLowerCase();
-    if (lower.contains('transport')) {
-      apiProfile = 'transporter';
-    } else if (lower.contains('women')) {
-      apiProfile = 'womenShg';
-    } else if (lower == 'vyapari' || (lower.contains('agri') && lower.contains('vyapari'))) {
-      apiProfile = 'vyapari';
-    } else if (lower.contains('vyapari') || lower.contains('seller') || lower.contains('trader')) {
-      apiProfile = 'seller';
-    } else if (lower.contains('equipment')) {
-      apiProfile = 'equipmentOwner';
-    } else if (lower.contains('teacher') || lower.contains('instruct')) {
-      apiProfile = 'instructor';
-    } else if (lower.contains('landlord')) {
-      apiProfile = 'landlord';
-    } else if (lower.contains('milk')) {
-      apiProfile = 'milkVendor';
-    } else if (lower.contains('farm')) {
-      apiProfile = 'farmer';
+    final isAppPersonaKey =
+        PersonaOption.allPersonas.any((p) => p.key == profileType);
+    if (!isAppPersonaKey) {
+      final lower = profileType.toLowerCase();
+      if (lower.contains('transport')) {
+        apiProfile = 'transporter';
+      } else if (lower.contains('women')) {
+        apiProfile = 'womenShg';
+      } else if (lower == 'vyapari' ||
+          (lower.contains('agri') && lower.contains('vyapari'))) {
+        apiProfile = 'vyapari';
+      } else if (lower.contains('agrimarket') ||
+          lower.contains('agri market') ||
+          lower.contains('agri-market')) {
+        apiProfile = 'agriMarketSeller';
+      } else if (lower.contains('vyapari') ||
+          lower.contains('seller') ||
+          lower.contains('trader')) {
+        apiProfile = 'seller';
+      } else if (lower.contains('equipment')) {
+        apiProfile = 'equipmentOwner';
+      } else if (lower.contains('teacher') || lower.contains('instruct')) {
+        apiProfile = 'instructor';
+      } else if (lower.contains('landlord')) {
+        apiProfile = 'landlord';
+      } else if (lower.contains('milk')) {
+        apiProfile = 'milkVendor';
+      } else if (lower.contains('farm')) {
+        apiProfile = 'farmer';
+      }
     }
 
     try {
@@ -1063,6 +1141,8 @@ class ApiService {
         return 'broker';
       case 'milkVendor':
         return 'dairyManager';
+      case 'womenShg':
+        return 'womenHub';
       default:
         return appKey;
     }
@@ -5561,6 +5641,584 @@ class ApiService {
   static Future<Map<String, dynamic>> openLeaseChatRoom(String leaseId) async {
     final d = await _sendJson('POST', '/v1/land/leases/$leaseId/chat-room');
     return d is Map ? Map<String, dynamic>.from(d) : {};
+  }
+
+  // ==========================================
+  // TRANSPORTER MODULE (docs/06) — /v1/transport/*
+  // Phase 1 (2026-12-08): dashboard, loads/bids, bookings lifecycle,
+  // bilty, expenses, ledger, vehicles, drivers. Phase 2: connections/chat.
+  // NOTE: bookings reads, POD-otp, confirm-delivery and loads accept-bid
+  // already exist as the farmer module's 11c/11d/11e/11f/11m — the
+  // transporter UI reuses those instead of duplicating them.
+  // ==========================================
+
+  static const String _transport = '/v1/transport';
+
+  /// T1. Transporter dashboard — GET /v1/transport/dashboard
+  /// ({todayTrips[], newJobRequests{count,data[]}, fleet[],
+  /// earningsTodayPaisa, earningsWeekPaisa, documentExpiries[], returnLoads[]}).
+  static Future<Map<String, dynamic>> getTransporterDashboard() async {
+    try {
+      final d = await _sendJson('GET', '$_transport/dashboard');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// T2. Transporter profile — GET/PUT /v1/transport/profile
+  /// GET returns {profile, stats}. PUT accepts TransportProfileUpdate fields.
+  static Future<Map<String, dynamic>> getTransporterProfile() async {
+    try {
+      final d = await _sendJson('GET', '$_transport/profile');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<void> saveTransporterProfile(Map<String, dynamic> payload) async {
+    await _sendJson('PUT', '$_transport/profile', payload);
+  }
+
+  /// T3-T5. Load board — GET /v1/transport/loads[?status=],
+  /// /v1/transport/loads/matched, /v1/transport/loads/my-bids.
+  static Future<List<Map<String, dynamic>>> getTransportLoads({String? status}) async {
+    try {
+      final q = status != null && status.isNotEmpty ? '?status=$status' : '';
+      return _listOf(await _sendJson('GET', '$_transport/loads$q'), ['data', 'items', 'loads']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> getTransportLoadsMatched() async {
+    try {
+      return _listOf(await _sendJson('GET', '$_transport/loads/matched'), ['data', 'items', 'loads']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> getTransportMyBids() async {
+    try {
+      return _listOf(await _sendJson('GET', '$_transport/loads/my-bids'), ['data', 'items', 'bids']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// T6-T7. Bidding — POST /v1/transport/loads/{id}/bid {quotedFare, ...},
+  /// POST .../bids/{bidId}/withdraw.
+  /// (Bookings reads + POD-otp + confirm-delivery + loads accept-bid already
+  /// exist as the farmer module's 11c/11d/11e/11f/11m — reused, not duplicated.)
+  static Future<void> bidOnTransportLoad(String loadId, Map<String, dynamic> payload) async =>
+      _sendJson('POST', '$_transport/loads/$loadId/bid', payload);
+
+  static Future<void> withdrawTransportBid(String loadId, String bidId) async =>
+      _sendJson('POST', '$_transport/loads/$loadId/bids/$bidId/withdraw');
+
+  /// T8-T10. Booking decisions — POST .../accept, .../reject {reason},
+  /// .../assign-driver {driverName, driverPhone}.
+  static Future<void> acceptTransportBooking(String bookingId) async =>
+      _sendJson('POST', '$_transport/bookings/$bookingId/accept');
+
+  static Future<void> rejectTransportBooking(String bookingId, String reason) async =>
+      _sendJson('POST', '$_transport/bookings/$bookingId/reject', {'reason': reason});
+
+  static Future<void> assignTransportDriver(
+          String bookingId, String driverName, String driverPhone) async =>
+      _sendJson('POST', '$_transport/bookings/$bookingId/assign-driver',
+          {'driverName': driverName, 'driverPhone': driverPhone});
+
+  /// T11. Proof of delivery — POST .../verify-pod-otp {otp, receiverName?, ...}.
+  /// (GET pod-otp + confirm-delivery are the farmer module's 11e/11f.)
+  static Future<void> verifyTransportPodOtp(String bookingId, Map<String, dynamic> payload) async =>
+      _sendJson('POST', '$_transport/bookings/$bookingId/verify-pod-otp', payload);
+
+  /// T12-T13. Bilty & receipt — GET .../bilty, GET .../receipt.
+  static Future<Map<String, dynamic>> getTransportBilty(String bookingId) async {
+    try {
+      final d = await _sendJson('GET', '$_transport/bookings/$bookingId/bilty');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<Map<String, dynamic>> getTransportReceipt(String bookingId) async {
+    try {
+      final d = await _sendJson('GET', '$_transport/bookings/$bookingId/receipt');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// T14. Trip expenses — GET|POST /v1/transport/bookings/{id}/expenses
+  /// POST body {category, amount, notes?}.
+  static Future<List<Map<String, dynamic>>> getTransportExpenses(String bookingId) async {
+    try {
+      return _listOf(await _sendJson('GET', '$_transport/bookings/$bookingId/expenses'), ['data', 'items', 'expenses']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> addTransportExpense(String bookingId, Map<String, dynamic> payload) async =>
+      _sendJson('POST', '$_transport/bookings/$bookingId/expenses', payload);
+
+  /// T15. Ledger — GET /v1/transport/ledger/mine
+  /// ({data[], total, platformDuesPaisa, compensationEarnedPaisa, penaltiesChargedPaisa}).
+  static Future<Map<String, dynamic>> getTransportLedger() async {
+    try {
+      final d = await _sendJson('GET', '$_transport/ledger/mine');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// T16. Vehicles — GET /v1/transport/vehicles/my, POST/PUT/DELETE
+  /// /v1/transport/vehicles[/{id}], PUT .../availability {availableDates[]},
+  /// GET .../calendar, POST .../location {lat, lng, availableNow?}.
+  static Future<List<Map<String, dynamic>>> getMyTransportVehicles() async {
+    try {
+      return _listOf(await _sendJson('GET', '$_transport/vehicles/my'), ['data', 'items', 'vehicles']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> saveTransportVehicle(Map<String, dynamic> payload, {String? vehicleId}) async {
+    await _sendJson(vehicleId == null ? 'POST' : 'PUT',
+        '$_transport/vehicles${vehicleId != null ? '/$vehicleId' : ''}', payload);
+  }
+
+  static Future<void> deleteTransportVehicle(String vehicleId) async =>
+      _sendJson('DELETE', '$_transport/vehicles/$vehicleId');
+
+  static Future<void> setTransportVehicleAvailability(
+          String vehicleId, List<String> availableDates) async =>
+      _sendJson('PUT', '$_transport/vehicles/$vehicleId/availability',
+          {'availableDates': availableDates});
+
+  static Future<Map<String, dynamic>> getTransportVehicleCalendar(String vehicleId) async {
+    try {
+      final d = await _sendJson('GET', '$_transport/vehicles/$vehicleId/calendar');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<void> updateTransportVehicleLocation(
+          String vehicleId, double lat, double lng, {bool? availableNow}) async {
+    final payload = <String, dynamic>{'lat': lat, 'lng': lng};
+    if (availableNow != null) payload['availableNow'] = availableNow;
+    await _sendJson('POST', '$_transport/vehicles/$vehicleId/location', payload);
+  }
+
+  /// T17. Drivers — GET|POST /v1/transport/drivers (POST {name, phone?}).
+  static Future<List<Map<String, dynamic>>> getTransportDrivers() async {
+    try {
+      return _listOf(await _sendJson('GET', '$_transport/drivers'), ['data', 'items', 'drivers']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> addTransportDriver(String name, {String? phone}) async {
+    final payload = <String, dynamic>{'name': name};
+    if (phone != null && phone.isNotEmpty) payload['phone'] = phone;
+    await _sendJson('POST', '$_transport/drivers', payload);
+  }
+
+  /// T18. Chat — GET /v1/chat/rooms ({data, total}); POST /v1/chat/direct
+  /// {bookingId} opens the stable room for a booking's user pair
+  /// (My Connections, docs/06 — phase 2).
+  static Future<List<Map<String, dynamic>>> getChatRooms() async {
+    try {
+      return _listOf(await _sendJson('GET', '/v1/chat/rooms'), ['data', 'items', 'rooms']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<Map<String, dynamic>> openBookingChatRoom(String bookingId) async {
+    final d = await _sendJson('POST', '/v1/chat/direct', {'bookingId': bookingId});
+    return d is Map ? Map<String, dynamic>.from(d) : {};
+  }
+
+  // ==========================================
+  // AGRI VYAPARI MODULE (docs/07) — /v1/broker/*, /v1/market/lots/*,
+  // /v1/offers*, /v1/mandi/*, /v1/seller/profile
+  // Note: /v1/broker/* is role-gated — the `seller` quick-login persona gets
+  // 403 FORBIDDEN_ROLE (the broker role gets 200s). Reads degrade to []/{}
+  // and writes surface the verbatim server message.
+  // ==========================================
+
+  static const String _broker = '/v1/broker';
+
+  /// V1. Vyapari dashboard — GET /v1/broker/dashboard
+  /// ({pipeline, activeDeals, newLeads, offersAwaiting{count,data[]},
+  /// dealsNeedingEvidence, commission{earnedPaisa,pendingPaisa,paidPaisa},
+  /// network{farmers,buyers}}). 403 without the broker role → {}.
+  static Future<Map<String, dynamic>> getVyapariDashboard() async {
+    try {
+      final d = await _sendJson('GET', '$_broker/dashboard');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// V2. Trust tier / verification case — GET /v1/broker/trust-tier
+  /// ({caseId, caseStatus, slaHours, slaDeadline, slaBreached, proven}).
+  static Future<Map<String, dynamic>> getVyapariTrustTier() async {
+    try {
+      final d = await _sendJson('GET', '$_broker/trust-tier');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// V3. Commissions — GET /v1/broker/commissions
+  /// ({totalEarned, pendingPayout, completedDealsCount, activeDealsCount, deals[]}).
+  static Future<Map<String, dynamic>> getVyapariCommissions() async {
+    try {
+      final d = await _sendJson('GET', '$_broker/commissions');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// V4. Settlements — GET /v1/broker/settlements ({data, page, pageSize, total}).
+  static Future<List<Map<String, dynamic>>> getVyapariSettlements() async {
+    try {
+      return _listOf(await _sendJson('GET', '$_broker/settlements'), ['data', 'items', 'settlements']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// V5-V7. Find Produce — GET /v1/market/lots/browse (clean browse, no
+  /// farmer-local merge), GET /v1/market/lots/{id}, GET .../offers.
+  static Future<List<Map<String, dynamic>>> browseMarketLots({int page = 1}) async {
+    try {
+      return _listOf(await _sendJson('GET', '/v1/market/lots/browse?page=$page'),
+          ['data', 'items', 'lots']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<Map<String, dynamic>> getMarketLot(String lotId) async {
+    try {
+      final d = await _sendJson('GET', '/v1/market/lots/$lotId');
+      if (d is Map && d['data'] is Map) return Map<String, dynamic>.from(d['data'] as Map);
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> getMarketLotOffers(String lotId) async {
+    try {
+      return _listOf(await _sendJson('GET', '/v1/market/lots/$lotId/offers'), ['data', 'items', 'offers']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// V8-V10. Offers — POST /v1/offers {targetType, targetId, pricePerUnit,
+  /// quantity, ...}; accept / counter / reject / withdraw; GET /v1/offers/mine.
+  static Future<void> placeOffer(Map<String, dynamic> payload) async =>
+      _sendJson('POST', '/v1/offers', payload);
+
+  static Future<void> offerAction(String offerId, String action, {num? counterPrice}) async {
+    final payload = <String, dynamic>{};
+    if (action == 'counter' && counterPrice != null) payload['pricePerUnit'] = counterPrice;
+    await _sendJson('POST', '/v1/offers/$offerId/$action', payload);
+  }
+
+  static Future<List<Map<String, dynamic>>> getMyOffers() async {
+    try {
+      return _listOf(await _sendJson('GET', '/v1/offers/mine'), ['data', 'items', 'offers']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// V11-V12. Buyer requirements — GET|POST /v1/broker/buyer-requirements
+  /// (POST {commodity, quantityQuintals, targetRate, location?, notes?});
+  /// POST .../{id}/respond.
+  static Future<List<Map<String, dynamic>>> getBuyerRequirements() async {
+    try {
+      return _listOf(await _sendJson('GET', '$_broker/buyer-requirements'), ['data', 'items', 'requirements']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> postBuyerRequirement(Map<String, dynamic> payload) async =>
+      _sendJson('POST', '$_broker/buyer-requirements', payload);
+
+  static Future<void> respondToBuyerRequirement(String requirementId, Map<String, dynamic> payload) async =>
+      _sendJson('POST', '$_broker/buyer-requirements/$requirementId/respond', payload);
+
+  /// V13. Leads — GET|POST /v1/broker/leads; PUT|DELETE /v1/broker/leads/{id}.
+  static Future<List<Map<String, dynamic>>> getVyapariLeads() async {
+    try {
+      return _listOf(await _sendJson('GET', '$_broker/leads'), ['data', 'items', 'leads']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> saveVyapariLead(Map<String, dynamic> payload, {String? leadId}) async {
+    await _sendJson(leadId == null ? 'POST' : 'PUT', '$_broker/leads${leadId != null ? '/$leadId' : ''}', payload);
+  }
+
+  static Future<void> deleteVyapariLead(String leadId) async =>
+      _sendJson('DELETE', '$_broker/leads/$leadId');
+
+  /// V14-V15. Deals — GET|POST /v1/broker/deals; GET /v1/broker/deals/{id};
+  /// milestones GET|POST; payment-capture; release-payout; contract/receipt GET.
+  static Future<List<Map<String, dynamic>>> getVyapariDeals() async {
+    try {
+      return _listOf(await _sendJson('GET', '$_broker/deals'), ['data', 'items', 'deals']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<Map<String, dynamic>> getVyapariDeal(String dealId) async {
+    try {
+      final d = await _sendJson('GET', '$_broker/deals/$dealId');
+      if (d is Map && d['data'] is Map) return Map<String, dynamic>.from(d['data'] as Map);
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> getDealMilestones(String dealId) async {
+    try {
+      return _listOf(await _sendJson('GET', '$_broker/deals/$dealId/milestones'), ['data', 'items', 'milestones']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> addDealMilestone(String dealId, Map<String, dynamic> payload) async =>
+      _sendJson('POST', '$_broker/deals/$dealId/milestones', payload);
+
+  static Future<void> dealPaymentCapture(String dealId) async =>
+      _sendJson('POST', '$_broker/deals/$dealId/payment-capture');
+
+  static Future<void> dealReleasePayout(String dealId) async =>
+      _sendJson('POST', '$_broker/deals/$dealId/release-payout');
+
+  static Future<Map<String, dynamic>> getDealContract(String dealId) async {
+    try {
+      final d = await _sendJson('GET', '$_broker/deals/$dealId/contract');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<Map<String, dynamic>> getDealReceipt(String dealId) async {
+    try {
+      final d = await _sendJson('GET', '$_broker/deals/$dealId/receipt');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// V16-V17. Mandi — GET /v1/mandi/compare?crop=... (422 without crop;
+  /// degrade {}). Vyapari rates reuse the farmer module's getVyapariRates
+  /// (12g, GET /v1/mandi/vyapari-rates) — not duplicated here.
+  static Future<Map<String, dynamic>> getMandiCompare(String crop) async {
+    try {
+      final d = await _sendJson('GET', '/v1/mandi/compare?crop=$crop');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// V18. Seller profile — GET|PUT /v1/seller/profile (Profile & Verification).
+  static Future<Map<String, dynamic>> getSellerProfile() async {
+    try {
+      final d = await _sendJson('GET', '/v1/seller/profile');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<void> saveSellerProfile(Map<String, dynamic> payload) async =>
+      _sendJson('PUT', '/v1/seller/profile', payload);
+
+  // ==========================================
+  // EQUIPMENT OWNER MODULE (docs/08) — /v1/equipment/*
+  // Note: /owner/maintenance + /owner/analytics are 402 (free plan) —
+  // degrade. /v1/equipment/my-bookings is 403 for owners (renter-side) —
+  // not used; owners read /owner/requests + /bookings/pending.
+  // ==========================================
+
+  static const String _equipment = '/v1/equipment';
+
+  /// E1. Owner dashboard — GET /v1/equipment/owner/dashboard
+  /// ({machines{count,todayUtilizationPct}, pendingApprovals,
+  /// machinesOutNow{count,data[]}, damageClaimsOpen, nextServiceDue,
+  /// weeklyIncomePaisa, nextPayout, maintenanceEntries}).
+  static Future<Map<String, dynamic>> getEquipmentOwnerDashboard() async {
+    try {
+      final d = await _sendJson('GET', '$_equipment/owner/dashboard');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// E2. Owner analytics — GET /v1/equipment/owner/analytics
+  /// (402 ENTITLEMENT_EXCEEDED on the free plan — degrades to {}).
+  static Future<Map<String, dynamic>> getEquipmentOwnerAnalytics() async {
+    try {
+      final d = await _sendJson('GET', '$_equipment/owner/analytics');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// E3. Maintenance log — GET /v1/equipment/owner/maintenance (402-degraded).
+  static Future<List<Map<String, dynamic>>> getEquipmentOwnerMaintenance() async {
+    try {
+      return _listOf(await _sendJson('GET', '$_equipment/owner/maintenance'), ['data', 'items', 'entries']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// E4-E6. Fleet — GET /v1/equipment/owner/fleet; add/edit a machine
+  /// POST|PUT /v1/equipment[/{id}] (required: name, type, hourlyRate);
+  /// pricing rules PUT /v1/equipment/{id}/pricing-rules.
+  static Future<List<Map<String, dynamic>>> getEquipmentFleet() async {
+    try {
+      return _listOf(await _sendJson('GET', '$_equipment/owner/fleet'), ['data', 'items', 'machines']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> saveEquipment(Map<String, dynamic> payload, {String? equipmentId}) async {
+    await _sendJson(equipmentId == null ? 'POST' : 'PUT',
+        '$_equipment${equipmentId != null ? '/$equipmentId' : ''}', payload);
+  }
+
+  static Future<void> saveEquipmentPricingRules(String equipmentId, Map<String, dynamic> payload) async =>
+      _sendJson('PUT', '$_equipment/$equipmentId/pricing-rules', payload);
+
+  /// E7. Machine slots — GET /v1/equipment/{id}/slots (availability
+  /// calendar) uses the farmer module's getEquipmentSlots (11-series) —
+  /// not duplicated here.
+  /// E8-E11. Booking requests — GET /v1/equipment/owner/requests +
+  /// /v1/equipment/bookings/pending; approve / reject {reason} /
+  /// counter {revisedRateRupees, rateType?, reason?, validityHours?}.
+  static Future<List<Map<String, dynamic>>> getEquipmentOwnerRequests() async {
+    try {
+      return _listOf(await _sendJson('GET', '$_equipment/owner/requests'), ['data', 'items', 'requests']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> getEquipmentPendingBookings() async {
+    try {
+      return _listOf(await _sendJson('GET', '$_equipment/bookings/pending'), ['data', 'items', 'bookings']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> approveEquipmentBooking(String bookingId) async =>
+      _sendJson('POST', '$_equipment/bookings/$bookingId/approve');
+
+  static Future<void> rejectEquipmentBooking(String bookingId, String reason) async =>
+      _sendJson('POST', '$_equipment/bookings/$bookingId/reject', {'reason': reason});
+
+  static Future<void> counterEquipmentBooking(String bookingId, Map<String, dynamic> payload) async =>
+      _sendJson('POST', '$_equipment/bookings/$bookingId/counter', payload);
+
+  /// E12-E15. Progress status — execution GET|POST {jobStatus, notes?...},
+  /// check-in {lat, lng}, invoice GET, contract/pdf GET; chat-room GET
+  /// (lazily created; returns {chatRoomId,...}) → ChatThreadPage.
+  static Future<Map<String, dynamic>> getEquipmentExecution(String bookingId) async {
+    try {
+      final d = await _sendJson('GET', '$_equipment/bookings/$bookingId/execution');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<void> updateEquipmentExecution(String bookingId, Map<String, dynamic> payload) async =>
+      _sendJson('POST', '$_equipment/bookings/$bookingId/execution', payload);
+
+  static Future<void> equipmentCheckIn(String bookingId, double lat, double lng, {String? label}) async {
+    final payload = <String, dynamic>{'lat': lat, 'lng': lng};
+    if (label != null && label.isNotEmpty) payload['label'] = label;
+    await _sendJson('POST', '$_equipment/bookings/$bookingId/check-in', payload);
+  }
+
+  static Future<Map<String, dynamic>> getEquipmentInvoice(String bookingId) async {
+    try {
+      final d = await _sendJson('GET', '$_equipment/bookings/$bookingId/invoice');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<Map<String, dynamic>> getEquipmentBookingChatRoom(String bookingId) async {
+    try {
+      final d = await _sendJson('GET', '$_equipment/bookings/$bookingId/chat-room');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// E16-E17. Damage claims — GET|POST /v1/equipment/owner/damage-claims,
+  /// resolve POST .../{claim_id}/resolve; TDS GET /owner/tds-statements.
+  static Future<List<Map<String, dynamic>>> getEquipmentDamageClaims() async {
+    try {
+      return _listOf(await _sendJson('GET', '$_equipment/owner/damage-claims'), ['data', 'items', 'claims']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> addEquipmentDamageClaim(Map<String, dynamic> payload) async =>
+      _sendJson('POST', '$_equipment/owner/damage-claims', payload);
+
+  static Future<void> resolveEquipmentDamageClaim(String claimId) async =>
+      _sendJson('POST', '$_equipment/owner/damage-claims/$claimId/resolve');
+
+  static Future<Map<String, dynamic>> getEquipmentTdsStatements() async {
+    try {
+      final d = await _sendJson('GET', '$_equipment/owner/tds-statements');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
   }
 
   // ==========================================

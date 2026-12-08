@@ -11,19 +11,29 @@ OpenAPI spec: `http://65.20.92.22:8000/openapi.json`
 - `[~]` = stub only (UI placeholder added, "Coming Soon" sheet — endpoints listed below are the wiring targets)
 - `[ ]` = not started
 
-App entry: stub grid in `lib/screens/persona_landing_screen.dart`.
+App entry: **`VyapariLandingScreen`** (`lib/screens/vyapari/vyapari_landing_screen.dart`) — the Farmer landing layout end-to-end (emerald header + search, banner carousel with the live-mandi banner, All Services grid of the 6 canonical tiles, live "My Vyapari Desk" context card from `GET /v1/broker/dashboard` + `GET /v1/broker/trust-tier`, bottom nav Switch Persona · AI Bot · All Tools), amber `#F57C00` accents. Routed from `HomeScreen` + ALL persona-switch callbacks (the `seller` branch was added to the farmer/WH/AMS/landlord/transporter landings' switchers). The stale 10-tile legacy `seller` menu in `persona_menu.dart` was removed — the canonical 6-tile menu (docs/13 §5 labels) now lives under the `seller` key (the `vyapari` roster key is the removed-v2 broker persona, `gapmodule0.md` §2).
 
 **Labeling (mandatory):** feature names use the website's exact sidebar labels from `docs/13_web_canonical_labels.md` §5 (verbatim, as-is); the app renders these labels.
 
 ---
 
-- [~] **Dashboard** — `GET /v1/broker/dashboard`, `GET /v1/broker/trust-tier`, `GET /v1/broker/commissions`, `GET /v1/broker/settlements`
-- [~] **Find Produce** — `GET /v1/market/lots/browse`, `GET /v1/market/lots/{lot_id}`, `GET /v1/market/lots/{lot_id}/offers`, `POST /v1/offers/{offer_id}/accept`
-- [~] **Post Requirement** — `POST/GET /v1/broker/buyer-requirements`, `POST /v1/broker/buyer-requirements/{requirement_id}/respond`
-- [~] **My Connections** — `GET/POST /v1/broker/leads`, `PUT/DELETE /v1/broker/leads/{lead_id}`, `GET /v1/broker/deals`, `POST /v1/broker/deals/{deal_id}/chat-room`
-- [~] **Mandi Prices** — `GET /v1/mandi/vyapari-rates`, `GET /v1/mandi/live`, `GET /v1/mandi/prices`, `GET /v1/mandi/compare`, `GET /v1/mandi/analytics/movers`
-- [~] **Profile & Verification** — seller profile + common KYC (`/v1/kyc/*`)
-- Deal lifecycle (supporting): `POST/GET /v1/broker/deals`, `GET/PUT/DELETE /v1/broker/deals/{deal_id}`, `POST .../milestones`, `POST .../payment-capture`, `POST .../release-payout`, `GET .../contract`, `GET .../receipt`, `POST .../disputes`
+- [x] **Dashboard** — `VyapariDashboardPage`: pipeline tiles (active deals / new leads / evidence due), commission card (earned/pending/paid + completed/payout), trust-tier card (`proven`, case status, SLA), network counts, offers-awaiting list, settlements count — `GET /v1/broker/dashboard`, `trust-tier`, `commissions`, `settlements` (V1-V4)
+- [x] **Find Produce** — `FindProducePage` + `LotDetailPage`: lot cards (crop/variety, qty, grade, reserve, top bid, escrow badge), offers list with withdraw, Place Offer (`POST /v1/offers {targetType:'lot', targetId, pricePerUnit, quantity, ...}`) — V5-V9
+- [x] **Post Requirement** — `PostRequirementPage`: My Requirements (split by the server-side `buyerId` — the board GET returns every open post and has no mine flag) + Market Board with Respond; create form with the 422-verified required fields (commodity / quantityQuintals / targetRate) — V11-V12
+- [x] **My Connections** — `VyapariConnectionsPage` + `DealDetailPage`: leads add/edit/delete, deals with milestone timeline (add), payment-capture, release-payout, contract/receipt views, deal chat (`POST /v1/broker/deals/{id}/chat-room` → generic `ChatThreadPage`) — V13-V15 (reuses the farmer module's `openDealChatRoom`)
+- [x] **Mandi Prices** — `VyapariMandiPricesPage`: vyapari rates board (reuses the farmer module's `getVyapariRates`, 12g), live mandi rows (reuse), crop compare (`GET /v1/mandi/compare?crop=` — 422 without crop) — V16-V17
+- [x] **Profile & Verification** — `ProfileVerificationPage`: verification case card (trust-tier) + seller profile form `GET|PUT /v1/seller/profile` — V18
+- Deal lifecycle (supporting): milestones GET|POST, payment-capture, release-payout, contract, receipt wired in the deal detail; `analytics/movers` is **501** server-side ("not available for the government data feed yet") — not built; disputes not in the web menu scope
+
+---
+
+## Implementation Notes (2026-12-08)
+
+- **API methods V1-V18** in `api_service.dart` (vyapari block after the transporter T-block). Reuse over duplication: `getVyapariRates` (farmer 12g), live-mandi family, `openDealChatRoom` (11-series) — not re-created.
+- **Live server truths (curl-verified on `65.20.92.22:8000`):** `/v1/broker/dashboard|trust-tier|commissions|settlements|leads|deals` are 200 with the `broker`-role token and **403 FORBIDDEN_ROLE** with the `seller`/farmer quick-login personas → reads degrade to `[]`/`{}`; `POST /v1/broker/buyer-requirements` is OPEN (201 for any session; required fields 422-verified) while its GET is broker-gated (403) — the page reflects exactly this; `GET /v1/mandi/compare` → 422 without `crop`; `GET /v1/mandi/analytics/movers` → 501.
+- **Naming collision resolved:** the farmer module already ships `MandiPricesPage`; the vyapari one is `VyapariMandiPricesPage` (main.dart routes `/mandi-prices` → farmer, `/vyapari-mandi` → vyapari).
+- **Tests:** `test/vyapari_landing_test.dart` (6) + `test/vyapari_module_test.dart` (7) — MockClient per endpoint; the Place Offer POST body is asserted; widget suites green. **Live Playwright suite** `test_vyapari.py` (22 checks ×2 — dashboard cards, find-produce board, requirement form guard (empty-submit → verbatim validation), connections tabs, mandi tabs, profile form; dev routes `/vyapari-*` render lang=mr).
+- Full suite 179/179, `flutter analyze` clean.
 
 ---
 

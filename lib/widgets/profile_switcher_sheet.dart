@@ -106,8 +106,11 @@ class _ProfileSwitcherSheetState extends State<ProfileSwitcherSheet> {
           _switchingTargetKey = null;
         });
 
-        widget.onProfileSwitched?.call(updatedUser);
-
+        // Success toast on the messenger FIRST (it survives the route pop),
+        // then CLOSE this sheet and only then let the landing navigate —
+        // pushReplacement from underneath an open modal left the switcher
+        // on top (users saw no switch happen) and produced transient 1px
+        // layout frames (RenderFlex overflow spam on the new landing).
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: const Color(0xFF1B5E20),
@@ -128,6 +131,10 @@ class _ProfileSwitcherSheetState extends State<ProfileSwitcherSheet> {
             duration: const Duration(seconds: 2),
           ),
         );
+        if (Navigator.of(context).canPop()) {
+          Navigator.of(context).pop();
+        }
+        widget.onProfileSwitched?.call(updatedUser);
       }
     } catch (e) {
       if (mounted) {

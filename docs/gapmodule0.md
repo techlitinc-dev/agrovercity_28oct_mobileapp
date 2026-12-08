@@ -102,7 +102,8 @@ Web ships a **9-language** selector (`mainfeatures.md` §2.2); `AuthStrings` cov
 
 ### 14. 🟢 Persona-name mapping fragility
 Four server↔app aliases (`broker`↔`vyapari`, `dairyManager`↔`milkVendor`, `farmLandlord`↔`landlord`, `womenHub`↔`womenShg`) mapped by hand in `ApiService.serverProfileType` / `appPersonaKey` / `PersonaOption.findByKey`. Every new persona or endpoint must update all three places; a miss produces `INVALID_PROFILE_TYPE` / `PROFILE_NOT_LINKED`.
-**Action:** single shared mapping table + a test asserting round-trip for every persona.
+**Fixed 2026-12-08:** two live outages traced to this — (a) `serverProfileType` was missing `womenShg→womenHub`, so linking Woman Hub returned **422 `INVALID_PROFILE_TYPE`**; (b) `switchPersona`'s fuzzy `contains('seller')` branch hijacked **`agriMarketSeller` → `seller`**, activating the wrong (Vyapari) profile so the AMS home never opened. Fix: exact app persona keys pass through `switchPersona` untouched (fuzzy mapping only for free-text aliases, `agri market` matched before `seller`) + `womenShg→womenHub` added. Regression cover: `test/persona_switch_routing_test.dart` (7 tests — activate URLs, link body, no-overflow rendering).
+**Action (still open):** single shared mapping table + a test asserting round-trip for every persona.
 
 ### 15. 🟢 `docs/summary.md` switcher section is stale
 The Profile Switcher table still documents the **old 8-persona roster** (incl. Customer + Nursery and a `customer` activate endpoint). Code now has the 9-tile roster (landlord/milkVendor/vyapari in; Customer/Nursery out). `docs/12` already carries the correct scope note.

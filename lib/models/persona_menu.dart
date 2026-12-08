@@ -45,18 +45,6 @@ class PersonaMenu {
       PersonaMenuItem(title: 'Insights', icon: Icons.insights_rounded, endpoint: '/v1/agri-market-seller/insights'),
     ],
 
-    'seller': [
-      PersonaMenuItem(title: 'Seller Dashboard', icon: Icons.dashboard_rounded),
-      PersonaMenuItem(title: 'Seller Profile & Shop KYC', icon: Icons.verified_user_rounded, endpoint: '/v1/seller/profile'),
-      PersonaMenuItem(title: 'My Products / Inventory', icon: Icons.inventory_2_rounded, endpoint: '/v1/seller/procurement'),
-      PersonaMenuItem(title: 'Stock Management', icon: Icons.warehouse_rounded),
-      PersonaMenuItem(title: 'Orders Received', icon: Icons.receipt_long_rounded, endpoint: '/v1/seller/sales'),
-      PersonaMenuItem(title: 'Offers & Discounts', icon: Icons.local_offer_rounded),
-      PersonaMenuItem(title: 'Enquiry Management', icon: Icons.mark_chat_unread_rounded),
-      PersonaMenuItem(title: 'Quotation Management', icon: Icons.request_quote_rounded),
-      PersonaMenuItem(title: 'Bulk Pricing & Product Variants', icon: Icons.price_change_rounded, endpoint: '/v1/seller/rates'),
-      PersonaMenuItem(title: 'Sales Reports', icon: Icons.bar_chart_rounded, endpoint: '/v1/seller/settlements'),
-    ],
 
     // Farm Landlord Menu
     'landlord': [
@@ -72,15 +60,18 @@ class PersonaMenu {
       PersonaMenuItem(title: 'Dashboard', icon: Icons.dashboard_rounded),
       PersonaMenuItem(title: 'Vehicles and Drivers', icon: Icons.local_shipping_rounded, endpoint: '/v1/transport/vehicles/my'),
       PersonaMenuItem(title: 'Booking Requests', icon: Icons.assignment_rounded, endpoint: '/v1/transport/bookings'),
+      PersonaMenuItem(title: 'My Connections', icon: Icons.people_alt_rounded, endpoint: '/v1/chat/rooms'),
     ],
 
-    // Agri Vyapari Menu
-    'vyapari': [
+    // Agri Vyapari Menu (canonical persona key `seller` — docs/07; the
+    // roster's `vyapari` key is the removed-v2 broker persona, gapmodule0 §2)
+    'seller': [
       PersonaMenuItem(title: 'Dashboard', icon: Icons.dashboard_rounded),
       PersonaMenuItem(title: 'Find Produce', icon: Icons.search_rounded, endpoint: '/v1/market/lots/browse'),
       PersonaMenuItem(title: 'Post Requirement', icon: Icons.post_add_rounded, endpoint: '/v1/broker/buyer-requirements'),
-      PersonaMenuItem(title: 'My Connections', icon: Icons.people_alt_rounded),
+      PersonaMenuItem(title: 'My Connections', icon: Icons.people_alt_rounded, endpoint: '/v1/broker/leads'),
       PersonaMenuItem(title: 'Mandi Prices', icon: Icons.storefront_rounded, endpoint: '/v1/mandi/vyapari-rates'),
+      PersonaMenuItem(title: 'Profile & Verification', icon: Icons.verified_user_rounded, endpoint: '/v1/seller/profile'),
     ],
 
     // Equipment Owner Menu

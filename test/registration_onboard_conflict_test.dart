@@ -21,8 +21,8 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   const newUserVerify = {
-    'accessToken': 'eyJonboarding',
-    'refreshToken': 'eyJonboardingrefresh',
+    'accessToken': 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ0ZXN0LXVzZXIiLCJ0eXBlIjoiYWNjZXNzIiwiZXhwIjo0MDAwMDAwMDAwLCJpYXQiOjE3MDAwMDAwMDB9.testsig',
+    'refreshToken': 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ0ZXN0LXVzZXIiLCJ0eXBlIjoicmVmcmVzaCIsImV4cCI6NDAwMDAwMDAwMCwiaWF0IjoxNzAwMDAwMDAwfQ.testsig',
     'isNewUser': true,
     'user': {
       'id': 'u_new',
@@ -261,8 +261,8 @@ void main() {
     final client = wizardMock(
       requestLog: log,
       verifyPayload: const {
-        'accessToken': 'eyJfull',
-        'refreshToken': 'eyJfullrefresh',
+        'accessToken': 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ0ZXN0LXVzZXIiLCJ0eXBlIjoiYWNjZXNzIiwiZXhwIjo0MDAwMDAwMDAwLCJpYXQiOjE3MDAwMDAwMDB9.testsig',
+        'refreshToken': 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ0ZXN0LXVzZXIiLCJ0eXBlIjoicmVmcmVzaCIsImV4cCI6NDAwMDAwMDAwMCwiaWF0IjoxNzAwMDAwMDAwfQ.testsig',
         'isNewUser': false,
         'user': {
           'id': 'u_old',
@@ -297,8 +297,8 @@ void main() {
     final client = wizardMock(
       requestLog: log,
       verifyPayload: const {
-        'accessToken': 'eyJonboarding2',
-        'refreshToken': 'eyJonboardingrefresh2',
+        'accessToken': 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ0ZXN0LXVzZXIiLCJ0eXBlIjoiYWNjZXNzIiwiZXhwIjo0MDAwMDAwMDAwLCJpYXQiOjE3MDAwMDAwMDB9.testsig',
+        'refreshToken': 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ0ZXN0LXVzZXIiLCJ0eXBlIjoicmVmcmVzaCIsImV4cCI6NDAwMDAwMDAwMCwiaWF0IjoxNzAwMDAwMDAwfQ.testsig',
         'isNewUser': false,
         'user': {
           'id': 'u_stuck',

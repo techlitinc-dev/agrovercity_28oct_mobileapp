@@ -1,0 +1,384 @@
+// ==========================================================================
+// AGRI VYAPARI PAGE (docs/07) — Lot Detail
+// Web parity: lot detail view — lot summary, live offers, Place Offer
+// (POST /v1/offers {targetType:'lot', targetId, pricePerUnit, quantity}),
+// counter / withdraw on my own offers. API V5-V9.
+// ==========================================================================
+
+import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
+import '../../services/api_service.dart';
+import '../farmer/farmer_page_common.dart';
+
+class LotDetailPage extends StatefulWidget {
+  final String lotId;
+  final String lang;
+  const LotDetailPage({super.key, required this.lotId, this.lang = 'en'});
+
+  @override
+  State<LotDetailPage> createState() => _LotDetailPageState();
+}
+
+class _LotDetailPageState extends State<LotDetailPage> {
+  static const Color _accent = Color(0xFFF57C00);
+
+  bool _loading = true;
+  Map<String, dynamic> _lot = {};
+  List<Map<String, dynamic>> _offers = [];
+  String? _busyId;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    final results = await Future.wait([
+      ApiService.getMarketLot(widget.lotId),
+      ApiService.getMarketLotOffers(widget.lotId),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _lot = results[0] as Map<String, dynamic>;
+      _offers = results[1] as List<Map<String, dynamic>>;
+      _loading = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final crop = strOf(_lot, ['crop', 'commodity', 'title'], '—');
+    final qty = numOf(_lot, ['quantityQuintals', 'quantity']);
+    final reserve = numOf(_lot, ['reservePricePerUnit', 'reservePrice', 'pricePerUnit']);
+    final farmer = strOf(_lot, ['farmerName', 'farmer', 'ownerName']);
+    final village = strOf(_lot, ['village', 'pickupVillage', 'location']);
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFF8FAFC),
+      body: Column(
+        children: [
+          _buildHeader(crop),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator(color: _accent))
+                : SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        farmerCard(
+                          borderColor: _accent.withValues(alpha: 0.25),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _kv(trLang(widget.lang, 'Commodity', 'माल', 'माल'), crop),
+                              if (qty != null)
+                                _kv(trLang(widget.lang, 'Quantity', 'मात्रा', 'प्रमाण'),
+                                    '${qty.toStringAsFixed(qty % 1 == 0 ? 0 : 1)} q'),
+                              if (reserve != null)
+                                _kv(trLang(widget.lang, 'Reserve price', 'रिजर्व भाव', 'रिझर्व भाव'), '₹${reserve.round()}/q'),
+                              if (farmer.isNotEmpty)
+                                _kv(trLang(widget.lang, 'Farmer', 'किसान', 'शेतकरी'), farmer),
+                              if (village.isNotEmpty)
+                                _kv(trLang(widget.lang, 'Pickup', 'पिकअप', 'पिकअप'), village),
+                            ],
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Row(
+                            children: [
+                              Text(
+                                trLang(widget.lang, 'Offers (${_offers.length})', 'ऑफर (${_offers.length})',
+                                    'ऑफर (${_offers.length})'),
+                                style: GoogleFonts.inter(
+                                    fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF334155)),
+                              ),
+                              const Spacer(),
+                              ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: _accent,
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                ),
+                                onPressed: _busyId != null ? null : _showPlaceOffer,
+                                icon: const Icon(Icons.add_rounded, size: 16),
+                                label: Text(
+                                  trLang(widget.lang, 'Place Offer', 'ऑफर करें', 'ऑफर करा'),
+                                  style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (_offers.isEmpty)
+                          farmerEmptyState(
+                            Icons.local_offer_outlined,
+                            trLang(widget.lang, 'No offers yet', 'अभी कोई ऑफर नहीं',
+                                'अजून कोणता ऑफर नाही'),
+                            trLang(widget.lang, 'Be the first to bid on this lot.',
+                                'इस लॉट पर पहली बोली लगाएं।', 'या लॉटवर पहिली बोली टाका.'),
+                            _accent,
+                          )
+                        else
+                          for (final o in _offers) _buildOfferCard(o),
+                      ],
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeader(String title) {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Color(0xFFEF6C00), Color(0xFFF57C00), Color(0xFFFB8C00)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(6, 8, 14, 16),
+          child: Row(
+            children: [
+              IconButton(
+                onPressed: () => Navigator.maybePop(context),
+                icon: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 22),
+              ),
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
+                ),
+                child: const Icon(Icons.spa_rounded, color: Colors.white, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: GoogleFonts.inter(
+                          fontSize: 16.5, fontWeight: FontWeight.w800, color: Colors.white),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      widget.lotId.toUpperCase(),
+                      style: GoogleFonts.inter(
+                          fontSize: 11, color: Colors.white.withValues(alpha: 0.85)),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _kv(String k, String v) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 100,
+            child: Text(k, style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B))),
+          ),
+          Expanded(
+            child: Text(v,
+                style: GoogleFonts.inter(
+                    fontSize: 11.5, fontWeight: FontWeight.w600, color: const Color(0xFF1E293B))),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOfferCard(Map<String, dynamic> o) {
+    final id = strOf(o, ['id', 'offerId']);
+    final price = numOf(o, ['pricePerUnit', 'amount']);
+    final qty = numOf(o, ['quantity']);
+    final by = strOf(o, ['buyerName', 'byName', 'vyapariName', 'name'], '—');
+    final status = strOf(o, ['status'], 'open').toLowerCase();
+    final mine = o['mine'] == true || o['isMine'] == true;
+
+    return farmerCard(
+      borderColor: _accent.withValues(alpha: 0.25),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF3E0),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(Icons.local_offer_rounded, color: _accent, size: 18),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '₹${(price ?? 0).round()}/q${qty != null ? ' · ${qty.toStringAsFixed(qty % 1 == 0 ? 0 : 1)} q' : ''}',
+                  style: GoogleFonts.inter(
+                      fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF1E293B)),
+                ),
+                Text(
+                  '$by${mine ? ' · ${trLang(widget.lang, 'you', 'आप', 'तुम्ही')}' : ''} · $status',
+                  style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF64748B)),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          if (mine && status != 'withdrawn' && status != 'accepted')
+            TextButton(
+              onPressed: _busyId == id
+                  ? null
+                  : () => _act(id, () => ApiService.offerAction(id, 'withdraw'),
+                      trLang(widget.lang, 'Offer withdrawn.', 'ऑफर वापस लिया।', 'ऑफर मागे घेतला.')),
+              child: Text(
+                trLang(widget.lang, 'Withdraw', 'वापस लें', 'मागे घ्या'),
+                style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700, color: Colors.red.shade600),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _act(String id, Future<void> Function() call, String successMsg) async {
+    setState(() => _busyId = id);
+    try {
+      await call();
+      if (mounted) farmerToast(context, successMsg, _accent);
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) farmerToast(context, e.message, Colors.red.shade700);
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
+  }
+
+  void _showPlaceOffer() {
+    final priceCtrl = TextEditingController();
+    final qtyCtrl = TextEditingController();
+    final msgCtrl = TextEditingController();
+    var busy = false;
+    String? error;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Text(trLang(widget.lang, 'Place offer', 'ऑफर करें', 'ऑफर करा'),
+              style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: priceCtrl,
+                keyboardType: TextInputType.number,
+                decoration: farmerInputDeco(
+                  trLang(widget.lang, 'Price per quintal (₹)', 'प्रति क्विंटल भाव (₹)', 'प्रति क्विंटल भाव (₹)'),
+                  icon: Icons.currency_rupee_rounded,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: qtyCtrl,
+                keyboardType: TextInputType.number,
+                decoration: farmerInputDeco(
+                  trLang(widget.lang, 'Quantity (q)', 'मात्रा (क्विं.)', 'प्रमाण (क्विं.)'),
+                  icon: Icons.scale_rounded,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: msgCtrl,
+                decoration: farmerInputDeco(
+                  trLang(widget.lang, 'Message (optional)', 'संदेश (वैकल्पिक)', 'संदेश (ऐच्छिक)'),
+                  hint: trLang(widget.lang, 'Pickup arranged, cash terms…', 'पिकअप तय, नकदी शर्तें…', 'पिकअप तयार, रोख अटी…'),
+                ),
+              ),
+              if (error != null) ...[
+                const SizedBox(height: 10),
+                Text(error!, style: GoogleFonts.inter(fontSize: 11.5, color: Colors.red.shade700)),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: busy ? null : () => Navigator.pop(ctx),
+                child: Text(trLang(widget.lang, 'Cancel', 'रद्द', 'रद्द करा'))),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: _accent, foregroundColor: Colors.white),
+              onPressed: busy
+                  ? null
+                  : () async {
+                      final price = num.tryParse(priceCtrl.text.trim());
+                      final qty = num.tryParse(qtyCtrl.text.trim());
+                      if (price == null || price <= 0 || qty == null || qty <= 0) {
+                        setDlg(() => error = trLang(
+                            widget.lang, 'Enter a valid price and quantity.',
+                            'मान्य भाव व मात्रा दर्ज करें।', 'वैध भाव व प्रमाण टाका.'));
+                        return;
+                      }
+                      setDlg(() {
+                        busy = true;
+                        error = null;
+                      });
+                      try {
+                        final payload = <String, dynamic>{
+                          'targetType': 'lot',
+                          'targetId': widget.lotId,
+                          'pricePerUnit': price,
+                          'quantity': qty,
+                        };
+                        if (msgCtrl.text.trim().isNotEmpty) payload['message'] = msgCtrl.text.trim();
+                        await ApiService.placeOffer(payload);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          farmerToast(
+                            context,
+                            trLang(widget.lang, 'Offer placed.', 'ऑफर दर्ज हुआ।', 'ऑफर नोंदला.'),
+                            _accent,
+                          );
+                        }
+                        await _load();
+                      } on ApiException catch (e) {
+                        setDlg(() {
+                          busy = false;
+                          error = e.message;
+                        });
+                      }
+                    },
+              child: Text(trLang(widget.lang, 'Place offer', 'ऑफर करें', 'ऑफर करा')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

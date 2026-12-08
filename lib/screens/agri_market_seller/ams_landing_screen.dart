@@ -28,6 +28,9 @@ import '../persona_landing_screen.dart';
 import '../user_profile_screen.dart';
 import '../woman_hub/woman_hub_landing_screen.dart';
 import '../landlord/landlord_landing_screen.dart';
+import '../transporter/transporter_landing_screen.dart';
+import '../vyapari/vyapari_landing_screen.dart';
+import '../equipment/equipment_owner_landing_screen.dart';
 import 'ams_coupons_page.dart';
 import 'ams_dashboard_page.dart';
 import 'ams_earnings_page.dart';
@@ -1304,7 +1307,22 @@ class _AmsLandingScreenState extends State<AmsLandingScreen> {
             context,
             MaterialPageRoute(builder: (_) => LandlordLandingScreen(user: newUser)),
           );
-        } else if (persona.key != 'agriMarketSeller') {
+        } else if (persona.key == 'transporter') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => TransporterLandingScreen(user: newUser)),
+          );
+        } else if (persona.key == 'seller') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => VyapariLandingScreen(user: newUser)),
+          );
+                } else if (persona.key == 'equipmentOwner') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => EquipmentOwnerLandingScreen(user: newUser)),
+          );
+} else if (persona.key != 'agriMarketSeller') {
           Navigator.pushReplacement(
             context,
             MaterialPageRoute(builder: (_) => PersonaLandingScreen(user: newUser)),
