@@ -184,30 +184,45 @@ App entry: **`EquipmentOwnerLandingScreen`** (`lib/screens/equipment/`) — farm
 
 ---
 
-## 9. Milk Vendor Module (persona key: `milkVendor`)
+## 9. Milk Vendor Module (persona key: `milkVendor` — canonical web/server ID `milkSeller`)
 
-App entry: stub grid in `lib/screens/persona_landing_screen.dart`. All under `/v1/milk-vendor/*`.
+App entry: **`MilkVendorLandingScreen`** (`lib/screens/milk_vendor/`) — farmer landing layout, dairy cream/gold; routed from `HomeScreen` + all persona-switch callbacks. All 9 §3.6 surfaces live (2026-12-09); `serverProfileType('milkVendor') → 'milkSeller'` (server dropped the `milkVendor` alias).
 
-- [~] **Dashboard** — `GET /v1/milk-vendor/today`, `GET /v1/milk-vendor/analytics`, `GET /v1/milk-vendor/profile` (`PUT` to update)
-- [~] **Todays Schedule** (canonical web label, no apostrophe as-is; doc previously "Today's Schedule") — `GET /v1/milk-vendor/today?date=`, record via `POST /v1/milk-vendor/deliveries` or `POST /v1/milk-vendor/deliveries/bulk` (one-call day save, idempotent)
-- [~] **Clients** — `GET/POST /v1/milk-vendor/clients`, `GET/PATCH /v1/milk-vendor/clients/{client_id}`, `POST .../pause`, `POST .../resume`, `POST .../deactivate`, `GET .../calendar`
-- [~] **Bills & Payments** — `POST /v1/milk-vendor/bills/preview`, `POST/GET /v1/milk-vendor/bills`, `GET /v1/milk-vendor/bills/{bill_id}`, `GET .../pdf`, `POST .../share-link`, `GET/POST /v1/milk-vendor/payments`, `POST /v1/milk-vendor/payments/{payment_id}/void`
-- [~] **Milk and Rates** — `GET/POST /v1/milk-vendor/products`, `PATCH /v1/milk-vendor/products/{product_id}`, `GET/POST /v1/milk-vendor/rates` (append-only rate rules per product/client)
-- [~] **Punch Sheet** — `GET/POST /v1/milk-vendor/deliveries`, `POST /v1/milk-vendor/deliveries/bulk`, `PATCH /v1/milk-vendor/deliveries/{delivery_id}` (correction with mandatory reason)
-- [~] **Customer Passbook** — `GET /v1/milk-vendor/clients/{client_id}/calendar`, `GET /v1/milk-vendor/deliveries?clientId=`, `GET /v1/milk-vendor/payments?clientId=`; customer-facing view: `GET /v1/public/milk-bills/{token}` (+ `/pdf`)
-- [~] **Monthly Billing and Pay** — `POST /v1/milk-vendor/bills` (generate), `POST .../revise`, `POST .../cancel`, `POST .../share-event`, record payment via `POST /v1/milk-vendor/payments`
-- [~] **Delivery Analytics** — `GET /v1/milk-vendor/analytics`
+- [x] **Dashboard** — `MilkDashboardPage` (MV1-MV2; KYC-gated degrade)
+- [x] **Todays Schedule** — `TodaysSchedulePage` (punch rows + idempotent bulk save, MV7-MV9)
+- [x] **Clients** — `MilkClientsPage` (CRUD + pause/resume/**deactivate** + calendar, MV4-MV6)
+- [x] **Bills & Payments** — `MilkBillsPage` (bills + Share Link/**PDF**/**Share Event** + payments + void, MV10-MV13, MV12b)
+- [x] **Milk and Rates** — `MilkAndRatesPage` (products + append-only rates, MV14-MV15)
+- [x] **Punch Sheet** — `MilkPunchSheetPage` (corrections with mandatory reason)
+- [x] **Customer Passbook** — `CustomerPassbookPage` (deliveries+payments ledger)
+- [x] **Monthly Billing and Pay** — `MonthlyBillingPage` (preview → generate → share/cancel)
+- [x] **Delivery Analytics** — `MilkAnalyticsPage` (`GET /v1/milk-seller/analytics` — the milk-vendor analytics route does not exist)
+- Infra: `_sendJson` PATCH support added (was silently GET). Server truths in `docs/09`.
+- Tests: `test/milk_vendor_landing_test.dart` (5) + `test/milk_vendor_module_test.dart` (9) + Playwright `test_milk_vendor.py` (16 checks ×2)
 
 ---
 
 ## 10. Gurukul Instructor Module (persona key: `instructor`)
 
-App entry: stub grid in `lib/screens/persona_landing_screen.dart`.
+App entry: **`InstructorLandingScreen`** (`lib/screens/instructor/`) — farmer landing layout, cyan `#0097A7`; routed from `HomeScreen` + all persona-switch callbacks. **All 10 §3.9 surfaces live (2026-12-09) — the 9 finalized personas are all implemented; the generic stub landing has no roster persona left.**
 
-- [~] **Academic Studio** — `GET /v1/courses/mine`, `GET /v1/courses/purchased/list`, teacher profile via instructor profile endpoints, enquiries `POST /v1/teachers/enquiries/{enquiry_id}/accept`
-- [~] **Course Builder** — `POST/GET /v1/courses`, `PUT/DELETE /v1/courses/{course_id}`, `POST .../duplicate`, `POST .../modules`, `PUT/DELETE .../modules/{module_id}`, `POST .../assignments`, `GET .../curriculum`, `POST .../lessons/{lesson_id}/progress`
-- [~] **Batches & Questions** — `GET/POST /v1/courses/{course_id}/questions`, `POST .../questions/{question_id}/answers`, `GET /v1/courses/my-questions`, enrollments via `POST /v1/courses/{course_id}/enroll`, progress `GET /v1/courses/{course_id}/progress`
-- Supporting: purchases `POST /v1/courses/{course_id}/purchase`, `POST /v1/courses/purchases/verify`, certificate `GET /v1/courses/{course_id}/certificate`, reviews `GET/POST /v1/courses/{course_id}/reviews`
+- [x] **Dashboard** — `InstructorDashboardPage` (`teachers/home` + `earnings` + `analytics`, I1/I11; 403-degraded on non-instructor sessions)
+- [x] **Academic Studio** — `AcademicStudioPage` (my courses + enquiries accept + `me` PUT, I2/I5/I11)
+- [x] **Course Builder** — `CourseBuilderPage` (create/edit, modules sheet, duplicate/delete, I3-I4)
+- [x] **Batches & Questions** — `BatchesQuestionsPage` (questions + answers composer, batches; I7/I9)
+- [x] **Routed tools** — Enrollment Requests (accept/counter/quote) · Students Roster (+certificate issue) · Teacher Chat (rooms → `ChatThreadPage`) · Batches (tab) · Assignments (grade 0-100) · Certificates (verify/revoke) — I5/I6/I8/I10/I12
+- Student-side academy (catalog/My Learning/questions/chat) already live in shared `CoursesPage` (docs/01) — reused, not duplicated.
+- Tests: `test/instructor_landing_test.dart` (4) + `test/instructor_module_test.dart` (7) + Playwright `test_instructor.py` (17 checks ×2)
+
+---
+
+## Permissions & Privacy (app-shell)
+
+- [x] **Permissions & Privacy page** — `lib/screens/settings/permissions_settings_page.dart`; Camera / Photos & Files / Location / Microphone with purpose mapping, live statuses via `permission_handler` (mobile), Allow + Fix-in-settings actions, lifecycle-resume re-check; web = browser-managed rows with Try-it + lock-icon guidance. Entry: User Profile settings; dev route `/permissions`.
+- Platform declarations: AndroidManifest `RECORD_AUDIO` / `ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION` / `READ_MEDIA_IMAGES` (+legacy `READ_EXTERNAL_STORAGE` maxSdk 32); Info.plist `NSMicrophoneUsageDescription` / `NSLocationWhenInUseUsageDescription` (camera/photos already present).
+- Tests: `test/permissions_settings_test.dart` (3 — mocked permission platform channel: granted/denied/permanently-denied chips, Allow refresh flow) + live Playwright web checks 10/10.
+- [x] **First-launch Permissions Onboarding** — `lib/screens/onboarding/permission_onboarding_screen.dart`; shown exactly once per install, gated by `StorageService.hasPermissionsOnboarding()` / `markPermissionsOnboardingDone()` (`agrovercity_permissions_onboarding_done` pref). Wired in `SplashScreen` — the picked destination (dashboard / registration / login) is wrapped in the onboarding and forwarded on Continue/Skip via pushReplacement. Intro header + the four permission rows (metadata now shared: `lib/utils/app_permissions.dart` is the single source for both this screen and the settings page). Mobile: "Allow all" batch request (`[permissions].request()`) with per-row status chips + Fix-in-settings for permanentlyDenied; web: browser-managed chips + Try-it guidance. Both Continue and Skip mark the flag; everything stays editable in Settings > Permissions & Privacy.
+- Tests: `test/permission_onboarding_test.dart` (3 — row/purpose/chip rendering, Allow-all refresh, Continue persistence+forward) + `splash_flow_test.dart` gate cases (2: Continue & Skip; all older splash cases seed the done-flag) + live Playwright web checks (`test_permission_onboarding.py`).
 
 ---
 

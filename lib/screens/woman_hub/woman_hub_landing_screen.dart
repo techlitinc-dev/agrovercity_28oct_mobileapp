@@ -30,6 +30,8 @@ import '../landlord/landlord_landing_screen.dart';
 import '../transporter/transporter_landing_screen.dart';
 import '../vyapari/vyapari_landing_screen.dart';
 import '../equipment/equipment_owner_landing_screen.dart';
+import '../milk_vendor/milk_vendor_landing_screen.dart';
+import '../instructor/instructor_landing_screen.dart';
 import 'enterprise_income_page.dart';
 import 'garden_planner_page.dart';
 import 'my_businesses_page.dart';
@@ -90,7 +92,7 @@ class _WomanHubLandingScreenState extends State<WomanHubLandingScreen> {
   }
 
   void _startBannerAutoScroll() {
-    _bannerTimer = Timer.periodic(const Duration(seconds: 5), (timer) {
+    _bannerTimer = Timer.periodic(const Duration(seconds: 8), (timer) {
       if (!mounted) {
         timer.cancel();
         return;
@@ -1204,6 +1206,16 @@ class _WomanHubLandingScreenState extends State<WomanHubLandingScreen> {
           Navigator.pushReplacement(
             context,
             MaterialPageRoute(builder: (_) => EquipmentOwnerLandingScreen(user: newUser)),
+          );
+        } else if (persona.key == 'milkVendor') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => MilkVendorLandingScreen(user: newUser)),
+          );
+        } else if (persona.key == 'instructor') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => InstructorLandingScreen(user: newUser)),
           );
 } else if (persona.key != 'womenShg') {
           Navigator.pushReplacement(

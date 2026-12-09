@@ -854,25 +854,31 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
               child: const Icon(Icons.smartphone_rounded, color: AppColors.primaryGreen, size: 20),
             ),
             const SizedBox(width: 12),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  s.mobileVerificationTitle,
-                  style: GoogleFonts.notoSansDevanagari(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.textDark,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    s.mobileVerificationTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.notoSansDevanagari(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.textDark,
+                    ),
                   ),
-                ),
-                Text(
-                  s.enterNameAndMobile,
-                  style: GoogleFonts.notoSansDevanagari(
-                    fontSize: 12,
-                    color: AppColors.textMuted,
+                  Text(
+                    s.enterNameAndMobile,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.notoSansDevanagari(
+                      fontSize: 12,
+                      color: AppColors.textMuted,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ],
         ),

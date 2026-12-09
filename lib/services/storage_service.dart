@@ -10,6 +10,8 @@ class StorageService {
   static const String _keyLoginTime = 'agrovercity_login_time';
   static const String _keyLastLogoutTime = 'agrovercity_last_logout_time';
   static const String _keyHasLaunched = 'agrovercity_has_launched';
+  static const String _keyPermissionsOnboarding =
+      'agrovercity_permissions_onboarding_done';
   static const String _keyFreshLogin = 'agrovercity_fresh_login';
   static const String _keyChosenPersonas = 'agrovercity_chosen_personas';
   static const String _keyPendingProfileUpdate =
@@ -108,6 +110,19 @@ class StorageService {
   static Future<void> markLaunched() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_keyHasLaunched, true);
+  }
+
+  /// Whether the first-launch permissions onboarding (camera / photos /
+  /// location / microphone) has been shown. Shown exactly once per install;
+  /// permissions stay editable later in Settings > Permissions & Privacy.
+  static Future<bool> hasPermissionsOnboarding() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_keyPermissionsOnboarding) ?? false;
+  }
+
+  static Future<void> markPermissionsOnboardingDone() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyPermissionsOnboarding, true);
   }
 
   /// Personas the user chose at registration (plus personas added later via

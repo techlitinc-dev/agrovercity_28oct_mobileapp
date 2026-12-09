@@ -11,21 +11,32 @@ OpenAPI spec: `http://65.20.92.22:8000/openapi.json`
 - `[~]` = stub only (UI placeholder added, "Coming Soon" sheet — endpoints listed below are the wiring targets)
 - `[ ]` = not started
 
-App entry: stub grid in `lib/screens/persona_landing_screen.dart`. All under `/v1/milk-vendor/*`.
+App entry: **`MilkVendorLandingScreen`** (`lib/screens/milk_vendor/milk_vendor_landing_screen.dart`) — the Farmer landing layout end-to-end (emerald header + search, banner carousel, All Services grid of the 9 canonical tiles grouped Vendor Desk / Punch Sheet Desk, live "My Milk Round" context card from `GET /v1/milk-seller/analytics`, bottom nav Switch Persona · AI Bot · All Tools), dairy cream/gold `#C68A00` accents. Routed from `HomeScreen` + ALL persona-switch callbacks. **Persona mapping fixed 2026-12-09:** the server dropped the `milkVendor` quick-login persona (`PERSONA_OR_PHONE_REQUIRED`); the canonical web/server ID is **`milkSeller`** — `serverProfileType('milkVendor') → 'milkSeller'` (was the role-incorrect `dairyManager`, which gets `FORBIDDEN_ROLE` on the milk-vendor paths). All under `/v1/milk-vendor/*` (+ analytics under `/v1/milk-seller`).
 
 **Labeling (mandatory):** feature names use the website's exact sidebar labels from `docs/13_web_canonical_labels.md` §7 (verbatim, as-is); the app renders these labels.
 
 ---
 
-- [~] **Dashboard** — `GET /v1/milk-vendor/today`, `GET /v1/milk-vendor/analytics`, `GET /v1/milk-vendor/profile` (`PUT` to update)
-- [~] **Todays Schedule** (canonical web label, no apostrophe as-is; doc previously "Today's Schedule") — `GET /v1/milk-vendor/today?date=`, record via `POST /v1/milk-vendor/deliveries` or `POST /v1/milk-vendor/deliveries/bulk` (one-call day save, idempotent)
-- [~] **Clients** — `GET/POST /v1/milk-vendor/clients`, `GET/PATCH /v1/milk-vendor/clients/{client_id}`, `POST .../pause`, `POST .../resume`, `POST .../deactivate`, `GET .../calendar`
-- [~] **Bills & Payments** — `POST /v1/milk-vendor/bills/preview`, `POST/GET /v1/milk-vendor/bills`, `GET /v1/milk-vendor/bills/{bill_id}`, `GET .../pdf`, `POST .../share-link`, `GET/POST /v1/milk-vendor/payments`, `POST /v1/milk-vendor/payments/{payment_id}/void`
-- [~] **Milk and Rates** — `GET/POST /v1/milk-vendor/products`, `PATCH /v1/milk-vendor/products/{product_id}`, `GET/POST /v1/milk-vendor/rates` (append-only rate rules per product/client)
-- [~] **Punch Sheet** — `GET/POST /v1/milk-vendor/deliveries`, `POST /v1/milk-vendor/deliveries/bulk`, `PATCH /v1/milk-vendor/deliveries/{delivery_id}` (correction with mandatory reason)
-- [~] **Customer Passbook** — `GET /v1/milk-vendor/clients/{client_id}/calendar`, `GET /v1/milk-vendor/deliveries?clientId=`, `GET /v1/milk-vendor/payments?clientId=`; customer-facing view: `GET /v1/public/milk-bills/{token}` (+ `/pdf`)
-- [~] **Monthly Billing and Pay** — `POST /v1/milk-vendor/bills` (generate), `POST .../revise`, `POST .../cancel`, `POST .../share-event`, record payment via `POST /v1/milk-vendor/payments`
-- [~] **Delivery Analytics** — `GET /v1/milk-vendor/analytics`
+- [x] **Dashboard** — `MilkDashboardPage`: expected/delivered/missed tiles, month-to-date card, clients card, KYC degrade note — `GET /v1/milk-vendor/today` (MV1), `GET /v1/milk-seller/analytics` (MV2)
+- [x] **Todays Schedule** (verbatim label) — `TodaysSchedulePage`: client punch rows (milk-type chip + 0.5 L stepper), per-row save, idempotent `Save Day →` bulk CTA — `GET /today?date=`, `POST /deliveries`, `POST /deliveries/bulk` (MV7-MV9)
+- [x] **Clients** — `MilkClientsPage`: add/edit, pause/resume, **deactivate (confirm dialog)**, delivery-calendar sheet (green delivered / rose missed dots) — `GET|POST /clients`, `PATCH /clients/{id}`, `.../pause|resume|deactivate`, `.../calendar` (MV4-MV6)
+- [x] **Bills & Payments** — `MilkBillsPage`: bills tab (Share Link / **Share PDF** / **Share Event** (WhatsApp/SMS/Link channels) / revise / cancel) + payments tab (record, void) — `GET /bills`, `POST /bills/preview`, `.../share-link|revise|cancel`, `GET /bills/{id}/pdf`, `POST .../share-event`, `GET|POST /payments`, `.../void` (MV10-MV13, MV12b)
+- [x] **Milk and Rates** — `MilkAndRatesPage`: products tab + append-only rate rules with effective-from chips — `GET|POST /products`, `PATCH /products/{id}`, `GET|POST /rates` (MV14-MV15)
+- [x] **Punch Sheet** — `MilkPunchSheetPage`: date pager, per-client rows, corrections with MANDATORY reason + amber `Corrected` pill — `GET|POST /deliveries`, bulk, `PATCH /deliveries/{id}` (MV7-MV9)
+- [x] **Customer Passbook** — `CustomerPassbookPage`: client picker + merged deliveries/payments ledger (newest first) — `deliveries?clientId=`, `payments?clientId=` (MV8, MV12); public bill link `GET /v1/public/milk-bills/{token}` stays server-side
+- [x] **Monthly Billing and Pay** — `MonthlyBillingPage`: compute-a-month (preview → generate) + generated bills with share/cancel — `POST /bills/preview`, `POST /bills` (MV11)
+- [x] **Delivery Analytics** — `MilkAnalyticsPage`: collection-vs-payment tiles + client summary — `GET /v1/milk-seller/analytics` (MV2)
+
+---
+
+## Implementation Notes (2026-12-09)
+
+- **API methods MV1-MV15** in `api_service.dart` (milk block after the equipment E-block). **Infrastructure fix:** `_sendJson` had no `PATCH` case (silently fell through to GET) — added; corrections/client edits now actually PATCH.
+- **Live server truths (curl-verified):** quick-login persona is **`milkSeller`** (`milkVendor` rejected; `dairyManager` token gets `FORBIDDEN_ROLE` on milk-vendor paths); `/v1/milk-vendor/*` reads on the pendingKyc dev account return **`KYC_REQUIRED`** → pages degrade to zeros/empty states with the verbatim note; **there is no `/v1/milk-vendor/analytics` route** (404) — analytics lives at `/v1/milk-seller/analytics` (200, real shape); `/v1/milk-vendor/today` works for the milkSeller role.
+- **Inherited-switch-tail bugs fixed:** the equipment-owner and milk-vendor landings (template-derived) still had the stale `else if (persona.key != 'seller')` tail — switching to equipmentOwner/milkVendor/vyapari from them routed to the generic stub; both now carry the full branch set (regression: the 6-landing `equipment_owner_switch_test.dart` + this module's suites).
+- **Tests:** `test/milk_vendor_landing_test.dart` (5) + `test/milk_vendor_module_test.dart` (9) — bulk-save POST body, correction PATCH body (reason-mandatory guard), calendar dots, passbook merge asserted. **Live Playwright** `test_milk_vendor.py` (16 checks ×2).
+- **2026-12-09 audit closure:** full docs/09 ↔ swagger ↔ mainfeatures.md §3.6 audit — three gaps closed: client **Deactivate** action (`POST .../deactivate` with confirm dialog), bill **Share PDF** (`GET .../pdf`, ready/unavailable feedback), bill **Share Event** (`POST .../share-event {channel: whatsapp|sms|link}` sheet). Regression coverage: deactivate + share-event POST bodies asserted in `test/milk_vendor_module_test.dart`.
+- Home parity: switching to Milk Vendor from ANY persona landing (farmer/WH/AMS/landlord/transporter/vyapari/equipmentOwner) closes the switcher and lands on the farmer-layout home — regression `test/milk_vendor_switch_test.dart` (7 tests; asserts the corrected `/milkSeller/activate` path). Full suite 232/232, `flutter analyze` clean.
 
 ---
 

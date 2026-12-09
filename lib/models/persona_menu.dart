@@ -83,24 +83,32 @@ class PersonaMenu {
       PersonaMenuItem(title: 'Progress Status', icon: Icons.pending_actions_rounded),
     ],
 
-    // Milk Vendor Menu
+    // Milk Vendor Menu (docs/09 canonical docs/13 §7 labels)
     'milkVendor': [
       PersonaMenuItem(title: 'Dashboard', icon: Icons.dashboard_rounded),
-      PersonaMenuItem(title: "Today's Schedule", icon: Icons.today_rounded, endpoint: '/v1/milk-vendor/today'),
-      PersonaMenuItem(title: 'Clients', icon: Icons.groups_rounded, endpoint: '/v1/milk-vendor/clients'),
-      PersonaMenuItem(title: 'Bills & Payments', icon: Icons.payments_rounded, endpoint: '/v1/milk-vendor/bills'),
-      PersonaMenuItem(title: 'Milk and Rates', icon: Icons.local_drink_rounded, endpoint: '/v1/milk-vendor/rates'),
-      PersonaMenuItem(title: 'Punch Sheet', icon: Icons.fact_check_rounded, endpoint: '/v1/milk-vendor/deliveries'),
-      PersonaMenuItem(title: 'Customer Passbook', icon: Icons.menu_book_rounded),
-      PersonaMenuItem(title: 'Monthly Billing and Pay', icon: Icons.calendar_month_rounded, endpoint: '/v1/milk-vendor/bills'),
-      PersonaMenuItem(title: 'Delivery Analytics', icon: Icons.bar_chart_rounded, endpoint: '/v1/milk-vendor/analytics'),
+      PersonaMenuItem(title: 'Todays Schedule', icon: Icons.event_note_rounded, endpoint: '/v1/milk-vendor/today'),
+      PersonaMenuItem(title: 'Clients', icon: Icons.people_alt_rounded, endpoint: '/v1/milk-vendor/clients'),
+      PersonaMenuItem(title: 'Bills & Payments', icon: Icons.receipt_long_rounded, endpoint: '/v1/milk-vendor/bills'),
+      PersonaMenuItem(title: 'Milk and Rates', icon: Icons.price_change_rounded, endpoint: '/v1/milk-vendor/rates'),
+      PersonaMenuItem(title: 'Punch Sheet', icon: Icons.edit_note_rounded, endpoint: '/v1/milk-vendor/deliveries'),
+      PersonaMenuItem(title: 'Customer Passbook', icon: Icons.menu_book_rounded, endpoint: '/v1/milk-vendor/clients'),
+      PersonaMenuItem(title: 'Monthly Billing and Pay', icon: Icons.calculate_rounded, endpoint: '/v1/milk-vendor/bills'),
+      PersonaMenuItem(title: 'Delivery Analytics', icon: Icons.insights_rounded, endpoint: '/v1/milk-seller/analytics'),
     ],
 
     // Gurukul Instructor Menu
+    // Gurukul Instructor Menu (docs/10 canonical docs/13 §10 labels)
     'instructor': [
-      PersonaMenuItem(title: 'Academic Studio', icon: Icons.school_rounded, endpoint: '/v1/courses/mine'),
-      PersonaMenuItem(title: 'Course Builder', icon: Icons.build_rounded, endpoint: '/v1/courses'),
-      PersonaMenuItem(title: 'Batches & Questions', icon: Icons.quiz_rounded, endpoint: '/v1/courses/my-questions'),
+      PersonaMenuItem(title: 'Dashboard', icon: Icons.dashboard_rounded),
+      PersonaMenuItem(title: 'Academic Studio', icon: Icons.auto_awesome_motion_rounded),
+      PersonaMenuItem(title: 'Course Builder', icon: Icons.construction_rounded),
+      PersonaMenuItem(title: 'Batches & Questions', icon: Icons.quiz_rounded),
+      PersonaMenuItem(title: 'Enrollment Requests', icon: Icons.how_to_reg_rounded),
+      PersonaMenuItem(title: 'Students Roster', icon: Icons.groups_rounded),
+      PersonaMenuItem(title: 'Teacher Chat', icon: Icons.forum_rounded),
+      PersonaMenuItem(title: 'Batches', icon: Icons.groups_outlined),
+      PersonaMenuItem(title: 'Assignments', icon: Icons.assignment_rounded),
+      PersonaMenuItem(title: 'Certificates', icon: Icons.workspace_premium_rounded),
     ],
   };
 

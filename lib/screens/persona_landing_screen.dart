@@ -17,8 +17,12 @@ import 'transporter/transporter_landing_screen.dart';
 import 'transporter/transporter_router.dart';
 import 'vyapari/vyapari_landing_screen.dart';
 import 'equipment/equipment_owner_landing_screen.dart';
+import 'milk_vendor/milk_vendor_landing_screen.dart';
+import 'instructor/instructor_landing_screen.dart';
 import 'vyapari/vyapari_router.dart';
 import 'equipment/equipment_router.dart';
+import 'milk_vendor/milk_vendor_router.dart';
+import 'instructor/instructor_router.dart';
 import 'woman_hub/woman_hub_landing_screen.dart';
 import 'woman_hub/woman_hub_router.dart';
 
@@ -101,6 +105,16 @@ class _PersonaLandingScreenState extends State<PersonaLandingScreen> {
           Navigator.pushReplacement(
             context,
             MaterialPageRoute(builder: (_) => EquipmentOwnerLandingScreen(user: newUser)),
+          );
+        } else if (persona.key == 'milkVendor') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => MilkVendorLandingScreen(user: newUser)),
+          );
+        } else if (persona.key == 'instructor') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => InstructorLandingScreen(user: newUser)),
           );
         } else {
           setState(() => _currentUser = newUser);
@@ -351,6 +365,14 @@ class _PersonaLandingScreenState extends State<PersonaLandingScreen> {
                       }
                       if (persona.key == 'equipmentOwner' &&
                           openEquipmentOwnerFeature(context, item.title)) {
+                        return;
+                      }
+                      if (persona.key == 'milkVendor' &&
+                          openMilkVendorFeature(context, item.title)) {
+                        return;
+                      }
+                      if (persona.key == 'instructor' &&
+                          openInstructorFeature(context, item.title)) {
                         return;
                       }
                       _showComingSoonSheet(item, persona);

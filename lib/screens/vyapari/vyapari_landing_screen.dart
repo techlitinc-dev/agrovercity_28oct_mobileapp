@@ -32,6 +32,8 @@ import '../landlord/landlord_landing_screen.dart';
 import '../persona_landing_screen.dart';
 import '../transporter/transporter_landing_screen.dart';
 import '../equipment/equipment_owner_landing_screen.dart';
+import '../milk_vendor/milk_vendor_landing_screen.dart';
+import '../instructor/instructor_landing_screen.dart';
 import '../user_profile_screen.dart';
 import '../woman_hub/woman_hub_landing_screen.dart';
 import 'vyapari_dashboard_page.dart';
@@ -81,8 +83,10 @@ class _VyapariLandingScreenState extends State<VyapariLandingScreen> {
 
   Future<void> _loadContext() async {
     final results = await Future.wait([
-      ApiService.getVyapariDashboard(),
-      ApiService.getVyapariTrustTier(),
+      ApiService.cachedFetch('landing.vyapari.dashboard',
+          ApiService.landingCacheTtl, ApiService.getVyapariDashboard),
+      ApiService.cachedFetch('landing.vyapari.trust',
+          ApiService.landingCacheTtl, ApiService.getVyapariTrustTier),
     ]);
     if (mounted) {
       setState(() {
@@ -107,7 +111,7 @@ class _VyapariLandingScreenState extends State<VyapariLandingScreen> {
   }
 
   void _startBannerAutoScroll() {
-    _bannerTimer = Timer.periodic(const Duration(seconds: 5), (timer) {
+    _bannerTimer = Timer.periodic(const Duration(seconds: 8), (timer) {
       if (!mounted) {
         timer.cancel();
         return;
@@ -1278,6 +1282,16 @@ class _VyapariLandingScreenState extends State<VyapariLandingScreen> {
           Navigator.pushReplacement(
             context,
             MaterialPageRoute(builder: (_) => EquipmentOwnerLandingScreen(user: newUser)),
+          );
+        } else if (persona.key == 'milkVendor') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => MilkVendorLandingScreen(user: newUser)),
+          );
+        } else if (persona.key == 'instructor') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => InstructorLandingScreen(user: newUser)),
           );
 } else if (persona.key != 'seller') {
           Navigator.pushReplacement(

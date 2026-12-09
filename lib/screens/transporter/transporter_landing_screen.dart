@@ -33,6 +33,8 @@ import '../persona_landing_screen.dart';
 import '../user_profile_screen.dart';
 import '../vyapari/vyapari_landing_screen.dart';
 import '../equipment/equipment_owner_landing_screen.dart';
+import '../milk_vendor/milk_vendor_landing_screen.dart';
+import '../instructor/instructor_landing_screen.dart';
 import '../woman_hub/woman_hub_landing_screen.dart';
 import 'transporter_dashboard_page.dart';
 import 'booking_requests_page.dart';
@@ -78,17 +80,21 @@ class _TransporterLandingScreenState extends State<TransporterLandingScreen> {
   }
 
   Future<void> _loadProfile() async {
-    final d = await ApiService.getTransporterProfile();
-    if (mounted && d.isNotEmpty) {
-      setState(() {
-        _profile = d['profile'] is Map
-            ? Map<String, dynamic>.from(d['profile'] as Map)
-            : {};
-        _profileStats = d['stats'] is Map
-            ? Map<String, dynamic>.from(d['stats'] as Map)
-            : {};
-      });
+    const key = 'landing.transporter.profile';
+    void applyData(Map<String, dynamic> d) {
+      _profile = d['profile'] is Map
+          ? Map<String, dynamic>.from(d['profile'] as Map)
+          : {};
+      _profileStats = d['stats'] is Map
+          ? Map<String, dynamic>.from(d['stats'] as Map)
+          : {};
     }
+
+    final snap = ApiService.cachedSnapshot<Map<String, dynamic>>(key);
+    if (snap != null && mounted) setState(() => applyData(snap));
+    final d = await ApiService.cachedFetch(
+        key, ApiService.landingCacheTtl, ApiService.getTransporterProfile);
+    if (mounted && d.isNotEmpty) setState(() => applyData(d));
   }
 
   Future<void> _loadLiveMandi() async {
@@ -106,7 +112,7 @@ class _TransporterLandingScreenState extends State<TransporterLandingScreen> {
   }
 
   void _startBannerAutoScroll() {
-    _bannerTimer = Timer.periodic(const Duration(seconds: 5), (timer) {
+    _bannerTimer = Timer.periodic(const Duration(seconds: 8), (timer) {
       if (!mounted) {
         timer.cancel();
         return;
@@ -1275,6 +1281,16 @@ class _TransporterLandingScreenState extends State<TransporterLandingScreen> {
           Navigator.pushReplacement(
             context,
             MaterialPageRoute(builder: (_) => EquipmentOwnerLandingScreen(user: newUser)),
+          );
+        } else if (persona.key == 'milkVendor') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => MilkVendorLandingScreen(user: newUser)),
+          );
+        } else if (persona.key == 'instructor') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => InstructorLandingScreen(user: newUser)),
           );
 } else if (persona.key != 'transporter') {
           Navigator.pushReplacement(

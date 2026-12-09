@@ -34,6 +34,9 @@ import '../landlord/landlord_landing_screen.dart';
 import '../persona_landing_screen.dart';
 import '../transporter/transporter_landing_screen.dart';
 import '../user_profile_screen.dart';
+import '../milk_vendor/milk_vendor_landing_screen.dart';
+import '../instructor/instructor_landing_screen.dart';
+import '../vyapari/vyapari_landing_screen.dart';
 import '../woman_hub/woman_hub_landing_screen.dart';
 import 'equipment_dashboard_page.dart';
 import 'booking_requests_page.dart';
@@ -80,10 +83,12 @@ class _EquipmentOwnerLandingScreenState extends State<EquipmentOwnerLandingScree
   }
 
   Future<void> _loadContext() async {
-    final d = await ApiService.getEquipmentOwnerDashboard();
-    if (mounted && d.isNotEmpty) {
-      setState(() => _dashboard = d);
-    }
+    const key = 'landing.equipment.dashboard';
+    final snap = ApiService.cachedSnapshot<Map<String, dynamic>>(key);
+    if (snap != null && mounted) setState(() => _dashboard = snap);
+    final d = await ApiService.cachedFetch(
+        key, ApiService.landingCacheTtl, ApiService.getEquipmentOwnerDashboard);
+    if (mounted && d.isNotEmpty) setState(() => _dashboard = d);
   }
 
   Future<void> _loadLiveMandi() async {
@@ -101,7 +106,7 @@ class _EquipmentOwnerLandingScreenState extends State<EquipmentOwnerLandingScree
   }
 
   void _startBannerAutoScroll() {
-    _bannerTimer = Timer.periodic(const Duration(seconds: 5), (timer) {
+    _bannerTimer = Timer.periodic(const Duration(seconds: 8), (timer) {
       if (!mounted) {
         timer.cancel();
         return;
@@ -1259,7 +1264,22 @@ class _EquipmentOwnerLandingScreenState extends State<EquipmentOwnerLandingScree
             context,
             MaterialPageRoute(builder: (_) => TransporterLandingScreen(user: newUser)),
           );
-        } else if (persona.key != 'seller') {
+        } else if (persona.key == 'seller') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => VyapariLandingScreen(user: newUser)),
+          );
+        } else if (persona.key == 'milkVendor') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => MilkVendorLandingScreen(user: newUser)),
+          );
+                } else if (persona.key == 'instructor') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => InstructorLandingScreen(user: newUser)),
+          );
+} else if (persona.key != 'equipmentOwner') {
           Navigator.pushReplacement(
             context,
             MaterialPageRoute(builder: (_) => PersonaLandingScreen(user: newUser)),

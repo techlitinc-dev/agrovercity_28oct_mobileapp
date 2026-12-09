@@ -525,13 +525,17 @@ class _ProfileSwitcherSheetState extends State<ProfileSwitcherSheet> {
                       size: 18,
                     ),
                     const SizedBox(width: 6),
-                    Text(
-                      persona.title,
-                      style: GoogleFonts.inter(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
-                        color: const Color(0xFF14532D),
-                        letterSpacing: -0.3,
+                    Flexible(
+                      child: Text(
+                        persona.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: const Color(0xFF14532D),
+                          letterSpacing: -0.3,
+                        ),
                       ),
                     ),
                   ],

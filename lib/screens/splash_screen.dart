@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 import '../models/user_model.dart';
 import '../services/storage_service.dart';
 import 'home_screen.dart';
 import 'login_screen.dart';
+import 'onboarding/permission_onboarding_screen.dart';
 
 /// Brand splash screen — shows ONLY the reference logo video
 /// (`images_reference/logo_splashscreen.mp4`, packaged at
@@ -47,14 +49,25 @@ class _SplashScreenState extends State<SplashScreen> {
   @override
   void initState() {
     super.initState();
+    _bootstrap();
+  }
 
-    // 1. Session check in parallel with playback (zero perceived delay)
-    _checkExistingSession();
+  Future<void> _bootstrap() async {
+    // 1. Session check FIRST — navigation routing depends on it.
+    await _checkExistingSession();
+    if (!mounted) return;
 
-    // 2. Video playback (best-effort; safety timer guarantees progress)
+    // 2. Web startup cost: after the first launch, skip the splash video
+    //    entirely and go straight to the app (video only on first run).
+    if (kIsWeb && _hasLaunchedBefore) {
+      _proceedToNextScreen();
+      return;
+    }
+
+    // 3. Video playback (best-effort; safety timer guarantees progress)
     _initializeVideoPlayer();
 
-    // 3. Hard backstop: never stay on the splash beyond 5 seconds
+    // 4. Hard backstop: never stay on the splash beyond 5 seconds
     _safetyTimeoutTimer = Timer(const Duration(seconds: 5), () {
       _proceedToNextScreen();
     });
@@ -117,12 +130,15 @@ class _SplashScreenState extends State<SplashScreen> {
     try {
       _videoController?.pause();
     } catch (_) {}
+    _navigate();
+  }
 
+  Future<void> _navigate() async {
     // Session routing:
     // 1. Valid session (user + token) → selected persona dashboard (HomeScreen)
     // 2. First-time app open          → Registration tab (new user onboarding)
     // 3. Returning, logged out/stale  → Login tab
-    final Widget destination;
+    Widget destination;
     if (!widget.forceLoginDestination && _hasValidSession) {
       destination = HomeScreen(user: _existingUser!);
     } else if (!widget.forceLoginDestination && !_hasLaunchedBefore) {
@@ -131,6 +147,17 @@ class _SplashScreenState extends State<SplashScreen> {
       destination = const LoginScreen();
     }
     StorageService.markLaunched();
+
+    // First-launch gate: exactly once per install, the permissions
+    // onboarding (camera / photos / location / microphone) sits on top of
+    // whichever destination was picked and forwards to it on continue/skip.
+    if (!await StorageService.hasPermissionsOnboarding()) {
+      final lang = await StorageService.getLanguage();
+      if (!mounted) return;
+      destination =
+          PermissionOnboardingScreen(next: destination, lang: lang);
+    }
+    if (!mounted) return;
 
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(

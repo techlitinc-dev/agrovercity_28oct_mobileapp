@@ -11,18 +11,26 @@ OpenAPI spec: `http://65.20.92.22:8000/openapi.json`
 - `[~]` = stub only (UI placeholder added, "Coming Soon" sheet — endpoints listed below are the wiring targets)
 - `[ ]` = not started
 
-App entry: stub grid in `lib/screens/persona_landing_screen.dart`.
+App entry: **`InstructorLandingScreen`** (`lib/screens/instructor/instructor_landing_screen.dart`) — the Farmer landing layout end-to-end (emerald header + search, banner carousel, All Services grid of the 10 surfaces, live "My Gurukul" context card from `GET /v1/teachers/home` + `/earnings`, bottom nav Switch Persona · AI Bot · All Tools), cyan `#0097A7` accents. Routed from `HomeScreen` + ALL persona-switch callbacks. **All 9 finalized personas are now implemented — with this module the generic `PersonaLandingScreen` stub has no roster persona left.**
 
 **Labeling (mandatory):** feature names use the website's exact sidebar labels from `docs/13_web_canonical_labels.md` §10 (verbatim, as-is); the app renders these labels.
 
 ---
 
-- [~] **Dashboard** — `GET /v1/users/me/dashboard/instructor`
-- [~] **Academic Studio** — `GET /v1/courses/mine`, `GET /v1/courses/purchased/list`, teacher profile via instructor profile endpoints, enquiries `POST /v1/teachers/enquiries/{enquiry_id}/accept`
-- [~] **Course Builder** — `POST/GET /v1/courses`, `PUT/DELETE /v1/courses/{course_id}`, `POST .../duplicate`, `POST .../modules`, `PUT/DELETE .../modules/{module_id}`, `POST .../assignments`, `GET .../curriculum`, `POST .../lessons/{lesson_id}/progress`
-- [~] **Batches & Questions** — `GET/POST /v1/courses/{course_id}/questions`, `POST .../questions/{question_id}/answers`, `GET /v1/courses/my-questions`, enrollments via `POST /v1/courses/{course_id}/enroll`, progress `GET /v1/courses/{course_id}/progress`
-- Routed instructor tools (active on web per `mainfeatures.md` §3.9): Enrollment Requests, Students Roster, Teacher Chat, Batches, Assignments, Certificates
-- Supporting: purchases `POST /v1/courses/{course_id}/purchase`, `POST /v1/courses/purchases/verify`, certificate `GET /v1/courses/{course_id}/certificate`, reviews `GET/POST /v1/courses/{course_id}/reviews`
+- [x] **Dashboard** — `InstructorDashboardPage`: profile + verification card, courses/published/students tiles, earnings card (gross/commission%/net, next payout, on-hold chip) — `GET /v1/teachers/home` (I1), `/earnings` + `/analytics` (I11)
+- [x] **Academic Studio** — `AcademicStudioPage`: my courses (module/lesson/student counts, rating), enquiries desk with Accept, teacher profile edit (`PUT /v1/teachers/me`) — I2, I5, I11
+- [x] **Course Builder** — `CourseBuilderPage`: create/edit (title/category/level/price/description), modules sheet (add/delete via `GET .../curriculum`), duplicate, delete — I3-I4
+- [x] **Batches & Questions** — `BatchesQuestionsPage`: questions tab (unanswered/answered pills, answer composer sheet → `POST .../questions/{qid}/answers`) + batches tab (list + create) — I7, I9
+- [x] **Routed tools** — `EnrollmentRequestsPage` (accept/counter/quote, I5) · `StudentsRosterPage` (roster + certificate issue, single-course pre-select, I6) · `TeacherChatRoomsPage` (rooms + `chat/open` → `ChatThreadPage`, I8) · `Batches` tile → batches tab · `InstructorAssignmentsPage` (grade with 0-100 validation, I10) · `InstructorCertificatesPage` (verify by id + revoke, I12)
+- Reuse: student-side academy (catalog/My Learning/questions/chat) already live in the shared `CoursesPage` (docs/01) — not duplicated; certificates issue per student via `POST /v1/teachers/courses/{id}/students/{sid}/certificate`
+
+---
+
+## Implementation Notes (2026-12-09)
+
+- **API methods I1-I12** in `api_service.dart` (instructor block after the milk MV-block).
+- **Live server truths (curl-verified, dev instructor account):** `teachers/home`, `courses/mine`, `enquiries`, `students`, `batches`, `assignments`, `earnings`, `analytics`, `me` all **200** with real envelopes — no KYC gate on this family; with a non-instructor session (e.g. the demo web build's farmer token) they return **403 FORBIDDEN_ROLE** and the pages degrade to zeros (same bar as other modules).
+- **Tests:** `test/instructor_landing_test.dart` (4) + `test/instructor_module_test.dart` (7) — enquiry accept POST path, question answer body, grade validation + body, certificate-issue path asserted. **Live Playwright** `test_instructor.py` (17 checks ×2). Full suite 230/230, `flutter analyze` clean.
 
 ---
 

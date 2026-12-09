@@ -7,7 +7,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:agrovercity_mobile/models/user_model.dart';
-import 'package:agrovercity_mobile/screens/home_screen.dart';
+import 'package:agrovercity_mobile/screens/persona_landing_screen.dart';
 import 'package:agrovercity_mobile/services/api_service.dart';
 
 /// Regression tests for the persona-switch routing bugs reported on the web
@@ -54,7 +54,8 @@ void main() {
       expect(ApiService.serverProfileType('landlord'), 'landlord');
       expect(ApiService.serverProfileType('instructor'), 'instructor');
       expect(ApiService.serverProfileType('vyapari'), 'broker');
-      expect(ApiService.serverProfileType('milkVendor'), 'dairyManager');
+      expect(ApiService.serverProfileType('milkVendor'), 'milkSeller'); // canonical web/server ID
+      expect(ApiService.appPersonaKey('milkSeller'), 'milkVendor');
     });
   });
 
@@ -143,12 +144,14 @@ void main() {
     ) async {
       seedAuth();
       final mock = MockClient((req) async => jsonResp({'error': {'code': 'X'}}, 500));
+      // All 9 roster personas now have dedicated landings — pump the
+      // generic landing directly for the overflow check.
       final user = UserModel(
         id: 'u1',
         phone: '+919999999999',
         name: 'Repro User',
-        activeProfile: 'milkVendor', // still a generic-landing stub persona
-        linkedProfiles: const ['farmer', 'milkVendor'],
+        activeProfile: 'farmer',
+        linkedProfiles: const ['farmer'],
       );
       final errors = <FlutterErrorDetails>[];
       final prevOnError = FlutterError.onError;
@@ -158,7 +161,7 @@ void main() {
           tester.view.physicalSize = size;
           tester.view.devicePixelRatio = 1.0;
           addTearDown(tester.view.reset);
-          await tester.pumpWidget(MaterialApp(home: HomeScreen(user: user)));
+          await tester.pumpWidget(MaterialApp(home: PersonaLandingScreen(user: user)));
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 400));
         }, () => mock);

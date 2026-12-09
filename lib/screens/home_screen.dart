@@ -12,6 +12,8 @@ import 'landlord/landlord_landing_screen.dart';
 import 'transporter/transporter_landing_screen.dart';
 import 'vyapari/vyapari_landing_screen.dart';
 import 'equipment/equipment_owner_landing_screen.dart';
+import 'milk_vendor/milk_vendor_landing_screen.dart';
+import 'instructor/instructor_landing_screen.dart';
 
 /// Main Entry Dashboard Screen.
 /// Routes to the Farmer landing page or the generic persona stub
@@ -108,6 +110,16 @@ class _HomeScreenState extends State<HomeScreen> {
       // Equipment Owner home = the farmer landing layout with the 5
       // equipment surfaces (docs/08).
       return EquipmentOwnerLandingScreen(user: widget.user);
+    }
+    if (persona.key == 'milkVendor') {
+      // Milk Vendor home = the farmer landing layout with the 9 milk
+      // surfaces (docs/09).
+      return MilkVendorLandingScreen(user: widget.user);
+    }
+    if (persona.key == 'instructor') {
+      // Gurukul Instructor home = the farmer landing layout with the 10
+      // instructor surfaces (docs/10).
+      return InstructorLandingScreen(user: widget.user);
     }
     return PersonaLandingScreen(user: widget.user);
   }

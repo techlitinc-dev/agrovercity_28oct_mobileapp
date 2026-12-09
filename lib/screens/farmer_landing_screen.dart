@@ -31,6 +31,8 @@ import 'landlord/landlord_landing_screen.dart';
 import 'transporter/transporter_landing_screen.dart';
 import 'vyapari/vyapari_landing_screen.dart';
 import 'equipment/equipment_owner_landing_screen.dart';
+import 'milk_vendor/milk_vendor_landing_screen.dart';
+import 'instructor/instructor_landing_screen.dart';
 
 /// High-Fidelity Farmer Persona Landing Page for Agrovercity.
 /// Faithfully replicates:
@@ -51,7 +53,7 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
   String _currentLanguage = 'en'; // Default matches reference 'en', toggleable to 'hi'/'mr'
   final TextEditingController _searchController = TextEditingController();
   final PageController _bannerController = PageController();
-  int _activeBannerIndex = 0;
+  final ValueNotifier<int> _activeBannerIndex = ValueNotifier<int>(0);
   Timer? _bannerTimer;
 
   @override
@@ -96,7 +98,7 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
         timer.cancel();
         return;
       }
-      final nextIndex = (_activeBannerIndex + 1) % 2;
+      final nextIndex = (_activeBannerIndex.value + 1) % 2;
       _bannerController.animateToPage(
         nextIndex,
         duration: const Duration(milliseconds: 400),
@@ -108,6 +110,7 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
   @override
   void dispose() {
     _bannerTimer?.cancel();
+    _activeBannerIndex.dispose();
     _bannerController.dispose();
     _searchController.dispose();
     super.dispose();
@@ -551,9 +554,7 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
       height: 136,
       child: PageView(
         controller: _bannerController,
-        onPageChanged: (index) {
-          setState(() => _activeBannerIndex = index);
-        },
+        onPageChanged: (index) => _activeBannerIndex.value = index,
         physics: const BouncingScrollPhysics(),
         children: [
           // Slide 1: Crop Advisory (reference image asset)
@@ -698,10 +699,12 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
   }
 
   Widget _buildCarouselDots() {
-    return Row(
+    return ValueListenableBuilder<int>(
+      valueListenable: _activeBannerIndex,
+      builder: (context, activeIndex, _) => Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: List.generate(2, (index) {
-        final isActive = index == _activeBannerIndex;
+        final isActive = index == activeIndex;
         return AnimatedContainer(
           duration: const Duration(milliseconds: 250),
           margin: const EdgeInsets.symmetric(horizontal: 3),
@@ -713,6 +716,7 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
           ),
         );
       }),
+      ),
     );
   }
 
@@ -1903,6 +1907,16 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
           Navigator.pushReplacement(
             context,
             MaterialPageRoute(builder: (_) => EquipmentOwnerLandingScreen(user: newUser)),
+          );
+        } else if (persona.key == 'milkVendor') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => MilkVendorLandingScreen(user: newUser)),
+          );
+        } else if (persona.key == 'instructor') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => InstructorLandingScreen(user: newUser)),
           );
 } else if (persona.key != 'farmer') {
           Navigator.pushReplacement(

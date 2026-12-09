@@ -8,7 +8,10 @@ void main() {
       (WidgetTester tester) async {
     // Returning user (app launched before) with no active session
     // lands on the Login tab after the splash.
-    SharedPreferences.setMockInitialValues({'agrovercity_has_launched': true});
+    SharedPreferences.setMockInitialValues({
+      'agrovercity_has_launched': true,
+      'agrovercity_permissions_onboarding_done': true,
+    });
     await tester.pumpWidget(const AgrovercityApp());
     await tester.pump(const Duration(seconds: 4)); // splash anim + hold
     await tester.pump(const Duration(seconds: 1)); // fade transition

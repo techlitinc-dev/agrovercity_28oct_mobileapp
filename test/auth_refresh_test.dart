@@ -98,6 +98,35 @@ void main() {
       );
     });
 
+    test('concurrent callers share ONE refresh round-trip (single-flight)', () async {
+      SharedPreferences.setMockInitialValues({
+        'agrovercity_access_token': jwt(exp: epochSeconds(const Duration(hours: -2))),
+        'agrovercity_refresh_token': jwt(exp: epochSeconds(const Duration(days: 29)), type: 'refresh'),
+      });
+      var refreshCount = 0;
+      final newAccess = jwt(exp: epochSeconds(const Duration(hours: 2)));
+      final mock = MockClient((req) async {
+        if (req.method == 'POST' && req.url.path == '/v1/auth/refresh') {
+          refreshCount++;
+          // Hold the refresh so all five callers pile onto the in-flight one.
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+          return jsonResp({'accessToken': newAccess, 'refreshToken': jwt(exp: epochSeconds(const Duration(days: 30)), type: 'refresh'), 'tokenType': 'bearer'}, 200);
+        }
+        return jsonResp({'error': {'code': 'X'}}, 500);
+      });
+      final tokens = await http.runWithClient(() async {
+        return Future.wait([
+          ApiService.ensureAuth(),
+          ApiService.ensureAuth(),
+          ApiService.ensureAuth(),
+          ApiService.ensureAuth(),
+          ApiService.ensureAuth(),
+        ]);
+      }, () => mock);
+      expect(refreshCount, 1);
+      expect(tokens, everyElement(newAccess));
+    });
+
     test('expired access + no refresh token raises session-expired (never demo fallback)', () async {
       SharedPreferences.setMockInitialValues({
         'agrovercity_access_token': jwt(exp: epochSeconds(const Duration(hours: -2))),

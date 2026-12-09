@@ -9,6 +9,7 @@ import '../widgets/user_avatar.dart';
 import 'login_screen.dart';
 import 'profile/user_details_screen.dart';
 import 'profile/edit_profile_screen.dart';
+import 'settings/permissions_settings_page.dart';
 import 'ecosystem/ratings_center_page.dart';
 import 'ecosystem/saved_following_page.dart';
 import 'ecosystem/invite_earn_page.dart';
@@ -910,6 +911,24 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                         context,
                         MaterialPageRoute(
                           builder: (ctx) => const DocumentVaultScreen(),
+                        ),
+                      );
+                    },
+                  ),
+
+                  // ==========================================
+                  // 3b. PERMISSIONS & PRIVACY (app/site permissions)
+                  // ==========================================
+                  _buildMenuCard(
+                    title: 'Permissions & Privacy',
+                    icon: Icons.privacy_tip_outlined,
+                    iconBgColor: const Color(0xFFE8F5E9),
+                    iconColor: const Color(0xFF2E7D32),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (ctx) => const PermissionsSettingsPage(),
                         ),
                       );
                     },

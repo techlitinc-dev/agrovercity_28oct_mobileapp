@@ -53,6 +53,10 @@
 	<string>Agrovercity needs camera access to update your profile photo.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Agrovercity needs photo library access to update your profile photo.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Agrovercity uses the microphone for voice search and the AI assistant.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Agrovercity uses your location to show nearby mandi rates, weather and for transport check-ins.</string>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>
