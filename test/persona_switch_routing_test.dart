@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:agrovercity_mobile/models/persona_option.dart';
 import 'package:agrovercity_mobile/models/user_model.dart';
 import 'package:agrovercity_mobile/screens/persona_landing_screen.dart';
 import 'package:agrovercity_mobile/services/api_service.dart';
@@ -53,9 +54,17 @@ void main() {
       expect(ApiService.serverProfileType('agriMarketSeller'), 'agriMarketSeller');
       expect(ApiService.serverProfileType('landlord'), 'landlord');
       expect(ApiService.serverProfileType('instructor'), 'instructor');
-      expect(ApiService.serverProfileType('vyapari'), 'broker');
       expect(ApiService.serverProfileType('milkVendor'), 'milkSeller'); // canonical web/server ID
       expect(ApiService.appPersonaKey('milkSeller'), 'milkVendor');
+    });
+
+    test('vyapari: seller is the sole app key; server broker echo maps back to seller', () {
+      // The legacy `vyapari` app persona was removed 2026-12-10.
+      expect(ApiService.serverProfileType('seller'), 'seller');
+      expect(ApiService.appPersonaKey('broker'), 'seller');
+      expect(PersonaOption.findByKey('broker').key, 'seller');
+      expect(PersonaOption.findByKey('vyapari').key, 'seller');
+      expect(PersonaOption.findByKey('Agri Vyapari').key, 'seller');
     });
   });
 

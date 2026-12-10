@@ -1,14 +1,24 @@
 // ==========================================================================
-// GURUKUL INSTRUCTOR PAGE (docs/10) — Academic Studio
-// Web parity: /instructor/home — instructor console home: my courses,
-// enquiries accept, teacher profile edit. API: I2, I5 (accept), I11 (me PUT).
+// GURUKUL INSTRUCTOR PAGE (docs/10) — Academic Studio (instructor console)
+// Web parity: /instructor/home (InstructorConsoleHome) — Create Course
+// (title / crop-topic / language / access / listed price) + Learner view
+// (academy catalog), My Courses list, and the Console Modules grid:
+// Enrollment Requests, Course Learners, Questions Desk, Live Sessions,
+// Assignments, Certificates.
+// API: I2 (courses/mine); create → POST /v1/courses.
 // ==========================================================================
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
+import '../ecosystem/courses_page.dart';
 import '../farmer/farmer_page_common.dart';
+import 'batches_questions_page.dart';
+import 'create_course_sheet.dart';
 import 'course_builder_page.dart';
+import 'enrollment_requests_page.dart';
+import 'instructor_tools_pages.dart';
+import 'students_roster_page.dart';
 
 class AcademicStudioPage extends StatefulWidget {
   final String lang;
@@ -23,9 +33,6 @@ class _AcademicStudioPageState extends State<AcademicStudioPage> {
 
   bool _loading = true;
   List<Map<String, dynamic>> _courses = [];
-  List<Map<String, dynamic>> _enquiries = [];
-  Map<String, dynamic> _profile = {};
-  String? _busyId;
 
   @override
   void initState() {
@@ -35,39 +42,29 @@ class _AcademicStudioPageState extends State<AcademicStudioPage> {
 
   Future<void> _load() async {
     setState(() => _loading = true);
-    final results = await Future.wait([
-      ApiService.getTeacherCourses(),
-      ApiService.getTeacherEnquiries(),
-      ApiService.getTeacherProfile(),
-    ]);
+    final courses = await ApiService.getTeacherCourses();
     if (!mounted) return;
     setState(() {
-      _courses = results[0] as List<Map<String, dynamic>>;
-      _enquiries = results[1] as List<Map<String, dynamic>>;
-      _profile = results[2] as Map<String, dynamic>;
+      _courses = courses;
       _loading = false;
     });
   }
 
-  Future<void> _act(String id, Future<void> Function() call, String msg) async {
-    setState(() => _busyId = id);
-    try {
-      await call();
-      if (mounted) farmerToast(context, msg, _accent);
-      await _load();
-    } on ApiException catch (e) {
-      if (mounted) farmerToast(context, e.message, Colors.red.shade700);
-    } finally {
-      if (mounted) setState(() => _busyId = null);
-    }
+  Future<void> _createCourse() async {
+    final course = await InstructorCreateCourseSheet.show(context, lang: widget.lang);
+    if (course == null || !mounted) return;
+    await _load();
+    if (!mounted) return;
+    // Website behavior: after create, open the course builder.
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => CourseBuilderPage(lang: widget.lang)),
+    );
+    await _load();
   }
 
   @override
   Widget build(BuildContext context) {
-    final openEnquiries = _enquiries.where((e) =>
-        strOf(e, ['status'], 'open').toLowerCase() == 'open' ||
-        strOf(e, ['status']).isEmpty).length;
-
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       body: Column(
@@ -90,6 +87,42 @@ class _AcademicStudioPageState extends State<AcademicStudioPage> {
                         children: [
                           Row(
                             children: [
+                              Expanded(
+                                child: FilledButton.icon(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: _accent,
+                                    padding: const EdgeInsets.symmetric(vertical: 11),
+                                  ),
+                                  onPressed: _createCourse,
+                                  icon: const Icon(Icons.add_rounded, size: 18),
+                                  label: Text(
+                                    trLang(widget.lang, 'Create Course', 'कोर्स बनाएं', 'कोर्स बनवा'),
+                                    style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: _accent,
+                                  side: BorderSide(color: _accent.withValues(alpha: 0.5)),
+                                  padding: const EdgeInsets.symmetric(vertical: 11),
+                                ),
+                                onPressed: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(builder: (_) => CoursesPage(lang: widget.lang)),
+                                ),
+                                icon: const Icon(Icons.visibility_outlined, size: 16),
+                                label: Text(
+                                  trLang(widget.lang, 'Learner view', 'शिक्षार्थी दृश्य', 'विद्यार्थी दृश्य'),
+                                  style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+                          Row(
+                            children: [
                               Icon(Icons.school_rounded, size: 15, color: _accent),
                               const SizedBox(width: 6),
                               Text(
@@ -101,10 +134,10 @@ class _AcademicStudioPageState extends State<AcademicStudioPage> {
                               TextButton(
                                 onPressed: () => Navigator.push(
                                   context,
-                                  MaterialPageRoute(builder: (_) => const CourseBuilderPage()),
+                                  MaterialPageRoute(builder: (_) => CourseBuilderPage(lang: widget.lang)),
                                 ).then((_) => _load()),
                                 child: Text(
-                                  trLang(widget.lang, 'Open Course Builder', 'कोर्स बिल्डर', 'कोर्स बिल्डर'),
+                                  trLang(widget.lang, 'Open Builder', 'बिल्डर खोलें', 'बिल्डर उघडा'),
                                   style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700, color: _accent),
                                 ),
                               ),
@@ -115,60 +148,66 @@ class _AcademicStudioPageState extends State<AcademicStudioPage> {
                             farmerEmptyState(
                               Icons.school_outlined,
                               trLang(widget.lang, 'No courses yet', 'अभी कोई कोर्स नहीं', 'अजून कोणता कोर्स नाही'),
-                              trLang(widget.lang, 'Build your first course in the Course Builder.',
-                                  'कोर्स बिल्डर में पहला कोर्स बनाएं।', 'कोर्स बिल्डरमध्ये पहिला कोर्स बनवा.'),
+                              trLang(widget.lang, 'Build your first course with Create Course.',
+                                  'कोर्स बनाएं से पहला कोर्स बनाएं।', 'कोर्स बनवा मधून पहिला कोर्स बनवा.'),
                               _accent,
                             )
                           else
                             for (final c in _courses) _buildCourseCard(c),
-                          const SizedBox(height: 10),
+                          const SizedBox(height: 14),
                           Row(
                             children: [
-                              Icon(Icons.mail_outline_rounded, size: 15, color: _accent),
+                              Icon(Icons.dashboard_customize_outlined, size: 15, color: _accent),
                               const SizedBox(width: 6),
                               Text(
-                                trLang(widget.lang, 'Enquiries ($openEnquiries)', 'पूछताछ ($openEnquiries)', 'चौकश्या ($openEnquiries)'),
+                                trLang(widget.lang, 'Console Modules', 'कंसोल मॉड्यूल', 'कन्सोल मॉड्यूल'),
                                 style: GoogleFonts.inter(
                                     fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF334155)),
                               ),
                             ],
                           ),
                           const SizedBox(height: 8),
-                          if (_enquiries.isEmpty)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 10),
-                              child: Center(
-                                child: Text(
-                                  trLang(widget.lang, 'No enquiries yet.', 'अभी कोई पूछताछ नहीं।', 'अजून कोणती चौकशी नाही.'),
-                                  style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF94A3B8)),
-                                ),
-                              ),
-                            )
-                          else
-                            for (final e in _enquiries) _buildEnquiryCard(e),
-                          const SizedBox(height: 8),
-                          farmerCard(
-                            child: Row(
-                              children: [
-                                const Icon(Icons.badge_outlined, size: 17, color: Color(0xFF64748B)),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    strOf(_profile, ['headline']).isEmpty
-                                        ? trLang(widget.lang, 'Set your teacher headline', 'अपनी उपाधि जोड़ें', 'तुमचे शीर्षक जोडा')
-                                        : strOf(_profile, ['headline']),
-                                    style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF475569)),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                TextButton(
-                                  onPressed: _showProfileEdit,
-                                  child: Text(trLang(widget.lang, 'Edit', 'संपादित', 'सुधारा'),
-                                      style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700, color: _accent)),
-                                ),
-                              ],
-                            ),
+                          _moduleTile(
+                            Icons.inbox_rounded,
+                            trLang(widget.lang, 'Enrollment Requests', 'नामांकन अनुरोध', 'प्रवेश विनंती'),
+                            trLang(widget.lang, 'Paid-course contact requests & access grants', 'पेड कोर्स अनुरोध व एक्सेस', 'पेड कोर्स विनंती व प्रवेश'),
+                            () => Navigator.push(context,
+                                MaterialPageRoute(builder: (_) => EnrollmentRequestsPage(lang: widget.lang))),
+                          ),
+                          _moduleTile(
+                            Icons.people_alt_rounded,
+                            trLang(widget.lang, 'Course Learners', 'कोर्स शिक्षार्थी', 'कोर्स विद्यार्थी'),
+                            trLang(widget.lang, 'Rosters, progress, revoke & re-grant', 'रोस्टर, प्रगति, प्रवेश प्रबंधन', 'रोस्टर, प्रगती, प्रवेश व्यवस्थापन'),
+                            () => Navigator.push(context,
+                                MaterialPageRoute(builder: (_) => StudentsRosterPage(lang: widget.lang))),
+                          ),
+                          _moduleTile(
+                            Icons.mail_outline_rounded,
+                            trLang(widget.lang, 'Questions Desk', 'प्रश्न डेस्क', 'प्रश्न डेस्क'),
+                            trLang(widget.lang, 'Course enquiries & fee quotes', 'कोर्स पूछताछ व शुल्क', 'कोर्स चौकशी व फी'),
+                            () => Navigator.push(context,
+                                MaterialPageRoute(builder: (_) => BatchesQuestionsPage(lang: widget.lang))),
+                          ),
+                          _moduleTile(
+                            Icons.layers_rounded,
+                            trLang(widget.lang, 'Live Sessions', 'लाइव सत्र', 'थेटर सत्र'),
+                            trLang(widget.lang, 'Batches, sessions, attendance', 'बैच, सत्र, उपस्थिति', 'बॅच, सत्र, उपस्थिती'),
+                            () => Navigator.push(context,
+                                MaterialPageRoute(builder: (_) => BatchesQuestionsPage(lang: widget.lang, initialTab: 1))),
+                          ),
+                          _moduleTile(
+                            Icons.assignment_rounded,
+                            trLang(widget.lang, 'Assignments', 'असाइनमेंट', 'असाइनमेंट'),
+                            trLang(widget.lang, 'Review submissions & grade', 'सबमिशन जांचें व ग्रेड दें', 'सबमिशन तपासा व ग्रेड द्या'),
+                            () => Navigator.push(context,
+                                MaterialPageRoute(builder: (_) => InstructorAssignmentsPage(lang: widget.lang))),
+                          ),
+                          _moduleTile(
+                            Icons.workspace_premium_rounded,
+                            trLang(widget.lang, 'Certificates', 'प्रमाणपत्र', 'प्रमाणपत्र'),
+                            trLang(widget.lang, 'Issue, download & revoke', 'जारी, डाउनलोड व रद्द', 'जारी, डाउनलोड व रद्द'),
+                            () => Navigator.push(context,
+                                MaterialPageRoute(builder: (_) => InstructorCertificatesPage(lang: widget.lang))),
                           ),
                         ],
                       ),
@@ -220,7 +259,7 @@ class _AcademicStudioPageState extends State<AcademicStudioPage> {
                           fontSize: 16.5, fontWeight: FontWeight.w800, color: Colors.white),
                     ),
                     Text(
-                      trLang(widget.lang, 'Instructor console home', 'प्रशिक्षक कंसोल', 'प्रशिक्षक कन्सोल'),
+                      trLang(widget.lang, 'Gurukul instructor workspace', 'गुरुकुल प्रशिक्षक कार्यक्षेत्र', 'गुरुकुल प्रशिक्षक कार्यक्षेत्र'),
                       style: GoogleFonts.inter(
                           fontSize: 11, color: Colors.white.withValues(alpha: 0.85)),
                       maxLines: 1,
@@ -244,160 +283,88 @@ class _AcademicStudioPageState extends State<AcademicStudioPage> {
     final enrolled = numOf(c, ['enrollmentsCount', 'enrolledCount', 'studentsCount']) ?? 0;
     final rating = numOf(c, ['rating']);
 
-    return farmerCard(
-      borderColor: _accent.withValues(alpha: 0.25),
-      child: Row(
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: const Color(0xFFE0F7FA),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Icon(Icons.menu_book_rounded, color: _accent, size: 22),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title,
-                    style: GoogleFonts.inter(
-                        fontSize: 13, fontWeight: FontWeight.w700, color: const Color(0xFF1E293B)),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis),
-                Text(
-                  [
-                    '$modules ${trLang(widget.lang, 'modules', 'मॉड्यूल', 'मॉड्यूल')} · $lessons ${trLang(widget.lang, 'lessons', 'लेसन', 'लेसन')} · $enrolled ${trLang(widget.lang, 'students', 'छात्र', 'विद्यार्थी')}',
-                    if (rating != null) '★ ${rating.toStringAsFixed(1)}',
-                  ].join(' · '),
-                  style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF64748B)),
-                ),
-              ],
-            ),
-          ),
-          farmerStatusChip(
-            status,
-            status == 'published' ? const Color(0xFF047857) : const Color(0xFF64748B),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildEnquiryCard(Map<String, dynamic> e) {
-    final id = strOf(e, ['id', 'enquiryId']);
-    final name = strOf(e, ['name', 'studentName', 'fromName'], '—');
-    final course = strOf(e, ['courseTitle', 'course', 'subject'], '');
-    final message = strOf(e, ['message', 'question'], '');
-    final status = strOf(e, ['status'], 'open').toLowerCase();
-
-    return farmerCard(
-      borderColor: _accent.withValues(alpha: 0.25),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(name,
-                    style: GoogleFonts.inter(
-                        fontSize: 13, fontWeight: FontWeight.w700, color: const Color(0xFF1E293B))),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: farmerCard(
+        borderColor: _accent.withValues(alpha: 0.25),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: const Color(0xFFE0F7FA),
+                borderRadius: BorderRadius.circular(12),
               ),
-              farmerStatusChip(status, status == 'open' ? const Color(0xFFB45309) : const Color(0xFF64748B)),
-            ],
-          ),
-          if (course.isNotEmpty)
-            Text(course,
-                style: GoogleFonts.inter(fontSize: 11, color: _accent),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis),
-          if (message.isNotEmpty)
-            Text(message,
-                style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF475569)),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis),
-          if (status == 'open' || status.isEmpty)
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: _busyId == id
-                    ? null
-                    : () => _act(id, () => ApiService.teacherEnquiryAction(id, 'accept'),
-                        trLang(widget.lang, 'Enquiry accepted.', 'पूछताछ स्वीकारी।', 'चौकशी स्वीकारली.')),
-                child: Text(trLang(widget.lang, 'Accept', 'स्वीकारें', 'स्वीकारा'),
-                    style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700, color: const Color(0xFF047857))),
+              child: const Icon(Icons.menu_book_rounded, color: _accent, size: 22),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title,
+                      style: GoogleFonts.inter(
+                          fontSize: 13, fontWeight: FontWeight.w700, color: const Color(0xFF1E293B)),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis),
+                  Text(
+                    [
+                      '$modules ${trLang(widget.lang, 'modules', 'मॉड्यूल', 'मॉड्यूल')} · $lessons ${trLang(widget.lang, 'lessons', 'लेसन', 'लेसन')} · $enrolled ${trLang(widget.lang, 'students', 'छात्र', 'विद्यार्थी')}',
+                      if (rating != null) '★ ${rating.toStringAsFixed(1)}',
+                    ].join(' · '),
+                    style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF64748B)),
+                  ),
+                ],
               ),
             ),
-        ],
-      ),
-    );
-  }
-
-  void _showProfileEdit() {
-    final headlineCtrl = TextEditingController(text: strOf(_profile, ['headline']));
-    final bioCtrl = TextEditingController(text: strOf(_profile, ['bio']));
-    var busy = false;
-    String? error;
-
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text(trLang(widget.lang, 'Teacher profile', 'शिक्षक प्रोफाइल', 'शिक्षक प्रोफाइल'),
-              style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: headlineCtrl,
-                decoration: farmerInputDeco(trLang(widget.lang, 'Headline', 'उपाधि', 'शीर्षक'),
-                    hint: 'Agricultural Science Specialist'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: bioCtrl,
-                maxLines: 3,
-                decoration: farmerInputDeco(trLang(widget.lang, 'Bio', 'परिचय', 'परिचय')),
-              ),
-              if (error != null) ...[
-                const SizedBox(height: 10),
-                Text(error!, style: GoogleFonts.inter(fontSize: 11.5, color: Colors.red.shade700)),
-              ],
-            ],
-          ),
-          actions: [
-            TextButton(
-                onPressed: busy ? null : () => Navigator.pop(ctx),
-                child: Text(trLang(widget.lang, 'Cancel', 'रद्द', 'रद्द करा'))),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: _accent, foregroundColor: Colors.white),
-              onPressed: busy
-                  ? null
-                  : () async {
-                      setDlg(() {
-                        busy = true;
-                        error = null;
-                      });
-                      try {
-                        await ApiService.saveTeacherProfile({
-                          'headline': headlineCtrl.text.trim(),
-                          'bio': bioCtrl.text.trim(),
-                        });
-                        if (ctx.mounted) Navigator.pop(ctx);
-                        await _load();
-                      } on ApiException catch (e) {
-                        setDlg(() {
-                          busy = false;
-                          error = e.message;
-                        });
-                      }
-                    },
-              child: Text(trLang(widget.lang, 'Save', 'सहेजें', 'जतन करा')),
+            farmerStatusChip(
+              status,
+              status == 'published' ? const Color(0xFF047857) : const Color(0xFF64748B),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _moduleTile(IconData icon, String title, String subtitle, VoidCallback onTap) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: farmerCard(
+        borderColor: _accent.withValues(alpha: 0.25),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE0F7FA),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, color: _accent, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title,
+                        style: GoogleFonts.inter(
+                            fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF1E293B))),
+                    Text(subtitle,
+                        style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF64748B)),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: Color(0xFF94A3B8)),
+            ],
+          ),
         ),
       ),
     );

@@ -1,12 +1,13 @@
 // ==========================================================================
-// AGRI VYAPARI LANDING (docs/07) — the persona home. Uses the Farmer persona
+// VYAPARI LANDING (docs/07) — the persona home. Uses the Farmer persona
 // home page layout end-to-end (farmer_landing_screen.dart) as-is — emerald
 // brand header, banner carousel, "All Services" grid, context card, and the
 // sculpted bottom nav (Switch Persona · AI Bot · All Tools) — populated
-// with the 6 canonical Agri Vyapari surfaces (mainfeatures.md §3.4,
+// with the 5 canonical Vyapari surfaces (website "Vyapari Trade" menu,
 // docs/13 §5: Dashboard · Find Produce · Post Requirement · My Connections ·
-// Mandi Prices · Profile & Verification) and live /v1/broker/dashboard +
-// /v1/broker/trust-tier context. Amber #F57C00 accents per the Vyapari tile.
+// Mandi Prices — Profile & Verification removed 2026-12-10, not on the web
+// menu) and live /v1/broker/dashboard + /v1/broker/trust-tier context.
+// Amber #F57C00 accents per the Vyapari tile.
 // ==========================================================================
 // ==========================================================================
 
@@ -41,7 +42,6 @@ import 'find_produce_page.dart';
 import 'mandi_prices_page.dart';
 import 'my_connections_page.dart';
 import 'post_requirement_page.dart';
-import 'profile_verification_page.dart';
 
 class VyapariLandingScreen extends StatefulWidget {
   final UserModel user;
@@ -798,17 +798,6 @@ class _VyapariLandingScreenState extends State<VyapariLandingScreen> {
                 titleMr: 'बाजार\nभाव',
                 onTap: () => _openPage(VyapariMandiPricesPage(lang: _currentLanguage)),
               ),
-              const SizedBox(width: 10),
-              card(
-                iconData: Icons.verified_user_rounded,
-                iconColor: _accent,
-                bgColor: const Color(0xFFFFF3E0),
-                badgeText: 'KYC',
-                titleEn: 'Profile &\nVerification',
-                titleHi: 'प्रोफाइल व\nसत्यापन',
-                titleMr: 'प्रोफाइल व\nसत्यापन',
-                onTap: () => _openPage(ProfileVerificationPage(lang: _currentLanguage)),
-              ),
             ],
           ),
         ],
@@ -1430,13 +1419,6 @@ class _VyapariLandingScreenState extends State<VyapariLandingScreen> {
         _loc(en: 'Mandi Prices', hi: 'मंडी भाव', mr: 'बाजार भाव'),
         _loc(en: 'Rates board · live prices · compare', hi: 'भाव पट्टी · लाइव · तुलना', mr: 'भाव फळी · थेट · तुलना'),
         () => _openPage(VyapariMandiPricesPage(lang: _currentLanguage)),
-      ),
-      (
-        Icons.verified_user_rounded,
-        _accent,
-        _loc(en: 'Profile & Verification', hi: 'प्रोफाइल व सत्यापन', mr: 'प्रोफाइल व सत्यापन'),
-        _loc(en: 'Seller identity & trust', hi: 'विक्रेता पहचान व विश्वास', mr: 'विक्रेता ओळख व विश्वास'),
-        () => _openPage(ProfileVerificationPage(lang: _currentLanguage)),
       ),
     ];
     showModalBottomSheet(

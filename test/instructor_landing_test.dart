@@ -65,14 +65,18 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('farmer-layout chrome + 10 instructor surfaces', (tester) async {
+  testWidgets('farmer-layout chrome + 4 instructor home surfaces', (tester) async {
     await pumpLanding(tester);
     expect(find.text('Agrovercity'), findsOneWidget);
     expect(find.text('All Services'), findsOneWidget);
     expect(find.text('Switch Persona'), findsOneWidget);
     expect(find.text('AI Bot'), findsOneWidget);
-    for (final t in ['Dashboard', 'Studio', 'Builder', 'Batches', 'Enrollment', 'Roster', 'Chat', 'Assignments', 'Certificates']) {
+    for (final t in ['Dashboard', 'Studio', 'Builder', 'Batches']) {
       expect(find.textContaining(t), findsWidgets, reason: t);
+    }
+    // Removed from the home All Services (reachable via Studio → Console Modules).
+    for (final t in ['Enrollment', 'Roster', 'Chat', 'Assignments', 'Certificates', 'Catalog']) {
+      expect(find.textContaining(t), findsNothing, reason: t);
     }
     await tester.pumpWidget(const SizedBox());
   });
@@ -92,7 +96,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));
       expect(find.text('No courses yet'), findsOneWidget);
-      expect(find.text('New Course'), findsOneWidget);
+      expect(find.text('Create Course'), findsOneWidget);
+      expect(find.text('Learner view'), findsOneWidget);
     });
     await tester.pumpWidget(const SizedBox());
   });

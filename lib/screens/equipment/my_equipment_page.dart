@@ -2,12 +2,17 @@
 // EQUIPMENT OWNER PAGE (docs/08) — My Equipment
 // Web parity: /equipment/machines — machine registry: fleet cards (model,
 // hourly/daily rate, availability, pricing-rules chip), add/edit machine
-// (POST|PUT /v1/equipment — name, type, hourlyRate required), pricing
-// rules (PUT .../pricing-rules), availability slots per machine (E4-E7).
+// via the web "Add Equipment" form (POST|PUT /v1/equipment — Equipment Name,
+// Type, District / Operating Area, Operator Option, Rate, Pricing Unit,
+// Per-Day Rate, Capacity / Spec, Min Booking Qty, Fuel included, Travel
+// charge, Photo → POST /v1/uploads, Notes; submit "List Equipment";
+// required: name, type, hourlyRate), pricing rules (PUT .../pricing-rules),
+// availability slots per machine (E4-E7).
 // ==========================================================================
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../services/api_service.dart';
 import '../farmer/farmer_page_common.dart';
 import 'equipment_schedule_page.dart';
@@ -25,6 +30,7 @@ class _MyEquipmentPageState extends State<MyEquipmentPage> {
 
   bool _loading = true;
   List<Map<String, dynamic>> _fleet = [];
+  List<String> _typeSuggestions = [];
   String? _busyId;
 
   static const _types = [
@@ -40,10 +46,22 @@ class _MyEquipmentPageState extends State<MyEquipmentPage> {
 
   Future<void> _load() async {
     setState(() => _loading = true);
-    final fleet = await ApiService.getEquipmentFleet();
+    final results = await Future.wait([
+      ApiService.getEquipmentFleet(),
+      ApiService.getEquipmentList(),
+    ]);
     if (!mounted) return;
+    final listed = results[1];
+    final derived = listed
+        .map((m) => strOf(m, ['type']))
+        .where((t) => t.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
     setState(() {
-      _fleet = fleet;
+      _fleet = results[0];
+      // Web derives the Type suggestions from the public browse list.
+      _typeSuggestions = {..._types, ...derived}.toList()..sort();
       _loading = false;
     });
   }
@@ -94,7 +112,7 @@ class _MyEquipmentPageState extends State<MyEquipmentPage> {
         backgroundColor: _accent,
         icon: const Icon(Icons.add_rounded, color: Colors.white),
         label: Text(
-          trLang(widget.lang, 'Add Machine', 'मशीन जोड़ें', 'यंत्र जोडा'),
+          trLang(widget.lang, 'Add Equipment', 'उपकरण जोड़ें', 'उपकरण जोडा'),
           style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w700, color: Colors.white),
         ),
         onPressed: () => _showMachineForm(),
@@ -309,13 +327,36 @@ class _MyEquipmentPageState extends State<MyEquipmentPage> {
     );
   }
 
+  // Web /equipment/machines "Add Equipment" sheet (EquipmentUpsertRequest).
   void _showMachineForm({Map<String, dynamic>? existing}) {
     final isEdit = existing != null;
     final nameCtrl = TextEditingController(text: strOf(existing ?? {}, ['name', 'model']));
-    final hourlyCtrl = TextEditingController(text: numOf(existing ?? {}, ['hourlyRate'])?.toString() ?? '');
-    final capacityCtrl = TextEditingController(text: strOf(existing ?? {}, ['capacity']));
+    final typeCtrl = TextEditingController(text: strOf(existing ?? {}, ['type']));
     final locationCtrl = TextEditingController(text: strOf(existing ?? {}, ['location']));
-    var type = strOf(existing ?? {}, ['type']);
+    final hourlyCtrl = TextEditingController(
+        text: numOf(existing ?? {}, ['hourlyRate'])?.toString() ?? (isEdit ? '' : '600'));
+    final ratePerDayCtrl =
+        TextEditingController(text: numOf(existing ?? {}, ['ratePerDay'])?.toString() ?? '');
+    final capacityCtrl = TextEditingController(text: strOf(existing ?? {}, ['capacity']));
+    final minQtyCtrl =
+        TextEditingController(text: numOf(existing ?? {}, ['minBookingQty'])?.toString() ?? '');
+    final travelCtrl = TextEditingController(text: strOf(existing ?? {}, ['travelCharge']));
+    final notesCtrl = TextEditingController(text: strOf(existing ?? {}, ['notes']));
+    var operatorOption = strOf(existing ?? {}, ['operatorOption'], 'withoutOperator');
+    if (!const ['withoutOperator', 'withOperator', 'both'].contains(operatorOption)) {
+      operatorOption = 'withoutOperator';
+    }
+    var pricingUnit = strOf(existing ?? {}, ['pricingUnit'], 'perHour');
+    if (!const ['perHour', 'perAcre', 'perDay'].contains(pricingUnit)) {
+      pricingUnit = 'perHour';
+    }
+    var fuelIncluded = existing?['fuelIncluded'] == true;
+    // The Autocomplete field exposes its controller via fieldViewBuilder.
+    var typeFieldCtrl = typeCtrl;
+    var photoUrl = existing != null && existing['photos'] is List && (existing['photos'] as List).isNotEmpty
+        ? (existing['photos'] as List).first.toString()
+        : strOf(existing ?? {}, ['photoUrl']);
+    var uploading = false;
     var busy = false;
     String? error;
 
@@ -326,8 +367,8 @@ class _MyEquipmentPageState extends State<MyEquipmentPage> {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Text(
             isEdit
-                ? trLang(widget.lang, 'Edit machine', 'मशीन संपादित करें', 'यंत्र सुधारा')
-                : trLang(widget.lang, 'Add machine', 'मशीन जोड़ें', 'यंत्र जोडा'),
+                ? trLang(widget.lang, 'Edit Equipment', 'उपकरण संपादित करें', 'उपकरण सुधारा')
+                : trLang(widget.lang, 'Add Equipment', 'उपकरण जोड़ें', 'उपकरण जोडा'),
             style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold),
           ),
           content: SingleChildScrollView(
@@ -337,43 +378,215 @@ class _MyEquipmentPageState extends State<MyEquipmentPage> {
                 TextField(
                   controller: nameCtrl,
                   decoration: farmerInputDeco(
-                    trLang(widget.lang, 'Name *', 'नाम *', 'नाव *'),
+                    trLang(widget.lang, 'Equipment Name *', 'उपकरण का नाम *', 'उपकरणाचे नाव *'),
                     icon: Icons.agriculture_outlined,
                   ),
                 ),
                 const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  initialValue: type.isEmpty ? null : type,
-                  decoration: farmerInputDeco(trLang(widget.lang, 'Type *', 'प्रकार *', 'प्रकार *')),
-                  items: _types
-                      .map((t) => DropdownMenuItem(value: t, child: Text(t, style: GoogleFonts.inter(fontSize: 12))))
-                      .toList(),
-                  onChanged: (v) => type = v ?? type,
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: hourlyCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: farmerInputDeco(
-                    trLang(widget.lang, 'Hourly rate (₹) *', 'घंटा भाव (₹) *', 'तास भाव (₹) *'),
-                    icon: Icons.currency_rupee_rounded,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: capacityCtrl,
-                  decoration: farmerInputDeco(
-                    trLang(widget.lang, 'Capacity (optional)', 'क्षमता (वैकल्पिक)', 'क्षमता (ऐच्छिक)'),
-                    hint: trLang(widget.lang, '40 HP, 8 ft…', '40 HP, 8 ft…', '40 HP, 8 ft…'),
+                Autocomplete<String>(
+                  initialValue: TextEditingValue(text: typeCtrl.text),
+                  optionsBuilder: (v) {
+                    final q = v.text.toLowerCase();
+                    return _typeSuggestions.where((t) => q.isEmpty || t.toLowerCase().contains(q));
+                  },
+                  fieldViewBuilder: (fCtx, ctrl, focus, onSubmit) {
+                    typeFieldCtrl = ctrl;
+                    return TextField(
+                      controller: ctrl,
+                      focusNode: focus,
+                      decoration: farmerInputDeco(
+                        trLang(widget.lang, 'Type *', 'प्रकार *', 'प्रकार *'),
+                        hint: trLang(widget.lang, 'Tractor, Rotavator…', 'ट्रैक्टर, रोटावेटर…', 'ट्रॅक्टर, रोटाव्हेटर…'),
+                      ),
+                    );
+                  },
+                  onSelected: (v) => typeFieldCtrl.text = v,
+                  optionsViewBuilder: (oCtx, onSel, opts) => Align(
+                    alignment: Alignment.topLeft,
+                    child: Material(
+                      elevation: 4,
+                      borderRadius: BorderRadius.circular(10),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 280, maxHeight: 180),
+                        child: ListView.builder(
+                          shrinkWrap: true,
+                          padding: EdgeInsets.zero,
+                          itemCount: opts.length,
+                          itemBuilder: (_, i) => ListTile(
+                            dense: true,
+                            title: Text(opts.elementAt(i), style: GoogleFonts.inter(fontSize: 12)),
+                            onTap: () => onSel(opts.elementAt(i)),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: locationCtrl,
                   decoration: farmerInputDeco(
-                    trLang(widget.lang, 'Location (optional)', 'स्थान (वैकल्पिक)', 'ठिकाण (ऐच्छिक)'),
+                    trLang(widget.lang, 'District / Operating Area *', 'जिला / संचालन क्षेत्र *',
+                        'जिल्हा / चालवणी क्षेत्र *'),
                     icon: Icons.place_outlined,
                   ),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: operatorOption,
+                  decoration: farmerInputDeco(
+                      trLang(widget.lang, 'Operator Option *', 'ऑपरेटर विकल्प *', 'ऑपरेटर पर्याय *')),
+                  items: [
+                    for (final e in const [
+                      ('withoutOperator', 'Without operator', 'बिना ऑपरेटर', 'ऑपरेटरशिवाय'),
+                      ('withOperator', 'With operator', 'ऑपरेटर सहित', 'ऑपरेटरसह'),
+                      ('both', 'Operator optional', 'ऑपरेटर वैकल्पिक', 'ऑपरेटर ऐच्छिक'),
+                    ])
+                      DropdownMenuItem(
+                          value: e.$1,
+                          child: Text(trLang(widget.lang, e.$2, e.$3, e.$4),
+                              style: GoogleFonts.inter(fontSize: 12))),
+                  ],
+                  onChanged: (v) => setDlg(() => operatorOption = v ?? operatorOption),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: hourlyCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: farmerInputDeco(
+                    trLang(widget.lang, 'Rate (₹) *', 'भाव (₹) *', 'भाव (₹) *'),
+                    icon: Icons.currency_rupee_rounded,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: pricingUnit,
+                  decoration: farmerInputDeco(
+                      trLang(widget.lang, 'Pricing Unit *', 'मूल्य इकाई *', 'भाव एकक *')),
+                  items: [
+                    for (final e in const [
+                      ('perHour', 'Per hour', 'प्रति घंटा', 'प्रति तास'),
+                      ('perAcre', 'Per acre', 'प्रति एकड़', 'प्रति एकर'),
+                      ('perDay', 'Per day', 'प्रति दिन', 'प्रति दिवस'),
+                    ])
+                      DropdownMenuItem(
+                          value: e.$1,
+                          child: Text(trLang(widget.lang, e.$2, e.$3, e.$4),
+                              style: GoogleFonts.inter(fontSize: 12))),
+                  ],
+                  onChanged: (v) => setDlg(() => pricingUnit = v ?? pricingUnit),
+                ),
+                if (pricingUnit == 'perDay') ...[
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: ratePerDayCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: farmerInputDeco(
+                      trLang(widget.lang, 'Per-Day Rate (₹)', 'प्रतिदिन भाव (₹)', 'प्रतिदिवस भाव (₹)'),
+                      icon: Icons.currency_rupee_rounded,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                TextField(
+                  controller: capacityCtrl,
+                  decoration: farmerInputDeco(
+                    trLang(widget.lang, 'Capacity / Spec', 'क्षमता / स्पेस', 'क्षमता / स्पेस'),
+                    hint: trLang(widget.lang, 'e.g. 45 HP', 'जैसे 45 HP', 'उदा. 45 HP'),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: minQtyCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: farmerInputDeco(
+                    trLang(widget.lang, 'Min Booking Qty', 'न्यूनतम बुकिंग मात्रा', 'किमान बुकिंग मात्रा'),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                SwitchListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  activeThumbColor: _accent,
+                  value: fuelIncluded,
+                  onChanged: (v) => setDlg(() => fuelIncluded = v),
+                  title: Text(trLang(widget.lang, 'Fuel included', 'ईंधन सहित', 'इंधनसह'),
+                      style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600)),
+                ),
+                TextField(
+                  controller: travelCtrl,
+                  decoration: farmerInputDeco(
+                    trLang(widget.lang, 'Travel charge (optional)', 'यात्रा शुल्क (वैकल्पिक)', 'प्रवास शुल्क (ऐच्छिक)'),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: uploading
+                            ? null
+                            : () async {
+                                final picked = await ImagePicker()
+                                    .pickImage(source: ImageSource.gallery, maxWidth: 1400);
+                                if (picked == null) return;
+                                setDlg(() => uploading = true);
+                                try {
+                                  final bytes = await picked.readAsBytes();
+                                  final url = await ApiService.uploadAvatarImage(
+                                      bytes: bytes, filename: picked.name);
+                                  setDlg(() {
+                                    uploading = false;
+                                    photoUrl = url;
+                                  });
+                                } catch (e) {
+                                  setDlg(() => uploading = false);
+                                  if (ctx.mounted) {
+                                    farmerToast(
+                                        ctx,
+                                        e is ApiException ? e.message : 'Upload failed',
+                                        Colors.red.shade700);
+                                  }
+                                }
+                              },
+                        icon: uploading
+                            ? const SizedBox(
+                                width: 13,
+                                height: 13,
+                                child: CircularProgressIndicator(strokeWidth: 2))
+                            : const Icon(Icons.photo_outlined, size: 15),
+                        label: Text(
+                          uploading
+                              ? trLang(widget.lang, 'Uploading…', 'अपलोड हो रहा…', 'अपलोड होत आहे…')
+                              : photoUrl.isNotEmpty
+                                  ? trLang(widget.lang, 'Change Photo', 'फोटो बदलें', 'फोटो बदला')
+                                  : trLang(
+                                      widget.lang, 'Upload Photo', 'फोटो अपलोड करें', 'फोटो अपलोड करा'),
+                          style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                    if (photoUrl.isNotEmpty) ...[
+                      const SizedBox(width: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.network(
+                          photoUrl,
+                          width: 40,
+                          height: 40,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) =>
+                              const Icon(Icons.image_outlined, size: 20, color: Color(0xFF94A3B8)),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: notesCtrl,
+                  maxLines: 2,
+                  decoration: farmerInputDeco(trLang(widget.lang, 'Notes', 'टिप्पणी', 'टीप')),
                 ),
                 if (error != null) ...[
                   const SizedBox(height: 10),
@@ -392,10 +605,16 @@ class _MyEquipmentPageState extends State<MyEquipmentPage> {
                   ? null
                   : () async {
                       final hourly = num.tryParse(hourlyCtrl.text.trim());
-                      if (nameCtrl.text.trim().isEmpty || type.isEmpty || hourly == null || hourly <= 0) {
+                      if (nameCtrl.text.trim().isEmpty ||
+                          typeFieldCtrl.text.trim().isEmpty ||
+                          locationCtrl.text.trim().isEmpty ||
+                          hourly == null ||
+                          hourly <= 0) {
                         setDlg(() => error = trLang(
-                            widget.lang, 'Name, type and hourly rate are required.',
-                            'नाम, प्रकार व घंटा भाव आवश्यक हैं।', 'नाव, प्रकार व तास भाव आवश्यक आहे.'));
+                            widget.lang,
+                            'Name, type, operating area and rate are required.',
+                            'नाम, प्रकार, संचालन क्षेत्र व भाव आवश्यक हैं।',
+                            'नाव, प्रकार, चालवणी क्षेत्र व भाव आवश्यक आहे.'));
                         return;
                       }
                       setDlg(() {
@@ -403,13 +622,28 @@ class _MyEquipmentPageState extends State<MyEquipmentPage> {
                         error = null;
                       });
                       try {
+                        // Mirrors the web submit (EquipmentUpsertRequest):
+                        // perAcreRate only for perAcre, ratePerDay only for perDay.
                         final payload = <String, dynamic>{
                           'name': nameCtrl.text.trim(),
-                          'type': type,
+                          'type': typeFieldCtrl.text.trim(),
                           'hourlyRate': hourly,
+                          'location': locationCtrl.text.trim(),
+                          'operatorOption': operatorOption,
+                          'capacity': capacityCtrl.text.trim(),
+                          'pricingUnit': pricingUnit,
+                          'fuelIncluded': fuelIncluded,
+                          'travelCharge': travelCtrl.text.trim(),
+                          'notes': notesCtrl.text.trim(),
+                          'photos': photoUrl.trim().isNotEmpty ? [photoUrl.trim()] : <String>[],
                         };
-                        if (capacityCtrl.text.trim().isNotEmpty) payload['capacity'] = capacityCtrl.text.trim();
-                        if (locationCtrl.text.trim().isNotEmpty) payload['location'] = locationCtrl.text.trim();
+                        if (pricingUnit == 'perAcre') payload['perAcreRate'] = hourly;
+                        if (pricingUnit == 'perDay') {
+                          final day = num.tryParse(ratePerDayCtrl.text.trim());
+                          if (day != null && day > 0) payload['ratePerDay'] = day;
+                        }
+                        final minQty = num.tryParse(minQtyCtrl.text.trim());
+                        if (minQty != null && minQty > 0) payload['minBookingQty'] = minQty;
                         await ApiService.saveEquipment(
                           payload,
                           equipmentId: isEdit ? strOf(existing, ['id', 'equipmentId']) : null,
@@ -419,20 +653,40 @@ class _MyEquipmentPageState extends State<MyEquipmentPage> {
                           farmerToast(
                             context,
                             isEdit
-                                ? trLang(widget.lang, 'Machine updated.', 'मशीन अपडेट हुई।', 'यंत्र अपडेट झाले.')
-                                : trLang(widget.lang, 'Machine added.', 'मशीन जोड़ी गई।', 'यंत्र जोडले.'),
+                                ? trLang(widget.lang, 'Equipment updated.', 'उपकरण अपडेट हुआ।',
+                                    'उपकरण अपडेट झाले.')
+                                : trLang(
+                                    widget.lang,
+                                    'Equipment listed — it appears after the document review.',
+                                    'उपकरण सूचीबद्ध — दस्तावेज़ समीक्षा के बाद दिखेगा।',
+                                    'उपकरण नोंदवले — दस्तऐवज तपासणीनंतर दिसेल.'),
                             _accent,
                           );
                         }
                         await _load();
                       } on ApiException catch (e) {
+                        final kyc = e.message.toLowerCase().contains('kyc');
                         setDlg(() {
                           busy = false;
-                          error = e.message;
+                          error = kyc
+                              ? trLang(
+                                  widget.lang,
+                                  'Complete your identity verification (KYC) to list equipment — see Profile & Verification.',
+                                  'उपकरण सूचीबद्ध करने के लिए अपना पहचान सत्यापन (KYC) पूरा करें — प्रोफ़ाइल और सत्यापन देखें।',
+                                  'उपकरण नोंदवण्यासाठी तुमचे ओळख पडताळणी (KYC) पूर्ण करा — प्रोफाइल आणि पडताळणी पहा.')
+                              : e.message;
                         });
                       }
                     },
-              child: Text(trLang(widget.lang, isEdit ? 'Save' : 'Add', isEdit ? 'सहेजें' : 'जोड़ें', isEdit ? 'जतन करा' : 'जोडा')),
+              child: Text(
+                trLang(
+                  widget.lang,
+                  isEdit ? 'Save changes' : 'List Equipment',
+                  isEdit ? 'परिवर्तन सहेजें' : 'उपकरण सूचीबद्ध करें',
+                  isEdit ? 'बदल जतन करा' : 'उपकरण नोंदवा',
+                ),
+                style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700),
+              ),
             ),
           ],
         ),

@@ -898,7 +898,9 @@ class ApiService {
         apiProfile = 'womenShg';
       } else if (lower == 'vyapari' ||
           (lower.contains('agri') && lower.contains('vyapari'))) {
-        apiProfile = 'vyapari';
+        // The server dropped the 'vyapari' profile alias (Dec-2026) — the
+        // single vyapari persona activates as 'seller'.
+        apiProfile = 'seller';
       } else if (lower.contains('agrimarket') ||
           lower.contains('agri market') ||
           lower.contains('agri-market')) {
@@ -1231,11 +1233,10 @@ class ApiService {
 
   /// Maps app-level persona keys to server profile types used by
   /// `POST /v1/users/me/profiles` (link). The server rejects app aliases
-  /// like `vyapari` / `milkVendor` with INVALID_PROFILE_TYPE.
+  /// like `milkVendor` with INVALID_PROFILE_TYPE. (The legacy `vyapari` app
+  /// persona was removed 2026-12-10 — the sole vyapari key is now `seller`.)
   static String serverProfileType(String appKey) {
     switch (appKey) {
-      case 'vyapari':
-        return 'broker';
       case 'milkVendor':
         return 'milkSeller';
       case 'womenShg':
@@ -1246,11 +1247,12 @@ class ApiService {
   }
 
   /// Reverse map: server profile type → app persona key, used when the
-  /// server echoes its own type (e.g. `activeProfile: broker`).
+  /// server echoes its own type (e.g. `activeProfile: broker` for the
+  /// single Vyapari persona, app key `seller`).
   static String appPersonaKey(String serverType) {
     switch (serverType) {
       case 'broker':
-        return 'vyapari';
+        return 'seller';
       case 'dairyManager':
       case 'milkSeller':
         return 'milkVendor';
@@ -6151,18 +6153,8 @@ class ApiService {
     }
   }
 
-  /// V18. Seller profile — GET|PUT /v1/seller/profile (Profile & Verification).
-  static Future<Map<String, dynamic>> getSellerProfile() async {
-    try {
-      final d = await _sendJson('GET', '/v1/seller/profile');
-      return d is Map ? Map<String, dynamic>.from(d) : {};
-    } catch (_) {
-      return {};
-    }
-  }
-
-  static Future<void> saveSellerProfile(Map<String, dynamic> payload) async =>
-      _sendJson('PUT', '/v1/seller/profile', payload);
+  // (V18 seller-profile GET|PUT removed 2026-12-10 with the Profile &
+  // Verification page — its only consumer. The swagger endpoints remain.)
 
   // ==========================================
   // EQUIPMENT OWNER MODULE (docs/08) — /v1/equipment/*
@@ -6228,12 +6220,15 @@ class ApiService {
   /// E7. Machine slots — GET /v1/equipment/{id}/slots (availability
   /// calendar) uses the farmer module's getEquipmentSlots (11-series) —
   /// not duplicated here.
-  /// E8-E11. Booking requests — GET /v1/equipment/owner/requests +
+  /// E8-E11. Booking requests — GET /v1/equipment/owner/requests
+  /// (optional ?status=pending|upcoming|completed filter) +
   /// /v1/equipment/bookings/pending; approve / reject {reason} /
   /// counter {revisedRateRupees, rateType?, reason?, validityHours?}.
-  static Future<List<Map<String, dynamic>>> getEquipmentOwnerRequests() async {
+  static Future<List<Map<String, dynamic>>> getEquipmentOwnerRequests({String? status}) async {
     try {
-      return _listOf(await _sendJson('GET', '$_equipment/owner/requests'), ['data', 'items', 'requests']);
+      final query = status != null && status.isNotEmpty ? '?status=$status' : '';
+      return _listOf(await _sendJson('GET', '$_equipment/owner/requests$query'),
+          ['data', 'items', 'requests']);
     } catch (_) {
       return [];
     }
@@ -6320,6 +6315,23 @@ class ApiService {
     }
   }
 
+  /// E18-E19. Farmer demand board — GET /v1/equipment/demand-posts (what
+  /// machine the farm needs, when and the budget; surfaces to owners as
+  /// "Farmers Looking for Machines"); quote one POST
+  /// /v1/equipment/demand-posts/{post_id}/quotes {rateRupees?, message,
+  /// availableFrom?, availableTo?, equipmentId?}.
+  static Future<List<Map<String, dynamic>>> getEquipmentDemandPosts() async {
+    try {
+      return _listOf(await _sendJson('GET', '$_equipment/demand-posts'),
+          ['data', 'items', 'posts', 'demandPosts']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> quoteEquipmentDemandPost(String postId, Map<String, dynamic> payload) async =>
+      _sendJson('POST', '$_equipment/demand-posts/$postId/quotes', payload);
+
   // ==========================================
   // MILK VENDOR MODULE (docs/09) — /v1/milk-vendor/* (+ analytics under
   // /v1/milk-seller). Server persona: milkSeller (canonical web ID; the
@@ -6329,21 +6341,25 @@ class ApiService {
 
   static const String _milk = '/v1/milk-vendor';
 
-  /// MV1. Today — GET /v1/milk-vendor/today[?date=] (daily delivery run).
-  static Future<Map<String, dynamic>> getMilkToday({String? date}) async {
+  /// MV1. Today — GET /v1/milk-vendor/today[?date=&shift=] (daily delivery run).
+  static Future<Map<String, dynamic>> getMilkToday({String? date, String? shift}) async {
     try {
-      final d = await _sendJson('GET', '$_milk/today${date != null ? '?date=$date' : ''}');
+      final q = <String>[];
+      if (date != null) q.add('date=$date');
+      if (shift != null) q.add('shift=$shift');
+      final qs = q.isEmpty ? '' : '?${q.join('&')}';
+      final d = await _sendJson('GET', '$_milk/today$qs');
       return d is Map ? Map<String, dynamic>.from(d) : {};
     } catch (_) {
       return {};
     }
   }
 
-  /// MV2. Analytics — GET /v1/milk-seller/analytics (there is NO
-  /// /v1/milk-vendor/analytics route — 404 confirmed live).
-  static Future<Map<String, dynamic>> getMilkAnalytics() async {
+  /// MV2. Analytics — GET /v1/milk-seller/analytics[?month=YYYY-MM] (there
+  /// is NO /v1/milk-vendor/analytics route — 404 confirmed live).
+  static Future<Map<String, dynamic>> getMilkAnalytics({String? month}) async {
     try {
-      final d = await _sendJson('GET', '/v1/milk-seller/analytics');
+      final d = await _sendJson('GET', '/v1/milk-seller/analytics${month != null ? '?month=$month' : ''}');
       return d is Map ? Map<String, dynamic>.from(d) : {};
     } catch (_) {
       return {};
@@ -6391,11 +6407,15 @@ class ApiService {
 
   /// MV7-MV9. Punch sheet — GET|POST /deliveries, one-call bulk save
   /// POST /deliveries/bulk (idempotent), PATCH correction with reason.
-  static Future<List<Map<String, dynamic>>> getMilkDeliveries({String? clientId, String? date}) async {
+  static Future<List<Map<String, dynamic>>> getMilkDeliveries(
+      {String? clientId, String? status, String? date, String? from, String? to}) async {
     try {
       final q = <String>[];
       if (clientId != null) q.add('clientId=$clientId');
+      if (status != null) q.add('status=$status');
       if (date != null) q.add('date=$date');
+      if (from != null) q.add('from=$from');
+      if (to != null) q.add('to=$to');
       final qs = q.isEmpty ? '' : '?${q.join('&')}';
       return _listOf(await _sendJson('GET', '$_milk/deliveries$qs'), ['data', 'items', 'deliveries']);
     } catch (_) {
@@ -6533,6 +6553,19 @@ class ApiService {
   /// PUT|DELETE /v1/courses/{id}, duplicate POST .../duplicate.
   static Future<void> createTeacherCourse(Map<String, dynamic> payload) async =>
       _sendJson('POST', '$_teachers/courses/create', payload);
+
+  /// Academy course create (website CourseBuilderHomePage parity) —
+  /// POST /v1/courses with {title, category (crop/topic), language,
+  /// accessType (free|paid), priceRupees}. Returns the created course.
+  static Future<Map<String, dynamic>> createCourse(Map<String, dynamic> payload) async {
+    final d = await _sendJson('POST', '/v1/courses', payload);
+    return d is Map ? Map<String, dynamic>.from(d) : {};
+  }
+
+  /// Publish lifecycle — PUT /v1/courses/{id} {status}. CourseStatus enum:
+  /// draft | pendingReview | published | unpublished | rejected | archived.
+  static Future<void> setCourseStatus(String courseId, String status) async =>
+      _sendJson('PUT', '/v1/courses/$courseId', {'status': status});
 
   static Future<void> updateCourse(String courseId, Map<String, dynamic> payload) async =>
       _sendJson('PUT', '/v1/courses/$courseId', payload);

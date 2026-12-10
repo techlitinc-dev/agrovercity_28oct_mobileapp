@@ -1,9 +1,13 @@
 """Gurukul Instructor module web-parity test (docs/10 — /instructor*).
 
 Asserts on the instructor console pages (dev routes render lang=mr):
-  1. Dashboard — profile/verification + stats + earnings card
-  2. Academic Studio — courses + enquiries + profile row
-  3. Course Builder — board + create form guard
+  1. Dashboard — 3 stat cards (My courses/Students/Open enquiries) + Go-to
+     links; NO earnings block
+  2. Academic Studio — Create Course + Learner view + My Courses + the 6
+     Console Modules (Enrollment Requests, Course Learners, Questions Desk,
+     Live Sessions, Assignments, Certificates)
+  3. Course Builder — Create Course form (title/crop-topic/language/access/
+     listed price) + Learner view + publish lifecycle
   4. Batches & Questions — questions + batches tabs
   5. Enrollment Requests / Roster / Assignments / Certificates render
 
@@ -22,8 +26,15 @@ def check(name, ok):
 
 
 def enable_semantics(page):
-    page.evaluate('document.querySelector("flt-semantics-placeholder")?.click()')
-    page.wait_for_timeout(500)
+    # The placeholder click is a TOGGLE — only click when the body reads
+    # empty, otherwise we flip semantics back off. Wait until real content
+    # shows up (covers the first-compile auto-reload too).
+    for _ in range(45):
+        t = body_text(page)
+        if t.strip() and 'Enable accessibility' not in t:
+            return
+        page.evaluate('document.querySelector("flt-semantics-placeholder")?.click()')
+        page.wait_for_timeout(2000)
 
 
 def body_text(page):
@@ -93,53 +104,86 @@ def main():
         print('1. Dashboard ...')
         txt, ok = goto(page, '/instructor-dashboard', 'डॅशबोर्ड')
         check('page title', ok or 'Dashboard' in txt)
-        wait_any(page, ['Dev instructor', 'कोर्स'], 12)
+        wait_any(page, ['माझे कोर्स', 'My courses'], 12)
         t = body_text(page)
-        # The demo web session's farmer token is role-gated on
-        # /v1/teachers/* (403) — the dashboard degrades to zeros; with an
-        # instructor-role session it shows the real profile.
-        check('profile/verification card renders (degraded on demo session)',
-              'असत्यापित' in t or 'Dev instructor' in t or 'Unverified' in t)
-        check('stats tiles', 'कोर्स' in t and 'विद्यार्थी' in t)
-        check('earnings card', 'कमाई' in t and '₹' in t)
-        check('on-hold chip', 'थांबले' in t or 'On hold' in t)
+        # Demo web session is farmer-role → /v1/teachers/* 403s; counts
+        # degrade to 0 but the cards must render.
+        check('my-courses stat card', 'माझे कोर्स' in t or 'My courses' in t)
+        check('students stat card', 'विद्यार्थी' in t or 'Students' in t)
+        check('open-enquiries stat card (accented)',
+              'खुले चौकश्या' in t or 'Open enquiries' in t)
+        check('Go-to section', 'येथे जा' in t or 'Go to' in t)
+        check('go-to: Academic Studio', 'अकॅडमिक स्टुडिओ' in t or 'Academic Studio' in t)
+        check('go-to: Course Builder', 'कोर्स बिल्डर' in t or 'Course Builder' in t)
+        check('go-to: Batches & Questions', 'बॅच व प्रश्न' in t or 'Batches & Questions' in t)
+        check('NO earnings block on dashboard', 'कमाई' not in t and 'Earnings' not in t)
 
         print('2. Academic Studio ...')
         txt, ok = goto(page, '/instructor-studio', 'अकॅडमिक स्टुडिओ')
         check('page title', ok or 'Academic Studio' in txt or 'Studio' in txt)
-        wait_any(page = page, options=['अजून कोणता कोर्स नाही', 'My Courses', 'मेरे कोर्स', 'पूछताछ'], tmo=12)
+        wait_any(page, ['कोर्स बनवा', 'Create Course'], 12)
         t = body_text(page)
-        check('studio board (empty state or courses)',
-              'अजून कोणता कोर्स नाही' in t or 'My Courses' in t or 'मेरे कोर्स' in t or 'पूछताछ' in t or 'चौकशी' in t)
+        check('create course button', 'कोर्स बनवा' in t or 'Create Course' in t)
+        check('learner view link', 'विद्यार्थी दृश्य' in t or 'Learner view' in t)
+        check('my courses section',
+              'माझे कोर्स' in t or 'My Courses' in t or 'अजून कोणता कोर्स नाही' in t or 'No courses yet' in t)
+        check('console modules header', 'कन्सोल मॉड्यूल' in t or 'Console Modules' in t)
+        check('module: enrollment requests', 'प्रवेश विनंती' in t or 'Enrollment Requests' in t)
+        check('module: course learners', 'कोर्स विद्यार्थी' in t or 'Course Learners' in t)
+        check('module: questions desk', 'प्रश्न डेस्क' in t or 'Questions Desk' in t)
+        check('module: live sessions', 'थेटर सत्र' in t or 'Live Sessions' in t)
+        check('module: assignments', 'असाइनमेंट' in t or 'Assignments' in t)
+        check('module: certificates', 'प्रमाणपत्र' in t or 'Certificates' in t)
 
         print('3. Course Builder ...')
         txt, ok = goto(page, '/instructor-courses', 'कोर्स बिल्डर')
         check('page title', ok or 'Course Builder' in txt)
-        wait_any(page, ['अजून कोणता कोर्स नाही', 'New Course', 'नवीन कोर्स'], 12)
+        wait_any(page, ['अजून कोणता कोर्स नाही', 'कोर्स बनवा', 'Create Course'], 12)
         t = body_text(page)
-        check('builder board (empty state or courses)',
-              'अजून कोणता कोर्स नाही' in t or 'New Course' in t or 'नवीन कोर्स' in t)
-        if tap_when(page, 'नवीन कोर्स') or tap_when(page, 'New Course'):
-            wait_any(page, ['शीर्षक *', 'Title'], 8)
+        check('builder board + create course button',
+              'अजून कोणता कोर्स नाही' in t or 'No courses yet' in t
+              or 'कोर्स बनवा' in t or 'Create Course' in t)
+        check('learner view link', 'विद्यार्थी दृश्य' in t or 'Learner view' in t)
+        if tap_when(page, 'कोर्स बनवा', tmo=4) or tap_when(page, 'Create Course', tmo=4):
+            wait_any(page, ['कोर्स शीर्षक *', 'Course title'], 8)
             enable_semantics(page)
             t = body_text(page)
-            check('create form fields (title/category/level/price)',
-                  'शीर्षक *' in t and 'स्तर' in t and 'किंमत (₹, 0 = मोफत)' in t)
-            # Empty submit → title guard.
+            check('create form fields (title/crop/language/access)',
+                  ('कोर्स शीर्षक *' in t or 'Course title *' in t)
+                  and ('पीक / विषय' in t or 'Crop / topic' in t)
+                  and ('भाषा' in t or 'Language' in t)
+                  and ('प्रवेश' in t or 'Access' in t)
+                  and ('मोफत (₹0)' in t or 'Free (₹0)' in t))
+            # Title guard: enter a too-short title and attempt the submit —
+            # the button is disabled (unhittable / not exposed), and crucially
+            # no POST /v1/courses may fire.
             page.wait_for_timeout(400)
+            created = []
+            page.on('request', lambda r: created.append(r)
+                    if r.url.endswith('/v1/courses') and r.method == 'POST' else None)
+            for fld in page.locator('input').all():
+                try:
+                    fld.fill('To', timeout=1500)
+                    break
+                except Exception:
+                    continue
+            page.wait_for_timeout(300)
             enable_semantics(page)
-            if tap_when(page, 'बनवा', tmo=4, last=True) or tap_when(page, 'Create', tmo=2, last=True):
-                wait_any(page, ['शीर्षक टाका', 'Enter the title', 'required'], 8)
-                enable_semantics(page)
-                t = body_text(page)
-                check('create form guards the title', 'शीर्षक टाका' in t or 'Enter the title' in t or 'required' in t.lower())
-            else:
-                check('create form guards the title', False)
+            for label in ['बनवा आणि बिल्डर उघडा', 'Create & Open Builder']:
+                try:
+                    page.locator(
+                        f'[role="button"]:has-text("{label}"), [aria-label*="{label}"]'
+                    ).last.click(timeout=2000)
+                    break
+                except Exception:
+                    continue
+            page.wait_for_timeout(1200)
+            check('short title does not POST /v1/courses', len(created) == 0)
             page.keyboard.press('Escape')
             page.wait_for_timeout(400)
         else:
-            check('create form fields (title/category/level/price)', False)
-            check('create form guards the title', False)
+            check('create form fields (title/crop/language/access)', False)
+            check('short title does not submit (button stays disabled)', False)
 
         print('4. Batches & Questions ...')
         txt, ok = goto(page, '/instructor-questions', 'बॅच व प्रश्न')

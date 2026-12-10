@@ -104,16 +104,6 @@ class PersonaOption {
       endpoint: '/v1/users/me/profiles/milkVendor/activate',
     ),
     PersonaOption(
-      key: 'vyapari',
-      title: 'Agri Vyapari',
-      marathiTitle: 'Agri Vyapari',
-      subtitle: 'Find produce lots, post buying requirements & track mandi rates',
-      icon: Icons.handshake_rounded,
-      iconColor: Color(0xFFEF6C00),
-      iconBgColor: Color(0xFFFFF3E0),
-      endpoint: '/v1/users/me/profiles/vyapari/activate',
-    ),
-    PersonaOption(
       key: 'agriMarketSeller',
       title: 'Agri Market Seller',
       marathiTitle: 'ॲग्री मार्केट विक्रेता (Agri Market Seller)',
@@ -130,12 +120,12 @@ class PersonaOption {
     var lower = key.toLowerCase();
     // Normalize server-side profile types to app persona keys
     // (activation/dashboard responses return broker, dairyManager,
-    // farmLandlord, womenHub for vyapari, milkVendor, landlord, womenShg)
-    if (lower == 'broker') lower = 'vyapari';
+    // farmLandlord, womenHub for seller/vyapari, milkVendor, landlord, womenShg)
+    if (lower == 'broker') lower = 'seller';
     if (lower == 'dairymanager') lower = 'milkvendor';
     if (lower == 'farmlandlord') lower = 'landlord';
     if (lower == 'womenhub') lower = 'womenshg';
-    // Exact key match takes priority (e.g. 'vyapari' vs the 'seller' persona titled 'Vyapari')
+    // Exact key match takes priority (e.g. 'seller' vs the 'seller' persona titled 'Vyapari')
     for (final p in allPersonas) {
       if (p.key.toLowerCase() == lower) return p;
     }
@@ -146,7 +136,7 @@ class PersonaOption {
       (p) =>
           (lower.contains('transport') && p.key == 'transporter') ||
           (lower.contains('women') && p.key == 'womenShg') ||
-          (lower.contains('agri') && lower.contains('vyapari') && p.key == 'vyapari') ||
+          ((lower.contains('agri') && lower.contains('vyapari')) && p.key == 'seller') ||
           ((lower.contains('vyapari') || lower.contains('seller') || lower.contains('trader')) && p.key == 'seller') ||
           (lower.contains('equipment') && p.key == 'equipmentOwner') ||
           (lower.contains('teach') && p.key == 'instructor') ||

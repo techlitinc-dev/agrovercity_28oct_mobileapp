@@ -2,11 +2,12 @@
 // GURUKUL INSTRUCTOR LANDING (docs/10) — the persona home. Uses the Farmer
 // persona home page layout end-to-end — emerald brand header, banner
 // carousel, "All Services" grid, context card, sculpted bottom nav
-// (Switch Persona · AI Bot · All Tools) — populated with the 10 instructor
-// surfaces (mainfeatures.md §3.9, docs/13 §10): Dashboard · Academic Studio ·
-// Course Builder · Batches & Questions + Enrollment Requests · Students
-// Roster · Teacher Chat · Batches · Assignments · Certificates; live
-// /v1/teachers/home + /earnings context. Cyan #0097A7 accents.
+// (Switch Persona · AI Bot · All Tools) — populated with the 4 instructor
+// home surfaces (website sidebar parity, mainfeatures.md §3.9 core four):
+// Dashboard · Academic Studio · Course Builder · Batches & Questions; the
+// routed tools (Enrollment Requests · Students Roster · Batches ·
+// Assignments · Certificates) stay reachable via Academic Studio → Console
+// Modules. Live /v1/teachers/home + /earnings context. Cyan #0097A7 accents.
 // ==========================================================================
 // ==========================================================================
 // ==========================================================================
@@ -42,10 +43,6 @@ import 'instructor_dashboard_page.dart';
 import 'academic_studio_page.dart';
 import 'course_builder_page.dart';
 import 'batches_questions_page.dart';
-import 'enrollment_requests_page.dart';
-import 'students_roster_page.dart';
-import 'teacher_chat_rooms_page.dart';
-import 'instructor_tools_pages.dart';
 
 
 
@@ -715,8 +712,10 @@ class _InstructorLandingScreenState extends State<InstructorLandingScreen> {
   }
 
   // ==========================================
-  // "ALL SERVICES" GRID — the 10 instructor surfaces
-  // (mainfeatures §3.9, docs/13 §10)
+  // "ALL SERVICES" GRID — the 4 instructor home surfaces
+  // (website sidebar parity: mainfeatures §3.9 core four; the routed
+  // tools — Enrollment Requests · Students Roster · Batches · Assignments ·
+  // Certificates — live under Academic Studio → Console Modules)
   // ==========================================
   Widget _buildServicesGrid() {
     Widget card({
@@ -744,143 +743,50 @@ class _InstructorLandingScreenState extends State<InstructorLandingScreen> {
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16.0),
-      child: Column(
+      child: Row(
         children: [
-          Row(
-            children: [
-              card(
-                iconData: Icons.speed_rounded,
-                iconColor: _accent,
-                bgColor: const Color(0xFFE0F7FA),
-                badgeText: 'Menu',
-                titleEn: 'Dashboard',
-                titleHi: 'डैशबोर्ड',
-                titleMr: 'डॅशबोर्ड',
-                onTap: () => _openPage(InstructorDashboardPage(lang: _currentLanguage)),
-              ),
-              const SizedBox(width: 10),
-              card(
-                iconData: Icons.auto_awesome_motion_rounded,
-                iconColor: const Color(0xFF006064),
-                bgColor: const Color(0xFFE0F7FA),
-                badgeText: 'Menu',
-                titleEn: 'Academic\nStudio',
-                titleHi: 'एकेडमिक\nस्टूडियो',
-                titleMr: 'अकॅडमिक\nस्टुडिओ',
-                onTap: () => _openPage(AcademicStudioPage(lang: _currentLanguage)),
-              ),
-              const SizedBox(width: 10),
-              card(
-                iconData: Icons.construction_rounded,
-                iconColor: const Color(0xFF006064),
-                bgColor: const Color(0xFFE0F7FA),
-                badgeText: 'Menu',
-                titleEn: 'Course\nBuilder',
-                titleHi: 'कोर्स\nबिल्डर',
-                titleMr: 'कोर्स\nबिल्डर',
-                onTap: () => _openPage(CourseBuilderPage(lang: _currentLanguage)),
-              ),
-            ],
+          card(
+            iconData: Icons.speed_rounded,
+            iconColor: _accent,
+            bgColor: const Color(0xFFE0F7FA),
+            badgeText: 'Menu',
+            titleEn: 'Dashboard',
+            titleHi: 'डैशबोर्ड',
+            titleMr: 'डॅशबोर्ड',
+            onTap: () => _openPage(InstructorDashboardPage(lang: _currentLanguage)),
           ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              card(
-                iconData: Icons.quiz_rounded,
-                iconColor: _accent,
-                bgColor: const Color(0xFFE0F7FA),
-                badgeText: 'Menu',
-                titleEn: 'Batches &\nQuestions',
-                titleHi: 'बैच और\nप्रश्न',
-                titleMr: 'बॅच व\nप्रश्न',
-                onTap: () => _openPage(BatchesQuestionsPage(lang: _currentLanguage)),
-              ),
-              const SizedBox(width: 10),
-              card(
-                iconData: Icons.how_to_reg_rounded,
-                iconColor: const Color(0xFF006064),
-                bgColor: const Color(0xFFE0F7FA),
-                badgeText: 'Tool',
-                titleEn: 'Enrollment\nRequests',
-                titleHi: 'नामांकन\nअनुरोध',
-                titleMr: 'अ‍ॅडमिशन\nविनंत्या',
-                onTap: () => _openPage(EnrollmentRequestsPage(lang: _currentLanguage)),
-              ),
-              const SizedBox(width: 10),
-              card(
-                iconData: Icons.groups_rounded,
-                iconColor: const Color(0xFF006064),
-                bgColor: const Color(0xFFE0F7FA),
-                badgeText: 'Tool',
-                titleEn: 'Students\nRoster',
-                titleHi: 'छात्र\nसूची',
-                titleMr: 'विद्यार्थी\nयादी',
-                onTap: () => _openPage(StudentsRosterPage(lang: _currentLanguage)),
-              ),
-            ],
+          const SizedBox(width: 10),
+          card(
+            iconData: Icons.auto_awesome_motion_rounded,
+            iconColor: const Color(0xFF006064),
+            bgColor: const Color(0xFFE0F7FA),
+            badgeText: 'Menu',
+            titleEn: 'Academic\nStudio',
+            titleHi: 'एकेडमिक\nस्टूडियो',
+            titleMr: 'अकॅडमिक\nस्टुडिओ',
+            onTap: () => _openPage(AcademicStudioPage(lang: _currentLanguage)),
           ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              card(
-                iconData: Icons.forum_rounded,
-                iconColor: _accent,
-                bgColor: const Color(0xFFE0F7FA),
-                badgeText: 'Tool',
-                titleEn: 'Teacher\nChat',
-                titleHi: 'शिक्षक\nचैट',
-                titleMr: 'शिक्षक\nचॅट',
-                onTap: () => _openPage(TeacherChatRoomsPage(lang: _currentLanguage)),
-              ),
-              const SizedBox(width: 10),
-              card(
-                iconData: Icons.groups_outlined,
-                iconColor: const Color(0xFF006064),
-                bgColor: const Color(0xFFE0F7FA),
-                badgeText: 'Tool',
-                titleEn: 'Batches',
-                titleHi: 'बैच',
-                titleMr: 'बॅच',
-                onTap: () => _openPage(BatchesQuestionsPage(lang: _currentLanguage, initialTab: 1)),
-              ),
-              const SizedBox(width: 10),
-              card(
-                iconData: Icons.assignment_rounded,
-                iconColor: const Color(0xFF006064),
-                bgColor: const Color(0xFFE0F7FA),
-                badgeText: 'Tool',
-                titleEn: 'Assignments',
-                titleHi: 'असाइनमेंट',
-                titleMr: 'असाइनमेंट',
-                onTap: () => _openPage(InstructorAssignmentsPage(lang: _currentLanguage)),
-              ),
-            ],
+          const SizedBox(width: 10),
+          card(
+            iconData: Icons.construction_rounded,
+            iconColor: const Color(0xFF006064),
+            bgColor: const Color(0xFFE0F7FA),
+            badgeText: 'Menu',
+            titleEn: 'Course\nBuilder',
+            titleHi: 'कोर्स\nबिल्डर',
+            titleMr: 'कोर्स\nबिल्डर',
+            onTap: () => _openPage(CourseBuilderPage(lang: _currentLanguage)),
           ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              card(
-                iconData: Icons.workspace_premium_rounded,
-                iconColor: _accent,
-                bgColor: const Color(0xFFE0F7FA),
-                badgeText: 'Tool',
-                titleEn: 'Certificates',
-                titleHi: 'प्रमाणपत्र',
-                titleMr: 'प्रमाणपत्र',
-                onTap: () => _openPage(InstructorCertificatesPage(lang: _currentLanguage)),
-              ),
-              const SizedBox(width: 10),
-              card(
-                iconData: Icons.school_rounded,
-                iconColor: const Color(0xFF006064),
-                bgColor: const Color(0xFFE0F7FA),
-                badgeText: 'Academy',
-                titleEn: 'Course\nCatalog',
-                titleHi: 'कोर्स\nसूची',
-                titleMr: 'कोर्स\nसूची',
-                onTap: () => _openPage(AcademicStudioPage(lang: _currentLanguage)),
-              ),
-            ],
+          const SizedBox(width: 10),
+          card(
+            iconData: Icons.quiz_rounded,
+            iconColor: _accent,
+            bgColor: const Color(0xFFE0F7FA),
+            badgeText: 'Menu',
+            titleEn: 'Batches &\nQuestions',
+            titleHi: 'बैच और\nप्रश्न',
+            titleMr: 'बॅच व\nप्रश्न',
+            onTap: () => _openPage(BatchesQuestionsPage(lang: _currentLanguage)),
           ),
         ],
       ),
@@ -1449,7 +1355,8 @@ class _InstructorLandingScreenState extends State<InstructorLandingScreen> {
     );
   }
 
-  // See all → the 10 instructor services (farmer all-services sheet pattern)
+  // See all → the 4 instructor home services (website sidebar parity; the
+  // routed tools live under Academic Studio → Console Modules)
   void _showAllServicesSheet() {
     final services = <(IconData, Color, String, String, void Function())>[
       (
@@ -1479,48 +1386,6 @@ class _InstructorLandingScreenState extends State<InstructorLandingScreen> {
         _loc(en: 'Batches & Questions', hi: 'बैच और प्रश्न', mr: 'बॅच व प्रश्न'),
         _loc(en: 'Enquiries desk', hi: 'पूछताछ डेस्क', mr: 'चौकशी डेस्क'),
         () => _openPage(BatchesQuestionsPage(lang: _currentLanguage)),
-      ),
-      (
-        Icons.how_to_reg_rounded,
-        const Color(0xFF006064),
-        _loc(en: 'Enrollment Requests', hi: 'नामांकन अनुरोध', mr: 'अ‍ॅडमिशन विनंत्या'),
-        _loc(en: 'Accept, counter or quote', hi: 'स्वीकारें या काउंटर', mr: 'स्वीकारा किंवा काउंटर'),
-        () => _openPage(EnrollmentRequestsPage(lang: _currentLanguage)),
-      ),
-      (
-        Icons.groups_rounded,
-        const Color(0xFF006064),
-        _loc(en: 'Students Roster', hi: 'छात्र सूची', mr: 'विद्यार्थी यादी'),
-        _loc(en: 'Roster + certificate issue', hi: 'सूची व प्रमाणपत्र', mr: 'यादी व प्रमाणपत्र'),
-        () => _openPage(StudentsRosterPage(lang: _currentLanguage)),
-      ),
-      (
-        Icons.forum_rounded,
-        _accent,
-        _loc(en: 'Teacher Chat', hi: 'शिक्षक चैट', mr: 'शिक्षक चॅट'),
-        _loc(en: 'Rooms with students', hi: 'छात्र चैट रूम', mr: 'विद्यार्थी चॅट रूम'),
-        () => _openPage(TeacherChatRoomsPage(lang: _currentLanguage)),
-      ),
-      (
-        Icons.groups_outlined,
-        const Color(0xFF006064),
-        _loc(en: 'Batches', hi: 'बैच', mr: 'बॅच'),
-        _loc(en: 'Groups & sessions', hi: 'समूह व सत्र', mr: 'गट व सेशन'),
-        () => _openPage(BatchesQuestionsPage(lang: _currentLanguage, initialTab: 1)),
-      ),
-      (
-        Icons.assignment_rounded,
-        const Color(0xFF006064),
-        _loc(en: 'Assignments', hi: 'असाइनमेंट', mr: 'असाइनमेंट'),
-        _loc(en: 'Review & grade', hi: 'जाँच व ग्रेड', mr: 'तपासणी व ग्रेड'),
-        () => _openPage(InstructorAssignmentsPage(lang: _currentLanguage)),
-      ),
-      (
-        Icons.workspace_premium_rounded,
-        _accent,
-        _loc(en: 'Certificates', hi: 'प्रमाणपत्र', mr: 'प्रमाणपत्र'),
-        _loc(en: 'Verify or revoke', hi: 'सत्यापित या रद्द', mr: 'तपासा किंवा रद्द'),
-        () => _openPage(InstructorCertificatesPage(lang: _currentLanguage)),
       ),
     ];
     showModalBottomSheet(

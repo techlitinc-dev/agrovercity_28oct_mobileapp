@@ -1,18 +1,26 @@
 // ==========================================================================
 // MILK VENDOR PAGE (docs/09) — Monthly Billing and Pay
-// Web parity: /milkSeller/bills — compute a client's month (preview →
-// generate), then share / revise / cancel. API: POST /bills/preview (MV11),
-// POST /bills (MV11), bill actions (MV12).
+// Web parity: /milkSeller/bills — the website renders the SAME MilkSellerDesk
+// at all four desk routes; this route's title is "Monthly Billing and Pay"
+// and it opens on the Bills tab. Standalone builds therefore return the
+// desk; `embedded: true` keeps the compute-a-month + generated-bills BODY
+// for the desk's Bills tab. API: POST /bills/preview (MV11), POST /bills
+// (MV11), bill actions (MV12).
 // ==========================================================================
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
 import '../farmer/farmer_page_common.dart';
+import 'punch_sheet_page.dart';
 
 class MonthlyBillingPage extends StatefulWidget {
   final String lang;
-  const MonthlyBillingPage({super.key, this.lang = 'en'});
+
+  /// When true, renders only the compute + bills body (no desk) so the page
+  /// can live as the Bills tab inside the Punch Sheet desk.
+  final bool embedded;
+  const MonthlyBillingPage({super.key, this.lang = 'en', this.embedded = false});
 
   @override
   State<MonthlyBillingPage> createState() => _MonthlyBillingPageState();
@@ -27,6 +35,7 @@ class _MonthlyBillingPageState extends State<MonthlyBillingPage> {
   Map<String, dynamic>? _preview;
   String? _previewFor;
   String? _busyId;
+  String? _selectedClientId;
 
   @override
   void initState() {
@@ -105,188 +114,130 @@ class _MonthlyBillingPageState extends State<MonthlyBillingPage> {
 
   @override
   Widget build(BuildContext context) {
-    String? clientId;
     final monthCtrl = TextEditingController(text: DateTime.now().toIso8601String().substring(0, 7));
+    final clientId = _selectedClientId;
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
-      body: Column(
-        children: [
-          _buildHeader(),
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: _load,
-              color: _accent,
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-                child: _loading
-                    ? const Padding(
-                        padding: EdgeInsets.only(top: 60),
-                        child: Center(child: CircularProgressIndicator(color: _accent)),
-                      )
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          farmerCard(
-                            borderColor: _accent.withValues(alpha: 0.25),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  trLang(widget.lang, 'Compute a month', 'माह का हिसाब', 'महिन्याचा हिशेब'),
-                                  style: GoogleFonts.inter(
-                                      fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF1E293B)),
+    final body = RefreshIndicator(
+      onRefresh: _load,
+      color: _accent,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+        child: _loading
+            ? const Padding(
+                padding: EdgeInsets.only(top: 60),
+                child: Center(child: CircularProgressIndicator(color: _accent)),
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  farmerCard(
+                    borderColor: _accent.withValues(alpha: 0.25),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          trLang(widget.lang, 'Compute a month', 'माह का हिसाब', 'महिन्याचा हिशेब'),
+                          style: GoogleFonts.inter(
+                              fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF1E293B)),
+                        ),
+                        const SizedBox(height: 10),
+                        if (_clients.isNotEmpty)
+                          DropdownButtonFormField<String>(
+                            initialValue: clientId,
+                            decoration: farmerInputDeco(trLang(widget.lang, 'Client', 'ग्राहक', 'ग्राहक')),
+                            items: [
+                              for (final c in _clients)
+                                DropdownMenuItem(
+                                  value: strOf(c, ['id', 'clientId']),
+                                  child: Text(strOf(c, ['name'], '—'),
+                                      style: GoogleFonts.inter(fontSize: 12)),
                                 ),
-                                const SizedBox(height: 10),
-                                if (_clients.isNotEmpty)
-                                  DropdownButtonFormField<String>(
-                                    initialValue: clientId,
-                                    decoration: farmerInputDeco(trLang(widget.lang, 'Client', 'ग्राहक', 'ग्राहक')),
-                                    items: [
-                                      for (final c in _clients)
-                                        DropdownMenuItem(
-                                          value: strOf(c, ['id', 'clientId']),
-                                          child: Text(strOf(c, ['name'], '—'),
-                                              style: GoogleFonts.inter(fontSize: 12)),
-                                        ),
-                                    ],
-                                    onChanged: (v) => clientId = v,
-                                  ),
-                                const SizedBox(height: 10),
-                                TextField(
-                                  controller: monthCtrl,
-                                  decoration: farmerInputDeco(
-                                    trLang(widget.lang, 'Month (YYYY-MM)', 'माह (YYYY-MM)', 'महिना (YYYY-MM)'),
-                                    icon: Icons.calendar_month_rounded,
-                                  ),
+                            ],
+                            onChanged: (v) => setState(() => _selectedClientId = v),
+                          ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: monthCtrl,
+                          decoration: farmerInputDeco(
+                            trLang(widget.lang, 'Month (YYYY-MM)', 'माह (YYYY-MM)', 'महिना (YYYY-MM)'),
+                            icon: Icons.calendar_month_rounded,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: _accent,
+                                  side: BorderSide(color: _accent.withValues(alpha: 0.5)),
+                                  padding: const EdgeInsets.symmetric(vertical: 10),
                                 ),
-                                const SizedBox(height: 12),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: OutlinedButton(
-                                        style: OutlinedButton.styleFrom(
-                                          foregroundColor: _accent,
-                                          side: BorderSide(color: _accent.withValues(alpha: 0.5)),
-                                          padding: const EdgeInsets.symmetric(vertical: 10),
-                                        ),
-                                        onPressed: _busyId == 'preview' || clientId == null
-                                            ? null
-                                            : () => _runPreview(clientId!, monthCtrl.text.trim()),
-                                        child: Text(trLang(widget.lang, 'Preview', 'पूर्वावलोकन', 'पूर्वावलोकन'),
-                                            style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700)),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: ElevatedButton(
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: _accent,
-                                          foregroundColor: Colors.white,
-                                          padding: const EdgeInsets.symmetric(vertical: 10),
-                                        ),
-                                        onPressed: _busyId == 'generate' || clientId == null
-                                            ? null
-                                            : () => _generate(clientId!, monthCtrl.text.trim()),
-                                        child: Text(trLang(widget.lang, 'Generate Bill', 'बिल बनाएं', 'बिल बनवा'),
-                                            style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700)),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                if (_preview != null) ...[
-                                  const Divider(height: 18),
-                                  _kv(trLang(widget.lang, 'Days', 'दिन', 'दिवस'), '${numOf(_preview!, ['days', 'deliveredDays']) ?? 0}'),
-                                  _kv(trLang(widget.lang, 'Litres', 'लीटर', 'लिटर'), '${numOf(_preview!, ['totalLiters', 'liters']) ?? 0}'),
-                                  _kv(trLang(widget.lang, 'Rate', 'भाव', 'भाव'), '₹${(numOf(_preview!, ['ratePerLiterRupees', 'rate']) ?? 0).round()}/${trLang(widget.lang, 'L', 'ली', 'लि')}'),
-                                  _kv(trLang(widget.lang, 'Amount', 'राशि', 'रक्कम'),
-                                      '₹${(numOf(_preview!, ['amountRupees', 'totalRupees', 'amount']) ?? 0).round()}'),
-                                ],
-                              ],
+                                onPressed: _busyId == 'preview' || clientId == null
+                                    ? null
+                                    : () => _runPreview(clientId, monthCtrl.text.trim()),
+                                child: Text(trLang(widget.lang, 'Preview', 'पूर्वावलोकन', 'पूर्वावलोकन'),
+                                    style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700)),
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            trLang(widget.lang, 'Generated bills', 'बनाए गए बिल', 'बनवलेली बिले'),
-                            style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF334155)),
-                          ),
-                          const SizedBox(height: 8),
-                          if (_bills.isEmpty)
-                            farmerEmptyState(
-                              Icons.receipt_long_outlined,
-                              trLang(widget.lang, 'No bills yet', 'अभी कोई बिल नहीं', 'अजून कोणतेही बिल नाही'),
-                              trLang(widget.lang, 'Compute a month above and generate the first bill.',
-                                  'ऊपर माह का हिसाब लगाएं और पहला बिल बनाएं।', 'वरील महिन्याचा हिशेब घ्या व पहिले बिल बनवा.'),
-                              _accent,
-                            )
-                          else
-                            for (final b in _bills) _buildBillRow(b),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: ElevatedButton(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: _accent,
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(vertical: 10),
+                                ),
+                                onPressed: _busyId == 'generate' || clientId == null
+                                    ? null
+                                    : () => _generate(clientId, monthCtrl.text.trim()),
+                                child: Text(trLang(widget.lang, 'Generate Bill', 'बिल बनाएं', 'बिल बनवा'),
+                                    style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700)),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (_preview != null) ...[
+                          const Divider(height: 18),
+                          _kv(trLang(widget.lang, 'Days', 'दिन', 'दिवस'), '${numOf(_preview!, ['days', 'deliveredDays']) ?? 0}'),
+                          _kv(trLang(widget.lang, 'Litres', 'लीटर', 'लिटर'), '${numOf(_preview!, ['totalLiters', 'liters']) ?? 0}'),
+                          _kv(trLang(widget.lang, 'Rate', 'भाव', 'भाव'), '₹${(numOf(_preview!, ['ratePerLiterRupees', 'rate']) ?? 0).round()}/${trLang(widget.lang, 'L', 'ली', 'लि')}'),
+                          _kv(trLang(widget.lang, 'Amount', 'राशि', 'रक्कम'),
+                              '₹${(numOf(_preview!, ['amountRupees', 'totalRupees', 'amount']) ?? 0).round()}'),
                         ],
-                      ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    trLang(widget.lang, 'Generated bills', 'बनाए गए बिल', 'बनवलेली बिले'),
+                    style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF334155)),
+                  ),
+                  const SizedBox(height: 8),
+                  if (_bills.isEmpty)
+                    farmerEmptyState(
+                      Icons.receipt_long_outlined,
+                      trLang(widget.lang, 'No bills yet', 'अभी कोई बिल नहीं', 'अजून कोणतेही बिल नाही'),
+                      trLang(widget.lang, 'Compute a month above and generate the first bill.',
+                          'ऊपर माह का हिसाब लगाएं और पहला बिल बनाएं।', 'वरील महिन्याचा हिशेब घ्या व पहिले बिल बनवा.'),
+                      _accent,
+                    )
+                  else
+                    for (final b in _bills) _buildBillRow(b),
+                ],
               ),
-            ),
-          ),
-        ],
       ),
     );
-  }
-
-  Widget _buildHeader() {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Color(0xFF8D6E00), Color(0xFFC68A00), Color(0xFFDAA520)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
-      ),
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(6, 8, 14, 16),
-          child: Row(
-            children: [
-              IconButton(
-                onPressed: () => Navigator.maybePop(context),
-                icon: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 22),
-              ),
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
-                ),
-                child: const Icon(Icons.calculate_rounded, color: Colors.white, size: 22),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      trLang(widget.lang, 'Monthly Billing and Pay', 'मासिक बिलिंग व भुगतान', 'मासिक बिलिंग व देयक'),
-                      style: GoogleFonts.inter(
-                          fontSize: 16.5, fontWeight: FontWeight.w800, color: Colors.white),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Text(
-                      trLang(widget.lang, 'Compute, generate & share', 'हिसाब, बिल व साझा', 'हिशेब, बिल व शेअर'),
-                      style: GoogleFonts.inter(
-                          fontSize: 11, color: Colors.white.withValues(alpha: 0.85)),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    if (widget.embedded) return body;
+    // Website parity: the standalone route IS the desk, titled "Monthly
+    // Billing and Pay", opening on the Bills tab.
+    return MilkPunchSheetPage(
+      lang: widget.lang,
+      titleEn: 'Monthly Billing and Pay',
+      titleHi: 'मासिक बिलिंग व भुगतान',
+      titleMr: 'मासिक बिलिंग व देयक',
+      initialTab: 2,
     );
   }
 

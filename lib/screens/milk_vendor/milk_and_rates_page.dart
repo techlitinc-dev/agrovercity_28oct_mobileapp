@@ -11,7 +11,11 @@ import '../farmer/farmer_page_common.dart';
 
 class MilkAndRatesPage extends StatefulWidget {
   final String lang;
-  const MilkAndRatesPage({super.key, this.lang = 'en'});
+
+  /// When true, renders only the tab pills + list body + action button (no
+  /// Scaffold/header/FAB) so the page can live as a tab inside the Vendor Desk.
+  final bool embedded;
+  const MilkAndRatesPage({super.key, this.lang = 'en', this.embedded = false});
 
   @override
   State<MilkAndRatesPage> createState() => _MilkAndRatesPageState();
@@ -48,36 +52,64 @@ class _MilkAndRatesPageState extends State<MilkAndRatesPage> {
 
   @override
   Widget build(BuildContext context) {
+    final tabPills = farmerTabPills(
+      tabs: [
+        trLang(widget.lang, 'Products (${_products.length})', 'उत्पाद (${_products.length})', 'उत्पाद (${_products.length})'),
+        trLang(widget.lang, 'Rates (${_rates.length})', 'भाव (${_rates.length})', 'भाव (${_rates.length})'),
+      ],
+      selected: _tab,
+      color: _accent,
+      onTap: (i) => setState(() => _tab = i),
+    );
+    final body = RefreshIndicator(
+      onRefresh: _load,
+      color: _accent,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+        child: _loading
+            ? const Padding(
+                padding: EdgeInsets.only(top: 60),
+                child: Center(child: CircularProgressIndicator(color: _accent)),
+              )
+            : _tab == 0 ? _buildProducts() : _buildRates(),
+      ),
+    );
+    if (widget.embedded) {
+      return Column(
+        children: [
+          tabPills,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: _accent,
+                  padding: const EdgeInsets.symmetric(vertical: 11),
+                ),
+                onPressed: _tab == 0 ? _showProductForm : _showRateForm,
+                icon: const Icon(Icons.add_rounded, size: 17),
+                label: Text(
+                  _tab == 0
+                      ? trLang(widget.lang, 'Add product', 'उत्पाद जोड़ें', 'उत्पाद जोडा')
+                      : trLang(widget.lang, 'Add Rate', 'भाव जोड़ें', 'भाव जोडा'),
+                  style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800),
+                ),
+              ),
+            ),
+          ),
+          Expanded(child: body),
+        ],
+      );
+    }
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       body: Column(
         children: [
           _buildHeader(),
-          farmerTabPills(
-            tabs: [
-              trLang(widget.lang, 'Milk Products', 'दूध उत्पाद', 'दूध उत्पाद'),
-              trLang(widget.lang, 'Rates (${_rates.length})', 'भाव (${_rates.length})', 'भाव (${_rates.length})'),
-            ],
-            selected: _tab,
-            color: _accent,
-            onTap: (i) => setState(() => _tab = i),
-          ),
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: _load,
-              color: _accent,
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
-                child: _loading
-                    ? const Padding(
-                        padding: EdgeInsets.only(top: 60),
-                        child: Center(child: CircularProgressIndicator(color: _accent)),
-                      )
-                    : _tab == 0 ? _buildProducts() : _buildRates(),
-              ),
-            ),
-          ),
+          tabPills,
+          Expanded(child: body),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(

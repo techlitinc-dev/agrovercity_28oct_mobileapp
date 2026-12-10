@@ -1,14 +1,20 @@
 // ==========================================================================
 // GURUKUL INSTRUCTOR PAGE (docs/10) — Course Builder
-// Web parity: /instructor/courses — create/edit/publish: course form
-// (title/category/price/level), modules add/edit, publish status, duplicate,
-// delete. API: I2-I4.
+// Web parity: /instructor/course-builder (CourseBuilderHomePage) —
+// Create Course (title / crop-topic / language / access / listed price)
+// + Learner view (academy catalog) + My Courses management: modules,
+// submit for review, publish/unpublish, duplicate, delete. CourseStatus:
+// draft | pendingReview | published | unpublished | rejected | archived.
+// API: I2 (courses/mine), POST /v1/courses (create), PUT /v1/courses/{id}
+// (status/edit), duplicate, DELETE.
 // ==========================================================================
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
+import '../ecosystem/courses_page.dart';
 import '../farmer/farmer_page_common.dart';
+import 'create_course_sheet.dart';
 
 class CourseBuilderPage extends StatefulWidget {
   final String lang;
@@ -75,6 +81,42 @@ class _CourseBuilderPageState extends State<CourseBuilderPage> {
                       )
                     : Column(
                         children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: FilledButton.icon(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: _accent,
+                                    padding: const EdgeInsets.symmetric(vertical: 11),
+                                  ),
+                                  onPressed: _createCourse,
+                                  icon: const Icon(Icons.add_rounded, size: 18),
+                                  label: Text(
+                                    trLang(widget.lang, 'Create Course', 'कोर्स बनाएं', 'कोर्स बनवा'),
+                                    style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: _accent,
+                                  side: BorderSide(color: _accent.withValues(alpha: 0.5)),
+                                  padding: const EdgeInsets.symmetric(vertical: 11),
+                                ),
+                                onPressed: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(builder: (_) => CoursesPage(lang: widget.lang)),
+                                ),
+                                icon: const Icon(Icons.visibility_outlined, size: 16),
+                                label: Text(
+                                  trLang(widget.lang, 'Learner view', 'शिक्षार्थी दृश्य', 'विद्यार्थी दृश्य'),
+                                  style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
                           if (_courses.isEmpty)
                             farmerEmptyState(
                               Icons.construction_rounded,
@@ -92,16 +134,13 @@ class _CourseBuilderPageState extends State<CourseBuilderPage> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: _accent,
-        icon: const Icon(Icons.add_rounded, color: Colors.white),
-        label: Text(
-          trLang(widget.lang, 'New Course', 'नया कोर्स', 'नवीन कोर्स'),
-          style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w700, color: Colors.white),
-        ),
-        onPressed: _showCourseForm,
-      ),
     );
+  }
+
+  Future<void> _createCourse() async {
+    final course = await InstructorCreateCourseSheet.show(context, lang: widget.lang);
+    if (course == null || !mounted) return;
+    await _load();
   }
 
   Widget _buildHeader() {
@@ -213,6 +252,74 @@ class _CourseBuilderPageState extends State<CourseBuilderPage> {
                 ),
               ),
               const SizedBox(width: 6),
+              if (status == 'draft' || status == 'rejected') ...[
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFFB45309),
+                      side: BorderSide(color: Colors.amber.shade300),
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                    ),
+                    onPressed: _busyId == id
+                        ? null
+                        : () => _act(id, () => ApiService.setCourseStatus(id, 'pendingReview'),
+                            trLang(widget.lang, 'Submitted for review.', 'रिव्यु के लिए भेजा गया।', 'तपासणीसाठी पाठवले.')),
+                    icon: const Icon(Icons.rate_review_outlined, size: 15),
+                    label: Text(trLang(widget.lang, 'Submit for Review', 'रिव्यु हेतु', 'तपासणीसाठी'),
+                        style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700)),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ] else if (status == 'pendingreview') ...[
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF64748B),
+                      side: BorderSide(color: Colors.grey.shade300),
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                    ),
+                    onPressed: null,
+                    icon: const Icon(Icons.hourglass_top_rounded, size: 15),
+                    label: Text(trLang(widget.lang, 'Under review', 'जांच जारी', 'तपासणी सुरू'),
+                        style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700)),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ] else ...[
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: status == 'published' ? Colors.red.shade600 : const Color(0xFF047857),
+                      side: BorderSide(
+                          color: status == 'published' ? Colors.red.shade300 : Colors.green.shade300),
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                    ),
+                    onPressed: _busyId == id
+                        ? null
+                        : () => _act(
+                            id,
+                            () => ApiService.setCourseStatus(
+                                id, status == 'published' ? 'unpublished' : 'published'),
+                            status == 'published'
+                                ? trLang(widget.lang, 'Course unpublished.', 'कोर्स अप्रकाशित हुआ।', 'कोर्स अप्रकाशित झाला.')
+                                : trLang(widget.lang, 'Course published.', 'कोर्स प्रकाशित हुआ।', 'कोर्स प्रकाशित झाला.')),
+                    icon: Icon(
+                        status == 'published' ? Icons.unpublished_outlined : Icons.publish_rounded,
+                        size: 15),
+                    label: Text(
+                        status == 'published'
+                            ? trLang(widget.lang, 'Unpublish', 'अप्रकाशित', 'अप्रकाशित')
+                            : trLang(widget.lang, 'Publish', 'प्रकाशित', 'प्रकाशित'),
+                        style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700)),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
+              IconButton(
+                tooltip: trLang(widget.lang, 'Edit', 'संपादित', 'सुधारा'),
+                onPressed: _busyId == id ? null : () => _showCourseForm(existing: c),
+                icon: const Icon(Icons.edit_outlined, size: 16, color: Color(0xFF64748B)),
+              ),
               IconButton(
                 tooltip: trLang(widget.lang, 'Duplicate', 'डुप्लिकेट', 'डुप्लिकेट'),
                 onPressed: _busyId == id

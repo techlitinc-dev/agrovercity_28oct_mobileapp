@@ -13,7 +13,11 @@ import '../farmer/farmer_page_common.dart';
 
 class MilkBillsPage extends StatefulWidget {
   final String lang;
-  const MilkBillsPage({super.key, this.lang = 'en'});
+
+  /// When true, renders only the tab pills + list body + action button (no
+  /// Scaffold/header/FAB) so the page can live as a tab inside the Vendor Desk.
+  final bool embedded;
+  const MilkBillsPage({super.key, this.lang = 'en', this.embedded = false});
 
   @override
   State<MilkBillsPage> createState() => _MilkBillsPageState();
@@ -66,36 +70,64 @@ class _MilkBillsPageState extends State<MilkBillsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final tabPills = farmerTabPills(
+      tabs: [
+        trLang(widget.lang, 'Bills (${_bills.length})', 'बिल (${_bills.length})', 'बिल (${_bills.length})'),
+        trLang(widget.lang, 'Payments (${_payments.length})', 'भुगतान (${_payments.length})', 'देयके (${_payments.length})'),
+      ],
+      selected: _tab,
+      color: _accent,
+      onTap: (i) => setState(() => _tab = i),
+    );
+    final body = RefreshIndicator(
+      onRefresh: _load,
+      color: _accent,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+        child: _loading
+            ? const Padding(
+                padding: EdgeInsets.only(top: 60),
+                child: Center(child: CircularProgressIndicator(color: _accent)),
+              )
+            : _tab == 0 ? _buildBills() : _buildPayments(),
+      ),
+    );
+    if (widget.embedded) {
+      return Column(
+        children: [
+          tabPills,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: _accent,
+                  padding: const EdgeInsets.symmetric(vertical: 11),
+                ),
+                onPressed: _tab == 0 ? _showGenerateBill : _showRecordPayment,
+                icon: Icon(_tab == 0 ? Icons.receipt_long_rounded : Icons.payments_rounded, size: 17),
+                label: Text(
+                  _tab == 0
+                      ? trLang(widget.lang, 'Create bill', 'बिल बनाएं', 'बिल बनवा')
+                      : trLang(widget.lang, 'Record Payment', 'भुगतान दर्ज करें', 'देयक नोंदवा'),
+                  style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800),
+                ),
+              ),
+            ),
+          ),
+          Expanded(child: body),
+        ],
+      );
+    }
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       body: Column(
         children: [
           _buildHeader(),
-          farmerTabPills(
-            tabs: [
-              trLang(widget.lang, 'Bills (${_bills.length})', 'बिल (${_bills.length})', 'बिल (${_bills.length})'),
-              trLang(widget.lang, 'Payments (${_payments.length})', 'भुगतान (${_payments.length})', 'देयके (${_payments.length})'),
-            ],
-            selected: _tab,
-            color: _accent,
-            onTap: (i) => setState(() => _tab = i),
-          ),
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: _load,
-              color: _accent,
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
-                child: _loading
-                    ? const Padding(
-                        padding: EdgeInsets.only(top: 60),
-                        child: Center(child: CircularProgressIndicator(color: _accent)),
-                      )
-                    : _tab == 0 ? _buildBills() : _buildPayments(),
-              ),
-            ),
-          ),
+          tabPills,
+          Expanded(child: body),
         ],
       ),
       floatingActionButton: _tab == 0

@@ -119,7 +119,7 @@ These are the personas a user can select at registration and switch between in t
 - **Post Requirement** — demands manager
 - **My Connections**
 - **Mandi Prices** — rates board
-- **Profile & Verification**
+- (Profile & Verification was on the old web menu; the current "Vyapari Trade" menu has the 5 items above — removed everywhere 2026-12-10)
 
 ### 3.5 Equipment Owner 🚜
 - **Dashboard**

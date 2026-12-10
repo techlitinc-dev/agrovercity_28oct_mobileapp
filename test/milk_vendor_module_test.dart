@@ -37,8 +37,13 @@ void main() {
   Map<String, dynamic> analytics() => {
         'month': '2026-12',
         'clients': {'total': 6, 'active': 5, 'newThisMonth': 1},
-        'today': {'expectedDeliveries': 5, 'deliveredCount': 3, 'missedCount': 1, 'liters': 14.5, 'expectedLiters': 22},
         'monthToDate': {'deliveredDays': 8, 'missedDays': 1, 'liters': 180},
+        'money': {'billedRupees': 6400, 'collectedRupees': 5000, 'outstandingRupees': 1400},
+        'topClients': [{'name': 'Ramesh Patil', 'billedRupees': 5580}],
+        'monthlyTrend': [
+          {'month': '2026-12', 'liters': 180},
+          {'month': '2026-11', 'liters': 165},
+        ],
       };
 
   Future<http.Response> handleMilk(http.Request req) async {
@@ -46,9 +51,15 @@ void main() {
       case '/v1/milk-vendor/today':
         return jsonResp({
           'date': '2026-12-09',
-          'expectedDeliveries': 1,
-          'deliveries': [
-            {'clientId': 'cl-1', 'liters': 3, 'id': 'dl-1'},
+          'summary': {
+            'requiredCount': 5,
+            'deliveredCount': 3,
+            'totalQuantityMilliLitres': 14500,
+            'collectionValuePaisa': 87000,
+          },
+          'rows': [
+            {'clientId': 'cl-1', 'name': 'Ramesh Patil', 'entryId': 'dl-1', 'quantityMilliLitres': 3000},
+            {'clientId': 'cl-2', 'name': 'Sunita Kadam', 'quantityMilliLitres': 2000},
           ],
         }, 200);
       case '/v1/milk-seller/analytics':
@@ -70,7 +81,7 @@ void main() {
       case '/v1/milk-vendor/bills':
         return jsonResp({
           'data': [
-            {'id': 'bl-1', 'clientName': 'Ramesh Patil', 'month': '2026-11', 'totalLiters': 90, 'amountRupees': 5580, 'status': 'open'},
+            {'id': 'bl-1', 'clientName': 'Ramesh Patil', 'month': '2026-12', 'totalLiters': 90, 'amountRupees': 5580, 'status': 'open', 'balancePaisa': 5800, 'grossTotalPaisa': 558000, 'periodEnd': '2026-12-31'},
           ],
         }, 200);
       case '/v1/milk-vendor/payments':
@@ -108,12 +119,32 @@ void main() {
   }
 
   group('MilkDashboardPage', () {
-    testWidgets('today + month tiles render from analytics', (tester) async {
-      await pumpPage(tester, const MilkDashboardPage());
-      expect(find.text('Expected'), findsOneWidget);
-      expect(find.text('14.5L'), findsOneWidget);
-      expect(find.text('Month to date'), findsOneWidget);
-      expect(find.text('180'), findsOneWidget);
+    testWidgets('eight stat cards + due today + go-to render', (tester) async {
+      await pumpPage(tester, const MilkDashboardPage(), act: () async {
+        // First row: today's run
+        expect(find.text('Scheduled today'), findsOneWidget);
+        expect(find.text('5'), findsWidgets); // requiredCount
+        expect(find.text('Delivered'), findsWidgets);
+        expect(find.text('3'), findsWidgets); // deliveredCount
+        expect(find.text('Milk delivered'), findsOneWidget);
+        expect(find.text('14.5L'), findsOneWidget);
+        expect(find.text('Collection value'), findsOneWidget);
+        expect(find.text('₹870'), findsOneWidget);
+        // Second row: money
+        expect(find.text('Active clients'), findsOneWidget);
+        expect(find.text('Open bills'), findsOneWidget);
+        expect(find.text('Outstanding'), findsWidgets);
+        expect(find.text('₹58'), findsOneWidget); // 5800 paisa
+        expect(find.text('Billed this month'), findsOneWidget);
+        // Due today: Sunita Kadam has no entryId → pending
+        expect(find.text('Due today'), findsOneWidget);
+        expect(find.text('Sunita Kadam'), findsOneWidget);
+        // Go-to grid
+        expect(find.text('Go to'), findsOneWidget);
+        expect(find.text('Todays Schedule'), findsOneWidget);
+        expect(find.text('Punch Sheet'), findsOneWidget);
+        expect(find.text('Delivery Analytics'), findsOneWidget);
+      });
       await tester.pumpWidget(const SizedBox());
     });
   });
@@ -198,8 +229,13 @@ void main() {
         return handleMilk(req);
       });
       await pumpPage(tester, const MilkPunchSheetPage(), mock: mock, act: () async {
+        // Corrections live in the Deliveries tab of the desk.
+        await tester.tap(find.text('Deliveries'));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Delivery Entries (1)'), findsOneWidget);
         expect(find.text('Corrected'), findsOneWidget);
-        await tester.tap(find.text('Correct'));
+        await tester.tap(find.byTooltip('Correct'));
         await tester.pump(const Duration(milliseconds: 400));
 
         await tester.tap(find.widgetWithText(ElevatedButton, 'Correct'));
@@ -219,7 +255,7 @@ void main() {
   group('MilkBillsPage', () {
     testWidgets('bills + payments tabs render', (tester) async {
       await pumpPage(tester, const MilkBillsPage(), act: () async {
-        expect(find.text('Ramesh Patil · 2026-11'), findsOneWidget);
+        expect(find.text('Ramesh Patil · 2026-12'), findsOneWidget);
         expect(find.text('₹5580'), findsOneWidget);
         await tester.tap(find.textContaining('Payments (1)'));
         await tester.pump(const Duration(milliseconds: 300));
@@ -253,12 +289,18 @@ void main() {
   });
 
   group('CustomerPassbookPage', () {
-    testWidgets('merged deliveries + payments ledger, newest first', (tester) async {
-      await pumpPage(tester, const CustomerPassbookPage());
-      expect(find.text('Milk delivery'), findsOneWidget);
-      expect(find.text('Payment received'), findsOneWidget);
-      expect(find.text('+3.0L'), findsOneWidget);
-      expect(find.text('₹5000'), findsOneWidget);
+    testWidgets('website parity: renders the Milk Seller Desk titled Customer Passbook on Clients tab',
+        (tester) async {
+      await pumpPage(tester, const CustomerPassbookPage(), act: () async {
+        expect(find.text('Customer Passbook'), findsOneWidget);
+        expect(find.text('Delivery Clients (1)'), findsOneWidget);
+        expect(find.text('Deliveries'), findsOneWidget);
+        expect(find.text('Bills'), findsOneWidget);
+        expect(find.text('Analytics'), findsOneWidget);
+        // Clients tab shows the delivery client + Add client action.
+        expect(find.text('Ramesh Patil'), findsOneWidget);
+        expect(find.text('Add client'), findsOneWidget);
+      });
       await tester.pumpWidget(const SizedBox());
     });
   });
@@ -278,10 +320,21 @@ void main() {
   });
 
   group('MilkAnalyticsPage', () {
-    testWidgets('collection vs payment tiles render', (tester) async {
-      await pumpPage(tester, const MilkAnalyticsPage());
-      expect(find.text('Collections vs payments'), findsOneWidget);
-      expect(find.textContaining('Delivery analytics · 2026-12'), findsOneWidget);
+    testWidgets('month liters + money + top clients + trend render', (tester) async {
+      await pumpPage(tester, const MilkAnalyticsPage(), act: () async {
+        expect(find.text('Month Liters'), findsOneWidget);
+        expect(find.text('180L'), findsWidgets); // month liters + trend bar
+        expect(find.text('8 delivered days'), findsOneWidget);
+        expect(find.text('Billed'), findsOneWidget);
+        expect(find.text('₹6400'), findsOneWidget);
+        expect(find.text('Collected'), findsOneWidget);
+        expect(find.text('₹5000'), findsOneWidget);
+        expect(find.text('Outstanding'), findsOneWidget);
+        expect(find.text('₹1400'), findsOneWidget);
+        expect(find.text('Top clients (billed)'), findsOneWidget);
+        expect(find.text('6-month liters trend'), findsOneWidget);
+        expect(find.text('2026-11'), findsOneWidget);
+      });
       await tester.pumpWidget(const SizedBox());
     });
   });

@@ -1,14 +1,19 @@
 // ==========================================================================
 // GURUKUL INSTRUCTOR PAGE (docs/10) — Dashboard
-// Web parity: /instructor/dashboard — profile/verification card, course &
-// student stats, earnings card (gross/commission/net, next payout, on-hold).
-// API: GET /v1/teachers/home (I1), /earnings (I11), /analytics (I11).
+// Web parity: /instructor/dashboard — three stat cards (My courses,
+// Students, Open enquiries) + a "Go to" quick-link grid (Academic Studio,
+// Course Builder, Batches & Questions). No earnings block (website
+// dashboard has none; earnings live under separate routed pages).
+// API: GET /v1/teachers/courses/mine (I2), /students (I6), /enquiries (I5).
 // ==========================================================================
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
 import '../farmer/farmer_page_common.dart';
+import 'academic_studio_page.dart';
+import 'batches_questions_page.dart';
+import 'course_builder_page.dart';
 
 class InstructorDashboardPage extends StatefulWidget {
   final String lang;
@@ -22,9 +27,9 @@ class _InstructorDashboardPageState extends State<InstructorDashboardPage> {
   static const Color _accent = Color(0xFF0097A7);
 
   bool _loading = true;
-  Map<String, dynamic> _home = {};
-  Map<String, dynamic> _earnings = {};
-  Map<String, dynamic> _analytics = {};
+  int _courses = 0;
+  int _students = 0;
+  int _openEnquiries = 0;
 
   @override
   void initState() {
@@ -35,28 +40,25 @@ class _InstructorDashboardPageState extends State<InstructorDashboardPage> {
   Future<void> _load() async {
     setState(() => _loading = true);
     final results = await Future.wait([
-      ApiService.getTeacherHome(),
-      ApiService.getTeacherEarnings(),
-      ApiService.getTeacherAnalytics(),
+      ApiService.getTeacherCourses(),
+      ApiService.getTeacherStudents(),
+      ApiService.getTeacherEnquiries(),
     ]);
     if (!mounted) return;
+    final enquiries = results[2];
     setState(() {
-      _home = results[0];
-      _earnings = results[1];
-      _analytics = results[2];
+      _courses = results[0].length;
+      _students = results[1].length;
+      _openEnquiries = enquiries.where((e) {
+        final s = strOf(e, ['status'], 'open').toLowerCase();
+        return s == 'open' || s.isEmpty;
+      }).length;
       _loading = false;
     });
   }
 
-  String _p(num? v) => '₹${((v ?? 0) / 100).round()}';
-
   @override
   Widget build(BuildContext context) {
-    final profile = _home['profile'] is Map ? Map<String, dynamic>.from(_home['profile'] as Map) : <String, dynamic>{};
-    final verification = _home['verification'] is Map ? Map<String, dynamic>.from(_home['verification'] as Map) : <String, dynamic>{};
-    final stats = _home['stats'] is Map ? Map<String, dynamic>.from(_home['stats'] as Map) : <String, dynamic>{};
-    final verified = verification['identityVerified'] == true && verification['expertiseVerified'] == true;
-
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       body: Column(
@@ -77,89 +79,57 @@ class _InstructorDashboardPageState extends State<InstructorDashboardPage> {
                     : Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          farmerCard(
-                            borderColor: verified ? const Color(0xFFA5D6A7) : const Color(0xFFFFE082),
-                            child: Row(
-                              children: [
-                                Icon(verified ? Icons.verified_rounded : Icons.gpp_maybe_rounded,
-                                    color: verified ? const Color(0xFF2E7D32) : const Color(0xFFB45309), size: 24),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(strOf(profile, ['name'], '—'),
-                                          style: GoogleFonts.inter(
-                                              fontSize: 13.5, fontWeight: FontWeight.w800, color: const Color(0xFF1E293B))),
-                                      Text(
-                                        strOf(profile, ['headline']).isEmpty
-                                            ? strOf(profile, ['qualification'], '—')
-                                            : strOf(profile, ['headline']),
-                                        style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                farmerStatusChip(
-                                  verified
-                                      ? trLang(widget.lang, 'Verified', 'सत्यापित', 'सत्यापित')
-                                      : trLang(widget.lang, 'Unverified', 'असत्यापित', 'असत्यापित'),
-                                  verified ? const Color(0xFF047857) : const Color(0xFFB45309),
-                                ),
-                              ],
-                            ),
-                          ),
                           Row(
                             children: [
-                              _stat(trLang(widget.lang, 'Courses', 'कोर्स', 'कोर्स'), '${stats['totalCourses'] ?? _analytics['coursesCount'] ?? 0}'),
-                              _stat(trLang(widget.lang, 'Published', 'प्रकाशित', 'प्रकाशित'), '${stats['publishedCourses'] ?? 0}'),
-                              _stat(trLang(widget.lang, 'Students', 'छात्र', 'विद्यार्थी'), '${stats['totalStudents'] ?? _analytics['studentsCount'] ?? 0}'),
+                              _stat(
+                                trLang(widget.lang, 'My courses', 'मेरे कोर्स', 'माझे कोर्स'),
+                                '$_courses',
+                              ),
+                              _stat(
+                                trLang(widget.lang, 'Students', 'छात्र', 'विद्यार्थी'),
+                                '$_students',
+                              ),
+                              _stat(
+                                trLang(widget.lang, 'Open enquiries', 'खुली पूछताछ', 'खुले चौकश्या'),
+                                '$_openEnquiries',
+                                accent: true,
+                              ),
                             ].expand((w) => [Expanded(child: w), const SizedBox(width: 8)]).toList()
                               ..removeLast(),
                           ),
                           const SizedBox(height: 12),
-                          farmerCard(
-                            borderColor: _accent.withValues(alpha: 0.25),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Text(
-                                      trLang(widget.lang, 'Earnings', 'कमाई', 'कमाई'),
-                                      style: GoogleFonts.inter(
-                                          fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF1E293B)),
-                                    ),
-                                    const Spacer(),
-                                    if (_earnings['onHold'] == true)
-                                      farmerStatusChip(
-                                        trLang(widget.lang, 'On hold', 'रोके', 'थांबले'),
-                                        const Color(0xFFB45309),
-                                      ),
-                                  ],
-                                ),
-                                const SizedBox(height: 10),
-                                Row(
-                                  children: [
-                                    _money(trLang(widget.lang, 'Gross', 'सकल', 'एकूण'), _p(numOf(_earnings, ['grossPaisa'])), const Color(0xFF047857)),
-                                    _money('${trLang(widget.lang, 'Commission', 'कमीशन', 'कमिशन')} ${(numOf(_earnings, ['commissionPct']) ?? 0).toStringAsFixed(0)}%',
-                                        _p(numOf(_earnings, ['commissionPaisa'])), const Color(0xFFB45309)),
-                                    _money(trLang(widget.lang, 'Net', 'निव्वळ', 'निव्वळ'), _p(numOf(_earnings, ['netPaisa'])), _accent),
-                                  ],
-                                ),
-                                const Divider(height: 18),
-                                Row(
-                                  children: [
-                                    _money(trLang(widget.lang, 'Enrolments', 'नामांकन', 'अ‍ॅडमिशन'),
-                                        '${stats['totalEnrolments'] ?? 0}', const Color(0xFF1D4ED8)),
-                                    _money(trLang(widget.lang, 'Next payout', 'अगला भुगतान', 'पुढील देयक'),
-                                        strOf(_earnings, ['nextPayoutDate'], '—'), const Color(0xFF64748B)),
-                                  ],
-                                ),
-                              ],
-                            ),
+                          Row(
+                            children: [
+                              Icon(Icons.navigation_rounded, size: 15, color: _accent),
+                              const SizedBox(width: 6),
+                              Text(
+                                trLang(widget.lang, 'Go to', 'जाएं', 'येथे जा'),
+                                style: GoogleFonts.inter(
+                                    fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF334155)),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          _goToTile(
+                            Icons.auto_awesome_motion_rounded,
+                            trLang(widget.lang, 'Academic Studio', 'एकेडमिक स्टूडियो', 'अकॅडमिक स्टुडिओ'),
+                            trLang(widget.lang, 'Instructor console home', 'प्रशिक्षक कंसोल', 'प्रशिक्षक कन्सोल'),
+                            () => Navigator.push(context,
+                                MaterialPageRoute(builder: (_) => AcademicStudioPage(lang: widget.lang))),
+                          ),
+                          _goToTile(
+                            Icons.construction_rounded,
+                            trLang(widget.lang, 'Course Builder', 'कोर्स बिल्डर', 'कोर्स बिल्डर'),
+                            trLang(widget.lang, 'Create, edit & publish courses', 'कोर्स बनाएं, संपादित व प्रकाशित करें', 'कोर्स बनवा, सुधारा व प्रकाशित करा'),
+                            () => Navigator.push(context,
+                                MaterialPageRoute(builder: (_) => CourseBuilderPage(lang: widget.lang))),
+                          ),
+                          _goToTile(
+                            Icons.forum_rounded,
+                            trLang(widget.lang, 'Batches & Questions', 'बैच और प्रश्न', 'बॅच व प्रश्न'),
+                            trLang(widget.lang, 'Questions desk & live sessions', 'प्रश्न डेस्क व लाइव सत्र', 'प्रश्न डेस्क व थेटर सत्र'),
+                            () => Navigator.push(context,
+                                MaterialPageRoute(builder: (_) => BatchesQuestionsPage(lang: widget.lang))),
                           ),
                         ],
                       ),
@@ -227,9 +197,9 @@ class _InstructorDashboardPageState extends State<InstructorDashboardPage> {
     );
   }
 
-  Widget _stat(String label, String value) {
+  Widget _stat(String label, String value, {bool accent = false}) {
     return farmerCard(
-      borderColor: _accent.withValues(alpha: 0.25),
+      borderColor: accent ? const Color(0xFFB45309).withValues(alpha: 0.4) : _accent.withValues(alpha: 0.25),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -245,18 +215,44 @@ class _InstructorDashboardPageState extends State<InstructorDashboardPage> {
     );
   }
 
-  Widget _money(String label, String value, Color color) {
-    return Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF94A3B8))),
-          const SizedBox(height: 3),
-          Text(value,
-              style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: color),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis),
-        ],
+  Widget _goToTile(IconData icon, String title, String subtitle, VoidCallback onTap) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: farmerCard(
+        borderColor: _accent.withValues(alpha: 0.25),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE0F7FA),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, color: _accent, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title,
+                        style: GoogleFonts.inter(
+                            fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF1E293B))),
+                    Text(subtitle,
+                        style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF64748B)),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: Color(0xFF94A3B8)),
+            ],
+          ),
+        ),
       ),
     );
   }

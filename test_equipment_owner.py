@@ -96,11 +96,16 @@ def main():
         check('page title', ok or 'Dashboard' in txt)
         wait_any(page, ['यंत्रे', 'Machines'], 12)
         t = body_text(page)
-        for label in ['यंत्रे', 'बाहेर', 'प्रलंबित', 'कमाई', 'TDS (194-O)']:
+        for label in ['यंत्रे', 'बाहेर', 'प्रलंबित', 'कमाई']:
             check(f'dashboard "{label}"', label in t)
         check('weekly income rupee value', '₹' in t)
-        check('maintenance Pro degrade (402, no crash)',
-              'Pro' in t or 'देखभाल' in t or 'maintenance' in t.lower())
+        # Web-parity: the /equipment dashboard has NO maintenance section and
+        # NO TDS row (removed 2026-12-10 per web console).
+        check('no maintenance/TDS on dashboard',
+              'TDS' not in t and 'देखभाल' not in t and 'Pro' not in t)
+        check('action cards + availability summary (web parity)',
+              'उपकरण जोडा' in t and 'विनंत्या पहा' in t
+              and 'उपलब्धता सारांश' in t and 'कॅलेंडर पहा →' in t)
 
         print('2. My Equipment ...')
         txt, ok = goto(page, '/equipment-machines', 'माझी यंत्रे')
@@ -109,18 +114,21 @@ def main():
         t = body_text(page)
         check('fleet board (empty state or machines)',
               'अजून कोणतेही यंत्र नाही' in t or 'Schedule' in t or 'वेळापत्रक' in t)
-        if tap_when(page, 'यंत्र जोडा') or tap_when(page, 'Add Machine'):
-            wait_any(page, ['नाव *', 'Name'], 8)
+        if tap_when(page, 'उपकरण जोडा') or tap_when(page, 'Add Equipment'):
+            wait_any(page, ['उपकरणाचे नाव *', 'Equipment Name *'], 8)
             enable_semantics(page)
             t = body_text(page)
-            check('add form fields (name/type/hourly)',
-                  'नाव *' in t and 'प्रकार *' in t and 'तास भाव (₹) *' in t)
+            check('add form fields (web Add Equipment form)',
+                  'उपकरणाचे नाव *' in t and 'प्रकार *' in t
+                  and 'जिल्हा / चालवणी क्षेत्र *' in t and 'ऑपरेटर पर्याय *' in t
+                  and 'भाव (₹) *' in t and 'भाव एकक *' in t
+                  and 'इंधनसह' in t and 'उपकरण नोंदवा' in t)
             # Empty submit → client-side required guard (deterministic; the
             # filled POST is covered by test/equipment_owner_module_test.dart
             # and POST /v1/equipment 422s without name/type/hourlyRate).
             page.wait_for_timeout(400)
             enable_semantics(page)
-            if tap_when(page, 'जोडा', tmo=4, last=True) or tap_when(page, 'Add', tmo=2, last=True):
+            if tap_when(page, 'उपकरण नोंदवा', tmo=4, last=True):
                 wait_any(page, ['आवश्यक', 'required'], 8)
                 enable_semantics(page)
                 t = body_text(page)
@@ -131,7 +139,7 @@ def main():
             page.keyboard.press('Escape')
             page.wait_for_timeout(500)
         else:
-            check('add form fields (name/type/hourly)', False)
+            check('add form fields (web Add Equipment form)', False)
             check('add form guards required fields (verbatim validation)', False)
 
         print('3. Equipment Schedule ...')
@@ -145,18 +153,22 @@ def main():
         print('4. Booking Request ...')
         txt, ok = goto(page, '/equipment-requests', 'बुकिंग विनंती')
         check('page title', ok or 'Booking Request' in txt)
-        wait_any(page, ['कोणतेही बुकिंग विनंती नाही', 'स्वीकारा', 'Approve'], 12)
+        wait_any(page, ['यंत्र शोधत असलेले शेतकरी', 'कोणतेही बुकिंग विनंती नाही', 'स्वीकारा', 'Approve'], 12)
         t = body_text(page)
+        check('demand board "Farmers Looking for Machines"',
+              'यंत्र शोधत असलेले शेतकरी' in t and ('कोटा' in t or 'उद्धरण' in t or 'खुले' in t))
         check('requests board (empty state or requests)',
               'कोणतेही बुकिंग विनंती नाही' in t or 'स्वीकारा' in t or 'Approve' in t)
 
         print('5. Progress Status ...')
         txt, ok = goto(page, '/equipment-jobs', 'प्रगती स्थिती')
         check('page title', ok or 'Progress Status' in txt)
-        wait_any(page, ['कोणतेही सक्रिय जॉब नाही', 'नुकसानी दावे'], 12)
+        wait_any(page, ['कोणतेही आगामी जॉब नाही', 'स्थिती अपडेट', 'नुकसानी दावे'], 12)
         t = body_text(page)
         check('jobs empty state + damage claims section',
-              ('कोणतेही सक्रिय जॉब नाही' in t or 'स्थिती अपडेट' in t) and 'नुकसानी दावे' in t)
+              ('कोणतेही आगामी जॉब नाही' in t or 'स्थिती अपडेट' in t) and 'नुकसानी दावे' in t)
+        check('upcoming/completed tabs + refresh',
+              'आगामी' in t and 'पूर्ण' in t)
         check('TDS row', 'TDS' in t)
 
         print('6. Page errors ...')

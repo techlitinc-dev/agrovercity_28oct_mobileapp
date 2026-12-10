@@ -9,10 +9,15 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
 import '../farmer/farmer_page_common.dart';
+import 'client_form_sheet.dart';
 
 class MilkClientsPage extends StatefulWidget {
   final String lang;
-  const MilkClientsPage({super.key, this.lang = 'en'});
+
+  /// When true, renders only the list body + Add-client action (no Scaffold,
+  /// header or FAB) so the page can live as a tab inside the Vendor Desk.
+  final bool embedded;
+  const MilkClientsPage({super.key, this.lang = 'en', this.embedded = false});
 
   @override
   State<MilkClientsPage> createState() => _MilkClientsPageState();
@@ -56,39 +61,63 @@ class _MilkClientsPageState extends State<MilkClientsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final body = RefreshIndicator(
+      onRefresh: _load,
+      color: _accent,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+        child: _loading
+            ? const Padding(
+                padding: EdgeInsets.only(top: 60),
+                child: Center(child: CircularProgressIndicator(color: _accent)),
+              )
+            : _clients.isEmpty
+                ? farmerEmptyState(
+                    Icons.people_alt_outlined,
+                    trLang(widget.lang, 'No clients yet', 'अभी कोई ग्राहक नहीं', 'अजून कोणतेही ग्राहक नाही'),
+                    trLang(widget.lang, 'Add the households you deliver milk to.',
+                        'अपने दूध के ग्राहक जोड़ें।', 'तुमच्या दुधाचे ग्राहक जोडा.'),
+                    _accent,
+                  )
+                : Column(
+                    children: [
+                      for (final c in _clients) _buildClientCard(c),
+                    ],
+                  ),
+      ),
+    );
+    if (widget.embedded) {
+      return Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: _accent,
+                  padding: const EdgeInsets.symmetric(vertical: 11),
+                ),
+                onPressed: () => _showClientForm(),
+                icon: const Icon(Icons.person_add_alt_rounded, size: 17),
+                label: Text(
+                  trLang(widget.lang, 'Add client', 'ग्राहक जोड़ें', 'ग्राहक जोडा'),
+                  style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800),
+                ),
+              ),
+            ),
+          ),
+          Expanded(child: body),
+        ],
+      );
+    }
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       body: Column(
         children: [
           _buildHeader(),
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: _load,
-              color: _accent,
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-                child: _loading
-                    ? const Padding(
-                        padding: EdgeInsets.only(top: 60),
-                        child: Center(child: CircularProgressIndicator(color: _accent)),
-                      )
-                    : _clients.isEmpty
-                        ? farmerEmptyState(
-                            Icons.people_alt_outlined,
-                            trLang(widget.lang, 'No clients yet', 'अभी कोई ग्राहक नहीं', 'अजून कोणतेही ग्राहक नाही'),
-                            trLang(widget.lang, 'Add the households you deliver milk to.',
-                                'अपने दूध के ग्राहक जोड़ें।', 'तुमच्या दुधाचे ग्राहक जोडा.'),
-                            _accent,
-                          )
-                        : Column(
-                            children: [
-                              for (final c in _clients) _buildClientCard(c),
-                            ],
-                          ),
-              ),
-            ),
-          ),
+          Expanded(child: body),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
@@ -311,112 +340,9 @@ class _MilkClientsPageState extends State<MilkClientsPage> {
     );
   }
 
-  void _showClientForm({Map<String, dynamic>? existing}) {
-    final isEdit = existing != null;
-    final nameCtrl = TextEditingController(text: strOf(existing ?? {}, ['name']));
-    final phoneCtrl = TextEditingController(text: strOf(existing ?? {}, ['phone']));
-    final qtyCtrl = TextEditingController(
-        text: numOf(existing ?? {}, ['defaultLiters', 'defaultQuantityLiters'])?.toString() ?? '');
-    var milkType = strOf(existing ?? {}, ['milkType'], 'Cow');
-    var busy = false;
-    String? error;
-
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text(
-            isEdit ? trLang(widget.lang, 'Edit client', 'ग्राहक संपादित', 'ग्राहक सुधारा')
-                   : trLang(widget.lang, 'Add client', 'ग्राहक जोड़ें', 'ग्राहक जोडा'),
-            style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold),
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  decoration: farmerInputDeco(trLang(widget.lang, 'Name *', 'नाम *', 'नाव *'),
-                      icon: Icons.person_outline_rounded),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: phoneCtrl,
-                  keyboardType: TextInputType.phone,
-                  decoration: farmerInputDeco(trLang(widget.lang, 'Phone', 'फ़ोन', 'फोन'),
-                      icon: Icons.phone_outlined),
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  initialValue: milkType,
-                  decoration: farmerInputDeco(trLang(widget.lang, 'Milk type', 'दूध प्रकार', 'दूध प्रकार')),
-                  items: ['Cow', 'Buffalo', 'Mixed']
-                      .map((t) => DropdownMenuItem(value: t, child: Text(t, style: GoogleFonts.inter(fontSize: 12))))
-                      .toList(),
-                  onChanged: (v) => milkType = v ?? milkType,
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: qtyCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: farmerInputDeco(
-                    trLang(widget.lang, 'Default litres/day', 'डिफ़ॉल्ट लीटर/दिन', 'डिफॉल्ट लिटर/दिवस'),
-                    icon: Icons.water_drop_outlined,
-                  ),
-                ),
-                if (error != null) ...[
-                  const SizedBox(height: 10),
-                  Text(error!, style: GoogleFonts.inter(fontSize: 11.5, color: Colors.red.shade700)),
-                ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-                onPressed: busy ? null : () => Navigator.pop(ctx),
-                child: Text(trLang(widget.lang, 'Cancel', 'रद्द', 'रद्द करा'))),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: _accent, foregroundColor: Colors.white),
-              onPressed: busy
-                  ? null
-                  : () async {
-                      if (nameCtrl.text.trim().isEmpty) {
-                        setDlg(() => error = trLang(
-                            widget.lang, 'Enter the name.', 'नाम दर्ज करें।', 'नाव टाका.'));
-                        return;
-                      }
-                      setDlg(() {
-                        busy = true;
-                        error = null;
-                      });
-                      try {
-                        final payload = <String, dynamic>{
-                          'name': nameCtrl.text.trim(),
-                          'milkType': milkType,
-                        };
-                        if (phoneCtrl.text.trim().isNotEmpty) payload['phone'] = phoneCtrl.text.trim();
-                        final q = num.tryParse(qtyCtrl.text.trim());
-                        if (q != null) payload['defaultLiters'] = q;
-                        await ApiService.saveMilkClient(
-                          payload,
-                          clientId: isEdit ? strOf(existing, ['id', 'clientId']) : null,
-                        );
-                        if (ctx.mounted) Navigator.pop(ctx);
-                        await _load();
-                      } on ApiException catch (e) {
-                        setDlg(() {
-                          busy = false;
-                          error = e.message;
-                        });
-                      }
-                    },
-              child: Text(trLang(widget.lang, isEdit ? 'Save' : 'Add', isEdit ? 'सहेजें' : 'जोड़ें', isEdit ? 'जतन करा' : 'जोडा')),
-            ),
-          ],
-        ),
-      ),
-    );
+  Future<void> _showClientForm({Map<String, dynamic>? existing}) async {
+    final saved = await MilkClientFormSheet.show(context, lang: widget.lang, existing: existing);
+    if (saved) await _load();
   }
 
   void _showCalendar(String clientId, String name) async {

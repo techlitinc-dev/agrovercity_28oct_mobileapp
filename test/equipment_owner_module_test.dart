@@ -47,6 +47,25 @@ void main() {
         'status': 'in_progress',
       };
 
+  Map<String, dynamic> demandPost() => {
+        'id': 'dp-1',
+        'machineType': 'Rotavator',
+        'userName': 'Datta Jadhav',
+        'dateFrom': '2026-12-15',
+        'dateTo': '2026-12-16',
+        'acres': 4,
+        'village': 'Ozarkhed',
+        'budgetPerHourRupees': 500,
+        'notes': 'Need it for two days',
+      };
+
+  Map<String, dynamic> completedJob() => {
+        'id': 'eqb-3',
+        'equipmentName': 'Swaraj Rotavator',
+        'farmerName': 'Anita Deshmukh',
+        'status': 'completed',
+      };
+
   Future<http.Response> handleEquipment(http.Request req) async {
     switch (req.url.path) {
       case '/v1/equipment/owner/dashboard':
@@ -72,9 +91,14 @@ void main() {
           ],
         }, 200);
       case '/v1/equipment/owner/requests':
+        if (req.url.queryParameters['status'] == 'completed') {
+          return jsonResp({'data': [completedJob()]}, 200);
+        }
         return jsonResp({'data': [pendingRequest(), job()], 'total': 2}, 200);
       case '/v1/equipment/bookings/pending':
         return jsonResp({'data': []}, 200);
+      case '/v1/equipment/demand-posts':
+        return jsonResp({'data': [demandPost()]}, 200);
       case '/v1/equipment/owner/damage-claims':
         return jsonResp({
           'data': [
@@ -105,15 +129,39 @@ void main() {
   }
 
   group('EquipmentDashboardPage', () {
-    testWidgets('tiles, earnings card, TDS row & Pro maintenance degrade', (tester) async {
+    testWidgets('tiles & earnings card — no maintenance/TDS (web parity)', (tester) async {
       await pumpPage(tester, const EquipmentDashboardPage());
       expect(find.text('Machines'), findsOneWidget);
       expect(find.text('Out Now'), findsOneWidget);
       expect(find.text('Pending'), findsOneWidget);
       expect(find.text('Earnings'), findsOneWidget);
       expect(find.text('₹900'), findsOneWidget); // weekly 90000 paisa
-      expect(find.text('TDS (194-O)'), findsOneWidget);
-      expect(find.textContaining('Pro feature'), findsOneWidget); // 402 degrade message
+      // Web /equipment dashboard has neither a maintenance section nor a TDS row.
+      expect(find.text('TDS (194-O)'), findsNothing);
+      expect(find.textContaining('Pro feature'), findsNothing);
+      expect(find.text('Maintenance'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('web-parity sections: actions, availability summary & pending strip', (tester) async {
+      await pumpPage(tester, const EquipmentDashboardPage());
+      // /equipment action cards.
+      expect(find.text('Add Equipment'), findsOneWidget);
+      expect(find.text('View Requests'), findsOneWidget);
+      expect(find.textContaining('pending — 2 bookings · 1 equipment requests'), findsOneWidget);
+      // Availability Summary + View Calendar link + verification counts.
+      expect(find.text('Availability Summary'), findsOneWidget);
+      expect(find.text('View Calendar →'), findsOneWidget);
+      expect(find.text('Verified machines'), findsOneWidget);
+      expect(find.text('Documents under review'), findsOneWidget);
+      expect(find.text('0'), findsOneWidget); // no docStatus:verified in fleet
+      expect(find.text('1'), findsWidgets); // 1 machine under review
+      // Pending strip: demand quote banner + Review rows + View All.
+      expect(find.text('Booking Requests'), findsOneWidget);
+      expect(find.text('View All →'), findsOneWidget);
+      expect(find.text('Quote'), findsOneWidget);
+      expect(find.text('Review'), findsWidgets); // one pill per pending row
+      expect(find.text('Ramesh Patil · Mahindra 575 DI'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
   });
@@ -129,14 +177,81 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('add machine form validates required fields', (tester) async {
+    testWidgets('add equipment form validates required fields', (tester) async {
       await pumpPage(tester, const MyEquipmentPage(), act: () async {
-        await tester.tap(find.text('Add Machine'));
+        await tester.tap(find.text('Add Equipment'));
         await tester.pump(const Duration(milliseconds: 400));
         // Empty submit → inline required error, no request.
-        await tester.tap(find.widgetWithText(ElevatedButton, 'Add'));
+        await tester.tap(find.widgetWithText(ElevatedButton, 'List Equipment'));
         await tester.pump(const Duration(milliseconds: 300));
         expect(find.textContaining('required'), findsOneWidget);
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('add equipment form shows all web-parity fields', (tester) async {
+      await pumpPage(tester, const MyEquipmentPage(), act: () async {
+        await tester.tap(find.text('Add Equipment'));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Equipment Name *'), findsOneWidget);
+        expect(find.text('Type *'), findsOneWidget);
+        expect(find.text('District / Operating Area *'), findsOneWidget);
+        expect(find.text('Operator Option *'), findsOneWidget);
+        expect(find.text('Rate (₹) *'), findsOneWidget);
+        expect(find.text('Pricing Unit *'), findsOneWidget);
+        expect(find.text('Capacity / Spec'), findsOneWidget);
+        expect(find.text('Min Booking Qty'), findsOneWidget);
+        expect(find.text('Fuel included'), findsOneWidget);
+        expect(find.text('Travel charge (optional)'), findsOneWidget);
+        expect(find.text('Upload Photo'), findsOneWidget);
+        expect(find.text('Notes'), findsOneWidget);
+        expect(find.text('List Equipment'), findsOneWidget);
+        // Per-Day Rate appears only when Pricing Unit = Per day.
+        expect(find.text('Per-Day Rate (₹)'), findsNothing);
+        await tester.tap(find.widgetWithText(DropdownButtonFormField<String>, 'Pricing Unit *'));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.text('Per day').last);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Per-Day Rate (₹)'), findsOneWidget);
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('list equipment posts the web payload', (tester) async {
+      String? postBody;
+      final mock = MockClient((req) async {
+        if (req.method == 'POST' && req.url.path == '/v1/equipment') {
+          postBody = req.body;
+          return jsonResp({'id': 'eq-9', 'ok': true}, 200);
+        }
+        return handleEquipment(req);
+      });
+      await pumpPage(tester, const MyEquipmentPage(), mock: mock, act: () async {
+        await tester.tap(find.text('Add Equipment'));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.enterText(
+            find.widgetWithText(TextField, 'Equipment Name *'), 'New Holland Baler');
+        await tester.enterText(find.widgetWithText(TextField, 'Type *'), 'Baler');
+        await tester.enterText(
+            find.widgetWithText(TextField, 'District / Operating Area *'), 'Nashik');
+        await tester.enterText(find.widgetWithText(TextField, 'Rate (₹) *'), '700');
+        await tester.enterText(find.widgetWithText(TextField, 'Notes'), 'Good condition');
+        await tester.tap(find.widgetWithText(ElevatedButton, 'List Equipment'));
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(postBody, isNotNull);
+        expect(jsonDecode(postBody!), {
+          'name': 'New Holland Baler',
+          'type': 'Baler',
+          'hourlyRate': 700,
+          'location': 'Nashik',
+          'operatorOption': 'withoutOperator',
+          'capacity': '',
+          'pricingUnit': 'perHour',
+          'fuelIncluded': false,
+          'travelCharge': '',
+          'notes': 'Good condition',
+          'photos': <String>[],
+        });
       });
       await tester.pumpWidget(const SizedBox());
     });
@@ -202,6 +317,49 @@ void main() {
       });
       await tester.pumpWidget(const SizedBox());
     });
+
+    testWidgets('demand board "Farmers Looking for Machines" lists posts and quotes post',
+        (tester) async {
+      String? quoteBody;
+      final mock = MockClient((req) async {
+        if (req.method == 'POST' && req.url.path == '/v1/equipment/demand-posts/dp-1/quotes') {
+          quoteBody = req.body;
+          return jsonResp({'ok': true}, 200);
+        }
+        return handleEquipment(req);
+      });
+      await pumpPage(tester, const EquipmentBookingRequestsPage(), mock: mock, act: () async {
+        expect(find.text('Farmers Looking for Machines'), findsOneWidget);
+        expect(find.text('1 open'), findsOneWidget);
+        expect(find.text('Rotavator'), findsOneWidget);
+        expect(find.text('budget ₹500/hr'), findsOneWidget);
+        expect(find.text('Datta Jadhav'), findsOneWidget);
+        expect(find.text('2026-12-15 → 2026-12-16'), findsOneWidget);
+        expect(find.text('4 acres'), findsOneWidget);
+        expect(find.text('Ozarkhed'), findsOneWidget);
+        expect(find.text('Quote Your Rate'), findsOneWidget);
+        // Incoming inbox header below the demand board.
+        expect(find.text('Booking Requests'), findsOneWidget);
+
+        await tester.tap(find.text('Quote Your Rate'));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Your Rate (₹/hr)'), findsOneWidget);
+        expect(find.text('Message'), findsOneWidget);
+        expect(find.text('Available From'), findsOneWidget);
+        expect(find.text('Available Until'), findsOneWidget);
+        await tester.enterText(find.widgetWithText(TextField, 'Your Rate (₹/hr)'), '520');
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Send Quote'));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(quoteBody, isNotNull);
+        expect(jsonDecode(quoteBody!), {
+          'message': '',
+          'rateRupees': 520,
+          'availableFrom': '2026-12-15',
+          'availableTo': '2026-12-16',
+        });
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
   });
 
   group('EquipmentProgressStatusPage', () {
@@ -213,6 +371,38 @@ void main() {
       expect(find.text('Broken blade'), findsOneWidget);
       expect(find.text('Resolve'), findsOneWidget);
       expect(find.textContaining('TDS'), findsWidgets);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('Refresh + Upcoming/Completed tabs with ?status= filter', (tester) async {
+      String? upcomingQuery;
+      final mock = MockClient((req) async {
+        if (req.url.path == '/v1/equipment/owner/requests') {
+          upcomingQuery = req.url.query;
+        }
+        return handleEquipment(req);
+      });
+      await pumpPage(tester, const EquipmentProgressStatusPage(), mock: mock, act: () async {
+        expect(find.byTooltip('Refresh'), findsOneWidget);
+        expect(find.text('Upcoming'), findsOneWidget);
+        expect(find.text('Completed'), findsOneWidget);
+        // Upcoming tab loads with the status filter; in_progress job renders.
+        expect(upcomingQuery, 'status=upcoming');
+        expect(find.text('John Deere Harvester'), findsOneWidget);
+        expect(find.text('Complete Work'), findsOneWidget); // in_progress quick action
+
+        // Completed tab → server returns the completed job only.
+        await tester.tap(find.text('Completed'));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('Swaraj Rotavator'), findsOneWidget);
+        expect(find.text('Rate farmer'), findsOneWidget);
+        expect(find.text('Complete Work'), findsNothing);
+
+        // Back to Upcoming.
+        await tester.tap(find.text('Upcoming'));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('John Deere Harvester'), findsOneWidget);
+      });
       await tester.pumpWidget(const SizedBox());
     });
   });

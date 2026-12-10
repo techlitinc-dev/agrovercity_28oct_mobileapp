@@ -1,9 +1,11 @@
 // ==========================================================================
 // EQUIPMENT OWNER PAGE (docs/08) — Progress Status
-// Web parity: /equipment/jobs — job tracking: execution timeline
-// (POST .../execution {jobStatus, notes?, hoursLogged?, acresCovered?}),
-// check-in {lat, lng}, invoice view, booking chat, damage claims
-// (GET|POST /owner/damage-claims + resolve) and the TDS row (E12-E17).
+// Web parity: /equipment/jobs — Refresh button + Upcoming / Completed tabs
+// (GET /v1/equipment/owner/requests?status=upcoming|completed), job cards
+// with Start Work / Complete Work quick actions (POST .../execution
+// {jobStatus}) and Rate farmer on completed jobs (/v1/ratings,
+// bookingKind "equipment"). Also: damage claims (GET|POST
+// /owner/damage-claims + resolve) and the TDS row (E12-E17).
 // ==========================================================================
 
 import 'package:flutter/material.dart';
@@ -28,8 +30,11 @@ class _EquipmentProgressStatusPageState extends State<EquipmentProgressStatusPag
   List<Map<String, dynamic>> _claims = [];
   Map<String, dynamic> _tds = {};
   String? _busyId;
+  String _tab = 'upcoming';
 
-  static const _jobStatuses = ['not_started', 'in_progress', 'paused', 'completed'];
+  // Web treats "booked" (accepted) as upcoming work; completed covers done.
+  static const _completedStatuses = {'completed', 'done'};
+  static const _jobStatuses = ['not_started', 'work_started', 'in_progress', 'paused', 'completed'];
 
   @override
   void initState() {
@@ -40,23 +45,40 @@ class _EquipmentProgressStatusPageState extends State<EquipmentProgressStatusPag
   Future<void> _load() async {
     setState(() => _loading = true);
     final results = await Future.wait([
-      ApiService.getEquipmentOwnerRequests(),
+      ApiService.getEquipmentOwnerRequests(status: _tab),
       ApiService.getEquipmentDamageClaims(),
       ApiService.getEquipmentTdsStatements(),
     ]);
     if (!mounted) return;
     setState(() {
       final requests = results[0] as List<Map<String, dynamic>>;
-      // Jobs = accepted/in-progress/completed bookings (progress tracking).
+      // Server already filters by ?status=; keep a client-side guard so a
+      // server that ignores the param still shows the right tab.
       _jobs = requests.where((r) {
         final s = strOf(r, ['status']).toLowerCase();
-        return s == 'approved' || s == 'in_progress' || s == 'paused' ||
-            s == 'completed' || s == 'not_started';
+        final known = _completedStatuses.contains(s) ||
+            s == 'booked' ||
+            s == 'accepted' ||
+            s == 'approved' ||
+            s == 'in_progress' ||
+            s == 'paused' ||
+            s == 'not_started' ||
+            s == 'scheduled' ||
+            s == 'upcoming' ||
+            s == 'work_started';
+        return known &&
+            (_tab == 'completed' ? _completedStatuses.contains(s) : !_completedStatuses.contains(s));
       }).toList();
       _claims = results[1] as List<Map<String, dynamic>>;
       _tds = results[2] as Map<String, dynamic>;
       _loading = false;
     });
+  }
+
+  void _switchTab(String tab) {
+    if (tab == _tab) return;
+    setState(() => _tab = tab);
+    _load();
   }
 
   @override
@@ -81,16 +103,28 @@ class _EquipmentProgressStatusPageState extends State<EquipmentProgressStatusPag
                     : Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          _buildTabs(),
+                          const SizedBox(height: 12),
                           if (_jobs.isEmpty)
                             farmerEmptyState(
-                              Icons.trending_up_rounded,
-                              trLang(widget.lang, 'No active jobs', 'कोई सक्रिय जॉब नहीं',
-                                  'कोणतेही सक्रिय जॉब नाही'),
+                              Icons.work_outline_rounded,
                               trLang(
                                 widget.lang,
-                                'Approved bookings appear here — track execution, check-in and invoice.',
-                                'स्वीकृत बुकिंग यहाँ दिखेगी — एक्ज़िक्यूशन व चेक-इन ट्रैक करें।',
-                                'स्वीकृत बुकिंग येथे दिसेल — अंमलबजावणी व चेक-इन ट्रॅक करा.',
+                                _tab == 'upcoming' ? 'No upcoming jobs' : 'No completed jobs yet',
+                                _tab == 'upcoming' ? 'कोई आगामी जॉब नहीं' : 'अभी कोई पूर्ण जॉब नहीं',
+                                _tab == 'upcoming' ? 'कोणतेही आगामी जॉब नाही' : 'अजून कोणतेही पूर्ण जॉब नाही',
+                              ),
+                              trLang(
+                                widget.lang,
+                                _tab == 'upcoming'
+                                    ? 'Accepted requests appear here.'
+                                    : 'Completed work appears here.',
+                                _tab == 'upcoming'
+                                    ? 'स्वीकृत अनुरोध यहाँ दिखेंगे।'
+                                    : 'पूर्ण कार्य यहाँ दिखेगा।',
+                                _tab == 'upcoming'
+                                    ? 'स्वीकृत विनंत्या येथे दिसतील.'
+                                    : 'पूर्ण झालेले काम येथे दिसेल.',
                               ),
                               _accent,
                             )
@@ -229,9 +263,60 @@ class _EquipmentProgressStatusPageState extends State<EquipmentProgressStatusPag
                   ],
                 ),
               ),
+              IconButton(
+                tooltip: trLang(widget.lang, 'Refresh', 'रीफ्रेश', 'रिफ्रेश'),
+                onPressed: _loading ? null : _load,
+                icon: AnimatedRotation(
+                  turns: _loading ? 1 : 0,
+                  duration: const Duration(milliseconds: 900),
+                  child: const Icon(Icons.refresh_rounded, color: Colors.white, size: 20),
+                ),
+              ),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildTabs() {
+    Widget tab(String id, String label) {
+      final active = _tab == id;
+      return Expanded(
+        child: GestureDetector(
+          onTap: () => _switchTab(id),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            decoration: BoxDecoration(
+              color: active ? _accent : Colors.transparent,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: active ? Colors.white : const Color(0xFF64748B),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: const Color(0xFFE2E8F0),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: [
+          tab('upcoming', trLang(widget.lang, 'Upcoming', 'आगामी', 'आगामी')),
+          tab('completed', trLang(widget.lang, 'Completed', 'पूर्ण', 'पूर्ण')),
+        ],
       ),
     );
   }
@@ -241,6 +326,7 @@ class _EquipmentProgressStatusPageState extends State<EquipmentProgressStatusPag
     final machine = strOf(j, ['equipmentName', 'machineName', 'equipment', 'machine'], '—');
     final farmer = strOf(j, ['farmerName', 'farmer', 'customerName', 'bookedBy'], '');
     final status = strOf(j, ['status'], 'approved').toLowerCase();
+    final quick = _quickAction(status);
 
     return farmerCard(
       borderColor: _accent.withValues(alpha: 0.25),
@@ -267,6 +353,31 @@ class _EquipmentProgressStatusPageState extends State<EquipmentProgressStatusPag
               child: Text(farmer,
                   style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B))),
             ),
+          if (quick != null) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: quick.color,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                ),
+                onPressed: _busyId == id
+                    ? null
+                    : () {
+                        if (quick.rate) {
+                          _showRatingDialog(j);
+                        } else {
+                          _setExecution(id, quick.jobStatus, quick.msg);
+                        }
+                      },
+                icon: Icon(quick.icon, size: 16),
+                label: Text(quick.label,
+                    style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700)),
+              ),
+            ),
+          ],
           const SizedBox(height: 10),
           Row(
             children: [
@@ -351,6 +462,146 @@ class _EquipmentProgressStatusPageState extends State<EquipmentProgressStatusPag
                   style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700, color: const Color(0xFF047857))),
             ),
         ],
+      ),
+    );
+  }
+
+  // Web /equipment/jobs quick actions: Start Work (booked/accepted),
+  // Complete Work (in_progress), Rate farmer (completed).
+  ({String label, IconData icon, Color color, String jobStatus, String msg, bool rate})?
+      _quickAction(String status) {
+    const startStatuses = {
+      'booked', 'accepted', 'approved', 'not_started', 'scheduled', 'upcoming',
+    };
+    if (startStatuses.contains(status)) {
+      return (
+        label: trLang(widget.lang, 'Start Work', 'काम शुरू करें', 'काम सुरू करा'),
+        icon: Icons.play_arrow_rounded,
+        color: const Color(0xFF0284C7),
+        jobStatus: 'work_started',
+        msg: trLang(widget.lang, 'Work started.', 'काम शुरू हुआ।', 'काम सुरू झाले.'),
+        rate: false,
+      );
+    }
+    if (status == 'in_progress') {
+      return (
+        label: trLang(widget.lang, 'Complete Work', 'काम पूर्ण करें', 'काम पूर्ण करा'),
+        icon: Icons.check_circle_outline_rounded,
+        color: const Color(0xFF047857),
+        jobStatus: 'completed',
+        msg: trLang(widget.lang, 'Work marked completed — rate the farmer.',
+            'काम पूर्ण चिह्नित — किसान को रेट करें।', 'काम पूर्ण चिन्हांकित — शेतकऱ्याला रेट करा.'),
+        rate: false,
+      );
+    }
+    if (_completedStatuses.contains(status)) {
+      return (
+        label: trLang(widget.lang, 'Rate farmer', 'किसान को रेट करें', 'शेतकऱ्याला रेट करा'),
+        icon: Icons.star_outline_rounded,
+        color: const Color(0xFFF59E0B),
+        jobStatus: '',
+        msg: '',
+        rate: true,
+      );
+    }
+    return null;
+  }
+
+  Future<void> _setExecution(String bookingId, String jobStatus, String successMsg) async {
+    setState(() => _busyId = bookingId);
+    try {
+      await ApiService.updateEquipmentExecution(bookingId, {'jobStatus': jobStatus});
+      if (mounted) farmerToast(context, successMsg, _accent);
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) farmerToast(context, e.message, Colors.red.shade700);
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
+  }
+
+  void _showRatingDialog(Map<String, dynamic> job) {
+    final id = strOf(job, ['id', 'bookingId']);
+    final farmer = strOf(job, ['farmerName', 'farmer', 'customerName', 'bookedBy'], '');
+    var stars = 5;
+    final commentCtrl = TextEditingController();
+    var saving = false;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Text(trLang(widget.lang, 'Rate farmer', 'किसान को रेट करें', 'शेतकऱ्याला रेट करा'),
+              style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (farmer.isNotEmpty)
+                Text(farmer,
+                    style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF64748B))),
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(
+                  5,
+                  (i) => IconButton(
+                    onPressed: saving ? null : () => setDlg(() => stars = i + 1),
+                    icon: Icon(
+                      i < stars ? Icons.star_rounded : Icons.star_border_rounded,
+                      color: const Color(0xFFF59E0B),
+                      size: 30,
+                    ),
+                  ),
+                ),
+              ),
+              TextField(
+                controller: commentCtrl,
+                maxLines: 2,
+                decoration: farmerInputDeco(
+                    trLang(widget.lang, 'Review (optional)', 'समीक्षा (वैकल्पिक)', 'आढावा (ऐच्छिक)')),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: saving ? null : () => Navigator.pop(ctx),
+                child: Text(trLang(widget.lang, 'Cancel', 'रद्द', 'रद्द करा'))),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFF59E0B), foregroundColor: Colors.white),
+              onPressed: saving
+                  ? null
+                  : () async {
+                      setDlg(() => saving = true);
+                      // bookingKind 'equipment' — web parity (EquipmentJobsView.tsx).
+                      final ok = await ApiService.submitRating(
+                        bookingKind: 'equipment',
+                        bookingId: id,
+                        stars: stars,
+                        comment: commentCtrl.text.trim(),
+                        targetRole: null,
+                      );
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      if (mounted) {
+                        farmerToast(
+                          context,
+                          ok
+                              ? trLang(widget.lang, 'Thanks! Your rating was recorded.',
+                                  'धन्यवाद! आपकी रेटिंग दर्ज हो गई।', 'धन्यवाद! तुमची रेटिंग नोंदवली गेली.')
+                              : trLang(
+                                  widget.lang,
+                                  'Could not submit the rating — please try again.',
+                                  'रेटिंग दर्ज नहीं हो सकी — कृपया फिर प्रयास करें।',
+                                  'रेटिंग नोंदवता आली नाही — कृपया पुन्हा प्रयत्न करा.'),
+                          ok ? _accent : Colors.red.shade700,
+                        );
+                      }
+                    },
+              child: Text(trLang(widget.lang, 'Submit Rating', 'रेटिंग सबमिट करें', 'रेटिंग सबमिट करा')),
+            ),
+          ],
+        ),
       ),
     );
   }

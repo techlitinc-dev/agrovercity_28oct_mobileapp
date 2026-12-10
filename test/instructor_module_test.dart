@@ -109,34 +109,67 @@ void main() {
   }
 
   group('InstructorDashboardPage', () {
-    testWidgets('profile, stats + earnings card render', (tester) async {
-      await pumpPage(tester, const InstructorDashboardPage());
-      expect(find.text('Dev instructor'), findsOneWidget);
-      expect(find.text('Verified'), findsOneWidget);
-      expect(find.text('Earnings'), findsOneWidget);
-      expect(find.text('₹2000'), findsOneWidget); // gross
-      expect(find.text('₹1700'), findsOneWidget); // net
-      expect(find.text('On hold'), findsOneWidget);
+    testWidgets('three stat cards + Go-to links; no earnings block', (tester) async {
+      await pumpPage(tester, const InstructorDashboardPage(), act: () async {
+        expect(find.text('My courses'), findsOneWidget); // stat label (value 1)
+        expect(find.text('Students'), findsOneWidget);
+        expect(find.text('Open enquiries'), findsOneWidget);
+        expect(find.text('Go to'), findsOneWidget);
+        expect(find.text('Academic Studio'), findsOneWidget);
+        expect(find.text('Course Builder'), findsOneWidget);
+        expect(find.text('Batches & Questions'), findsOneWidget);
+        expect(find.text('Earnings'), findsNothing);
+        expect(find.text('Dev instructor'), findsNothing); // profile card removed
+      });
       await tester.pumpWidget(const SizedBox());
     });
   });
 
   group('AcademicStudioPage', () {
-    testWidgets('course card + enquiry accept posts', (tester) async {
-      String? acceptPath;
+    testWidgets('create course + learner view + My Courses + console modules',
+        (tester) async {
+      await pumpPage(tester, const AcademicStudioPage(), act: () async {
+        expect(find.text('Create Course'), findsOneWidget);
+        expect(find.text('Learner view'), findsOneWidget);
+        expect(find.text('My Courses (1)'), findsOneWidget);
+        expect(find.text('Modern Agronomy 101'), findsOneWidget);
+        expect(find.text('Console Modules'), findsOneWidget);
+        expect(find.text('Enrollment Requests'), findsOneWidget);
+        expect(find.text('Course Learners'), findsOneWidget);
+        expect(find.text('Questions Desk'), findsOneWidget);
+        expect(find.text('Live Sessions'), findsOneWidget);
+        expect(find.text('Assignments'), findsOneWidget);
+        expect(find.text('Certificates'), findsOneWidget);
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('create course sheet posts to /v1/courses with access fields',
+        (tester) async {
+      String? createBody;
       final mock = MockClient((req) async {
-        if (req.method == 'POST' && req.url.path == '/v1/teachers/enquiries/en-1/accept') {
-          acceptPath = req.url.path;
-          return jsonResp({'ok': true}, 200);
+        if (req.method == 'POST' && req.url.path == '/v1/courses') {
+          createBody = req.body;
+          return jsonResp({'id': 'crs-2', 'title': 'Tomato Protection Masterclass'}, 201);
         }
         return handleInstructor(req);
       });
       await pumpPage(tester, const AcademicStudioPage(), mock: mock, act: () async {
-        expect(find.text('Modern Agronomy 101'), findsWidgets);
-        expect(find.text('Sunita Kadam'), findsOneWidget);
-        await tester.tap(find.text('Accept'));
-        await tester.pump(const Duration(milliseconds: 500));
-        expect(acceptPath, '/v1/teachers/enquiries/en-1/accept');
+        await tester.tap(find.text('Create Course'));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.enterText(
+            find.widgetWithText(TextField, 'Course title *'), 'Tomato Protection Masterclass');
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.tap(find.text('Create & Open Builder'));
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(createBody, isNotNull);
+        expect(jsonDecode(createBody!), {
+          'title': 'Tomato Protection Masterclass',
+          'category': 'General',
+          'accessType': 'free',
+          'priceRupees': 0,
+          'language': 'hi',
+        });
       });
       await tester.pumpWidget(const SizedBox());
     });

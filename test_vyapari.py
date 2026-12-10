@@ -1,4 +1,4 @@
-"""Agri Vyapari module web-parity test (docs/07 — /vyapari*).
+"""Vyapari module web-parity test (docs/07 — /vyapari*).
 
 Asserts on the vyapari console pages (dev routes render lang=mr):
   1. Dashboard — pipeline tiles, commission card, trust card, network
@@ -7,7 +7,9 @@ Asserts on the vyapari console pages (dev routes render lang=mr):
      demo session → verbatim server message)
   4. My Connections — leads/deals tabs + empty states
   5. Mandi Prices — vyapari rates / live / compare tabs
-  6. Profile & Verification — verification card + seller profile form
+  (Profile & Verification removed 2026-12-10 — dropped from the web
+  "Vyapari Trade" menu; the page, dev route and seller-profile API went
+  with it.)
 
 Run:  python3 test_vyapari.py   (needs the app on :8085)
 """
@@ -201,28 +203,7 @@ def main():
         else:
             check('compare tab renders', False)
 
-        print('6. Profile & Verification ...')
-        txt, ok = goto(page, '/vyapari-profile', 'प्रोफाइल व सत्यापन')
-        check('page title', ok or 'Profile & Verification' in txt)
-        wait_any(page, ['सत्यापन', 'Verification'], 12)
-        t = body_text(page)
-        check('verification card', 'सत्यापन' in t or 'Verification' in t)
-        check('seller profile form', 'व्यवसायाचे नाव' in t or 'Business name' in t)
-        enable_semantics(page)
-        fill_field(page, 'व्यवसायाचे नाव', 'E2E Vyapari')
-        page.wait_for_timeout(300)
-        enable_semantics(page)
-        if tap(page, 'प्रोफाइल जतन करा') or tap(page, 'Save profile'):
-            wait_any(page, ['प्रोफाइल जतन झाला', 'complete identity verification', 'insufficient role'], 10)
-            enable_semantics(page)
-            t = body_text(page)
-            check('save gated or succeeds (verbatim server truth)',
-                  'प्रोफाइल जतन झाला' in t or 'complete identity verification' in t or
-                  'insufficient role' in t)
-        else:
-            check('save gated or succeeds (verbatim server truth)', False)
-
-        print('7. Page errors ...')
+        print('6. Page errors ...')
         check('no JS page errors', len(errors) == 0)
         if errors:
             print('   errors:', errors[:3])

@@ -45,7 +45,6 @@ import 'screens/vyapari/find_produce_page.dart';
 import 'screens/vyapari/mandi_prices_page.dart';
 import 'screens/vyapari/my_connections_page.dart';
 import 'screens/vyapari/post_requirement_page.dart';
-import 'screens/vyapari/profile_verification_page.dart';
 import 'screens/vyapari/vyapari_dashboard_page.dart';
 import 'screens/equipment/booking_requests_page.dart';
 import 'screens/equipment/equipment_dashboard_page.dart';
@@ -251,8 +250,6 @@ class AgrovercityApp extends StatelessWidget {
         return const VyapariConnectionsPage(lang: 'mr');
       case '/vyapari-mandi':
         return const VyapariMandiPricesPage(lang: 'mr');
-      case '/vyapari-profile':
-        return const ProfileVerificationPage(lang: 'mr');
       case '/equipment':
       case '/equipment-dashboard':
         return const EquipmentDashboardPage(lang: 'mr');

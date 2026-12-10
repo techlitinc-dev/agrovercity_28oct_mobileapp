@@ -15,7 +15,7 @@
 | # | Gap | Severity | Area |
 |---|-----|----------|------|
 | 1 | `agriMarketSeller` persona missing from the app | 🔴 | Persona roster — **✅ fixed 2026-12-04** (persona + 12-tile menu + 12 pages, docs/04) |
-| 2 | Duplicate "Vyapari" tiles (`seller` vs `vyapari`→server `broker`, a v2-removed persona) | 🔴 | Persona roster |
+| 2 | Duplicate "Vyapari" tiles (`seller` vs `vyapari`→server `broker`, a v2-removed persona) | 🔴 | Persona roster — **✅ fixed 2026-12-10** (user decision: the `vyapari`-keyed "Agri Vyapari" option deleted; `seller` titled "Vyapari" is the sole entry — switcher/registration show one vyapari tile; `broker` echo → `seller`; `docs/13` §1 note) |
 | 3 | No manual persona hide / unlink UI | 🟡 | Persona lifecycle |
 | 4 | Public surfaces missing: legal pages, landing page, Track Delivery, public Milk Bill | 🟡 | §2.4 parity |
 | 5 | DigiLocker return path is poll-only (no deep-link callback) | 🟡 | KYC |
@@ -40,11 +40,12 @@ Finalized persona #8 (**Agri Market Seller** 🛍️, web `/agriMarketSeller`) h
 
 ### 2. 🔴 Duplicate "Vyapari" — one tile maps to a removed persona
 The switcher/wizard carry **two** trade personas:
-- `seller` — titled **"Vyapari"** (`persona_option.dart:57`)
-- `vyapari` — titled **"Agri Vyapari"** (`persona_option.dart:107`), normalized to server **`broker`** (`findByKey`, line 124)
+- `seller` — titled **"Vyapari"** (`persona_option.dart`)
+- `vyapari` — titled **"Agri Vyapari"** (`persona_option.dart`), normalized to server **`broker`**
 
 On the web, finalized `seller` **is** "Agri Vyapari"; `broker` (Agri Broker / Dalal) was **pulled from v1** (`personas.ts` v2 note, `mainfeatures.md` §4). So the app ships an out-of-scope persona and a label collision that confuses which tile is the real Vyapari.
 **Action:** keep one tile (`seller` → "Agri Vyapari"), drop or defer `vyapari`/broker until v2.
+**✅ Fixed 2026-12-10 (user decision):** the `vyapari` option is deleted; `seller` titled **"Vyapari"** is the sole vyapari persona (the app deliberately keeps the shorter label — a noted deviation from the web "Agri Vyapari"). `findByKey('broker')` → `seller`; `appPersonaKey('broker')` → `seller'`; `serverProfileType` dropped the `vyapari` case; the activation free-text alias maps "vyapari" → `seller`. Regression: `test/persona_switch_routing_test.dart` + the switch suites.
 
 ### 3. 🟡 No manual persona hide / unlink UI
 `ApiService.unlinkProfile` (`DELETE /v1/users/me/profiles/{type}`) exists but is only called programmatically (auto-linked-farmer cleanup in `kyc_pending_screen.dart` / wizard). The switcher (`profile_switcher_sheet.dart`) offers **link + activate only** — the user cannot remove or hide a persona. Web parity: settings surface hides personas via `disabledPersonas` (display switch).

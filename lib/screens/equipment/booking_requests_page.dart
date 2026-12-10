@@ -1,9 +1,13 @@
 // ==========================================================================
 // EQUIPMENT OWNER PAGE (docs/08) — Booking Request (singular, verbatim)
-// Web parity: /equipment/requests — incoming rental requests with
-// Approve / Counter / Reject (reason). API: GET /v1/equipment/owner/requests
-// + /v1/equipment/bookings/pending; POST .../approve | reject {reason} |
-// counter {revisedRateRupees, rateType?, reason?, validityHours?} (E8-E11).
+// Web parity: /equipment/requests — "Farmers Looking for Machines" demand
+// board (GET /v1/equipment/demand-posts, Quote Your Rate → POST
+// /v1/equipment/demand-posts/{post_id}/quotes {rateRupees?, message,
+// availableFrom?, availableTo?}) above the incoming "Booking Requests"
+// inbox: Approve / Counter / Reject (reason).
+// API: GET /v1/equipment/owner/requests + /v1/equipment/bookings/pending;
+// POST .../approve | reject {reason} | counter {revisedRateRupees,
+// rateType?, reason?, validityHours?} (E8-E11, E18-E19).
 // ==========================================================================
 
 import 'package:flutter/material.dart';
@@ -25,6 +29,8 @@ class _EquipmentBookingRequestsPageState extends State<EquipmentBookingRequestsP
 
   bool _loading = true;
   List<Map<String, dynamic>> _requests = [];
+  List<Map<String, dynamic>> _demandPosts = [];
+  bool _demandLoading = true;
   String? _busyId;
 
   @override
@@ -38,6 +44,7 @@ class _EquipmentBookingRequestsPageState extends State<EquipmentBookingRequestsP
     final results = await Future.wait([
       ApiService.getEquipmentOwnerRequests(),
       ApiService.getEquipmentPendingBookings(),
+      ApiService.getEquipmentDemandPosts(),
     ]);
     if (!mounted) return;
     setState(() {
@@ -46,6 +53,8 @@ class _EquipmentBookingRequestsPageState extends State<EquipmentBookingRequestsP
       // Dedupe by id — both endpoints can surface the same booking.
       final seen = <String>{};
       _requests = [...a, ...b].where((r) => seen.add(strOf(r, ['id', 'bookingId']))).toList();
+      _demandPosts = results[2];
+      _demandLoading = false;
       _loading = false;
     });
   }
@@ -69,28 +78,320 @@ class _EquipmentBookingRequestsPageState extends State<EquipmentBookingRequestsP
                         padding: EdgeInsets.only(top: 60),
                         child: Center(child: CircularProgressIndicator(color: _accent)),
                       )
-                    : _requests.isEmpty
-                        ? farmerEmptyState(
-                            Icons.assignment_outlined,
-                            trLang(widget.lang, 'No booking requests', 'कोई बुकिंग अनुरोध नहीं',
-                                'कोणतेही बुकिंग विनंती नाही'),
-                            trLang(
-                              widget.lang,
-                              'Rental requests from farmers appear here — approve to start a job.',
-                              'किसानों के किराया अनुरोध यहाँ दिखेंगे — जॉब शुरू करने के लिए स्वीकारें।',
-                              'शेतकऱ्यांच्या भाडे विनंत्या येथे दिसतील — जॉब सुरू करण्यासाठी स्वीकारा.',
-                            ),
-                            _accent,
-                          )
-                        : Column(
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildDemandSection(),
+                          const SizedBox(height: 18),
+                          Row(
                             children: [
-                              for (final r in _requests) _buildRequestCard(r),
+                              Icon(Icons.assignment_rounded, size: 15, color: _accent),
+                              const SizedBox(width: 6),
+                              Text(
+                                trLang(widget.lang, 'Booking Requests', 'बुकिंग अनुरोध', 'बुकिंग विनंत्या'),
+                                style: GoogleFonts.inter(
+                                    fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF334155)),
+                              ),
                             ],
                           ),
+                          const SizedBox(height: 8),
+                          if (_requests.isEmpty)
+                            farmerEmptyState(
+                              Icons.assignment_outlined,
+                              trLang(widget.lang, 'No booking requests', 'कोई बुकिंग अनुरोध नहीं',
+                                  'कोणतेही बुकिंग विनंती नाही'),
+                              trLang(
+                                widget.lang,
+                                'Rental requests from farmers appear here — approve to start a job.',
+                                'किसानों के किराया अनुरोध यहाँ दिखेंगे — जॉब शुरू करने के लिए स्वीकारें।',
+                                'शेतकऱ्यांच्या भाडे विनंत्या येथे दिसतील — जॉब सुरू करण्यासाठी स्वीकारा.',
+                              ),
+                              _accent,
+                            )
+                          else
+                            for (final r in _requests) _buildRequestCard(r),
+                        ],
+                      ),
               ),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  // Web /equipment/requests — the farmer demand-post board owners quote on.
+  Widget _buildDemandSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                trLang(widget.lang, 'Farmers Looking for Machines', 'मशीन खोज रहे किसान',
+                    'यंत्र शोधत असलेले शेतकरी'),
+                style: GoogleFonts.inter(
+                    fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF334155)),
+              ),
+            ),
+            Text(
+              _demandLoading
+                  ? '…'
+                  : '${_demandPosts.length} ${trLang(widget.lang, 'open', 'खुले', 'खुले')}',
+              style: GoogleFonts.inter(
+                  fontSize: 10.5, fontWeight: FontWeight.w700, color: const Color(0xFF94A3B8)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (_demandLoading)
+          farmerCard(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  trLang(widget.lang, 'Scanning farmer requests…', 'किसान अनुरोध स्कैन हो रहे हैं…',
+                      'शेतकरी विनंत्या स्कॅन होत आहेत…'),
+                  style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF94A3B8)),
+                ),
+              ),
+            ),
+          )
+        else if (_demandPosts.isEmpty)
+          farmerCard(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  trLang(
+                    widget.lang,
+                    'No open farmer requests right now — they appear here when a farmer posts the machine they need.',
+                    'अभी कोई खुला किसान अनुरोध नहीं — जब किसान को जो मशीन चाहिए पोस्ट करेगा तो यहाँ दिखेगा।',
+                    'सध्या कोणतीही खुली शेतकरी विनंती नाही — शेतकऱ्याला हवे असलेले यंत्र पोस्ट केल्यावर ते येथे दिसेल.',
+                  ),
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF94A3B8)),
+                ),
+              ),
+            ),
+          )
+        else
+          for (final p in _demandPosts) _buildDemandCard(p),
+      ],
+    );
+  }
+
+  Widget _buildDemandCard(Map<String, dynamic> p) {
+    final machineType = strOf(p, ['machineType', 'equipmentName', 'machineTypeName'], 'Machine');
+    final budget = numOf(p, ['budgetPerHourRupees', 'budget']);
+    final userName = strOf(p, ['userName', 'farmerName', 'user'], 'Farmer');
+    final dateFrom = strOf(p, ['dateFrom', 'date', 'neededOn']);
+    final dateTo = strOf(p, ['dateTo']);
+    final acres = numOf(p, ['acres', 'acreage']);
+    final village = strOf(p, ['village', 'location']);
+    final notes = strOf(p, ['notes']);
+
+    return farmerCard(
+      borderColor: _accent.withValues(alpha: 0.25),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  machineType,
+                  style: GoogleFonts.inter(
+                      fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF1E293B)),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (budget != null && budget > 0)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE7F6EE),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: const Color(0xFF9FD8BB)),
+                  ),
+                  child: Text(
+                    '${trLang(widget.lang, 'budget', 'बजट', 'बजेट')} ₹${budget.round()}/${trLang(widget.lang, 'hr', 'घं', 'तास')}',
+                    style: GoogleFonts.inter(
+                        fontSize: 9.5, fontWeight: FontWeight.w800, color: const Color(0xFF047857)),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              _chip(Icons.person_outline_rounded, userName),
+              if (dateFrom.isNotEmpty)
+                _chip(
+                  Icons.schedule_rounded,
+                  dateTo.isNotEmpty ? '$dateFrom → $dateTo' : dateFrom,
+                ),
+              if (acres != null && acres > 0)
+                _chip(Icons.crop_square_rounded,
+                    '${acres.toStringAsFixed(acres % 1 == 0 ? 0 : 1)} ${trLang(widget.lang, 'acres', 'एकड़', 'एकर')}'),
+              if (village.isNotEmpty) _chip(Icons.location_on_outlined, village),
+            ],
+          ),
+          if (notes.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              '“$notes”',
+              style: GoogleFonts.inter(
+                  fontSize: 10.5,
+                  fontStyle: FontStyle.italic,
+                  color: const Color(0xFF64748B)),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF047857),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+              ),
+              onPressed: () => _showQuoteDialog(p),
+              icon: const Icon(Icons.send_rounded, size: 15),
+              label: Text(trLang(widget.lang, 'Quote Your Rate', 'अपना भाव उद्धृत करें', 'तुमचा भाव कोट करा'),
+                  style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showQuoteDialog(Map<String, dynamic> p) {
+    final id = strOf(p, ['id', 'postId']);
+    final budget = numOf(p, ['budgetPerHourRupees', 'budget']);
+    final rateCtrl = TextEditingController(
+        text: budget != null && budget > 0 ? budget.round().toString() : '');
+    final messageCtrl = TextEditingController();
+    final fromCtrl = TextEditingController(text: strOf(p, ['dateFrom', 'date']));
+    final toCtrl = TextEditingController(text: strOf(p, ['dateTo']));
+    var busy = false;
+    String? error;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Text(trLang(widget.lang, 'Quote Your Rate', 'अपना भाव उद्धृत करें', 'तुमचा भाव कोट करा'),
+              style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: rateCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: farmerInputDeco(
+                    trLang(widget.lang, 'Your Rate (₹/hr)', 'आपका भाव (₹/घं.)', 'तुमचा भाव (₹/तास)'),
+                    icon: Icons.currency_rupee_rounded,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: messageCtrl,
+                  maxLines: 2,
+                  decoration: farmerInputDeco(
+                    trLang(widget.lang, 'Message', 'संदेश', 'संदेश'),
+                    hint: trLang(widget.lang, 'I can bring the machine on your dates…',
+                        'मैं आपकी तारीखों पर मशीन ला सकता हूँ…', 'तुमच्या तारखांना यंत्र आणू शकतो…'),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: fromCtrl,
+                  decoration: farmerInputDeco(
+                    trLang(widget.lang, 'Available From', 'उपलब्ध से', 'उपलब्ध पासून'),
+                    icon: Icons.event_rounded,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: toCtrl,
+                  decoration: farmerInputDeco(
+                    trLang(widget.lang, 'Available Until', 'उपलब्ध तक', 'उपलब्ध पर्यंत'),
+                    icon: Icons.event_busy_rounded,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  trLang(
+                    widget.lang,
+                    'The farmer is notified with your rate and availability — they contact you directly.',
+                    'किसान को आपका भाव और उपलब्धता सूचित की जाती है — वे सीधे आपसे संपर्क करते हैं।',
+                    'शेतकऱ्याला तुमचा भाव व उपलब्धता कळवली जाते — ते थेट तुमच्याशी संपर्क साधतात.',
+                  ),
+                  style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF64748B)),
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 10),
+                  Text(error!, style: GoogleFonts.inter(fontSize: 11.5, color: Colors.red.shade700)),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: busy ? null : () => Navigator.pop(ctx),
+                child: Text(trLang(widget.lang, 'Cancel', 'रद्द', 'रद्द करा'))),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF047857), foregroundColor: Colors.white),
+              onPressed: busy
+                  ? null
+                  : () async {
+                      setDlg(() {
+                        busy = true;
+                        error = null;
+                      });
+                      try {
+                        final payload = <String, dynamic>{'message': messageCtrl.text.trim()};
+                        final rate = num.tryParse(rateCtrl.text.trim());
+                        if (rate != null && rate > 0) payload['rateRupees'] = rate;
+                        if (fromCtrl.text.trim().isNotEmpty) {
+                          payload['availableFrom'] = fromCtrl.text.trim();
+                        }
+                        if (toCtrl.text.trim().isNotEmpty) {
+                          payload['availableTo'] = toCtrl.text.trim();
+                        }
+                        await ApiService.quoteEquipmentDemandPost(id, payload);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          farmerToast(
+                            context,
+                            trLang(widget.lang, 'Quote sent — the farmer is notified.',
+                                'उद्धरण भेजा गया — किसान को सूचित किया गया।', 'कोटा पाठवला — शेतकऱ्याला कळवले.'),
+                            const Color(0xFF047857),
+                          );
+                        }
+                        await _load();
+                      } on ApiException catch (e) {
+                        setDlg(() {
+                          busy = false;
+                          error = e.message;
+                        });
+                      }
+                    },
+              child: Text(trLang(widget.lang, 'Send Quote', 'उद्धरण भेजें', 'कोटा पाठवा')),
+            ),
+          ],
+        ),
       ),
     );
   }

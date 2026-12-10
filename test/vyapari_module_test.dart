@@ -10,10 +10,9 @@ import 'package:agrovercity_mobile/screens/vyapari/find_produce_page.dart';
 import 'package:agrovercity_mobile/screens/vyapari/lot_detail_page.dart';
 import 'package:agrovercity_mobile/screens/vyapari/my_connections_page.dart';
 import 'package:agrovercity_mobile/screens/vyapari/post_requirement_page.dart';
-import 'package:agrovercity_mobile/screens/vyapari/profile_verification_page.dart';
 import 'package:agrovercity_mobile/screens/vyapari/vyapari_dashboard_page.dart';
 
-/// Agri Vyapari module pages (docs/07) against a mocked
+/// Vyapari module pages (docs/07) against a mocked
 /// /v1/broker/* + /v1/market/* + /v1/mandi/* backend.
 void main() {
   http.Response jsonResp(Map<String, dynamic> body, int status) =>
@@ -95,8 +94,6 @@ void main() {
         return jsonResp({'data': deal()}, 200);
       case '/v1/broker/deals/deal-1/milestones':
         return jsonResp({'data': [{'title': 'Advance received', 'completed': true}]}, 200);
-      case '/v1/seller/profile':
-        return jsonResp({'businessName': 'Sharma Vyapari', 'contactPhone': '+919999999999'}, 200);
       case '/v1/mandi/vyapari-rates':
         return jsonResp({'data': [{'commodity': 'Onion', 'rate': 1520}]}, 200);
       default:
@@ -215,17 +212,6 @@ void main() {
         expect(find.text('Advance received'), findsOneWidget);
         expect(find.text('₹368000'), findsOneWidget); // 4600 × 80
       });
-      await tester.pumpWidget(const SizedBox());
-    });
-  });
-
-  group('ProfileVerificationPage', () {
-    testWidgets('verification card + seller profile form render', (tester) async {
-      await pumpPage(tester, const ProfileVerificationPage());
-      expect(find.text('Verification'), findsOneWidget);
-      expect(find.text('Seller profile'), findsOneWidget);
-      expect(find.widgetWithText(TextField, 'Business name'), findsOneWidget);
-      expect(find.text('Sharma Vyapari'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
   });

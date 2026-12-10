@@ -1,15 +1,23 @@
 // ==========================================================================
 // MILK VENDOR PAGE (docs/09) — Dashboard
-// Vendor Desk cockpit: today's expected vs delivered litres, month-to-date
-// tiles, active clients, quick links. API: GET /v1/milk-vendor/today (MV1),
-// /v1/milk-seller/analytics (MV2), profile (MV3). KYC-gated on pendingKyc
-// accounts → degrade to zeros.
+// Web parity: /milkSeller/dashboard (MilkVendorDashboard) — eight stat
+// cards (Scheduled today · Delivered · Milk delivered · Collection value ·
+// Active clients · Open bills · Outstanding · Billed this month), a
+// "Due today" card (pending deliveries + "Open Todays Schedule →") and a
+// "Go to" quick-link grid. API: profile (MV3) + /today?date&shift (MV1) +
+// /clients (MV4) + /bills (MV10). KYC-gated on pendingKyc → zeros.
 // ==========================================================================
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
 import '../farmer/farmer_page_common.dart';
+import 'milk_analytics_page.dart';
+import 'milk_and_rates_page.dart';
+import 'milk_bills_page.dart';
+import 'milk_clients_page.dart';
+import 'punch_sheet_page.dart';
+import 'todays_schedule_page.dart';
 
 class MilkDashboardPage extends StatefulWidget {
   final String lang;
@@ -23,8 +31,10 @@ class _MilkDashboardPageState extends State<MilkDashboardPage> {
   static const Color _accent = Color(0xFFC68A00);
 
   bool _loading = true;
+  Map<String, dynamic> _profile = {};
   Map<String, dynamic> _today = {};
-  Map<String, dynamic> _analytics = {};
+  List<Map<String, dynamic>> _clients = [];
+  List<Map<String, dynamic>> _bills = [];
 
   @override
   void initState() {
@@ -32,31 +42,61 @@ class _MilkDashboardPageState extends State<MilkDashboardPage> {
     _load();
   }
 
+  String _todayStr() => DateTime.now().toIso8601String().substring(0, 10);
+
   Future<void> _load() async {
     setState(() => _loading = true);
+    final profile = await ApiService.getMilkVendorProfile();
+    final shift = strOf(profile, ['defaultShift'], 'morning');
     final results = await Future.wait([
-      ApiService.getMilkToday(),
-      ApiService.getMilkAnalytics(),
+      ApiService.getMilkToday(date: _todayStr(), shift: shift),
+      ApiService.getMilkClients(),
+      ApiService.getMilkBills(),
     ]);
     if (!mounted) return;
+    final today = results[0] as Map<String, dynamic>;
+    final clients = results[1] as List<Map<String, dynamic>>;
+    final bills = results[2] as List<Map<String, dynamic>>;
     setState(() {
-      _today = results[0];
-      _analytics = results[1];
+      _profile = profile;
+      _today = today;
+      _clients = clients;
+      _bills = bills;
       _loading = false;
     });
   }
 
+  String _ml(num? milliLitres) =>
+      '${((milliLitres ?? 0) / 1000).toStringAsFixed(1)}${trLang(widget.lang, 'L', 'ली', 'लि')}';
+
+  String _rupees(num? paisa) => '₹${((paisa ?? 0) / 100).round()}';
+
   @override
   Widget build(BuildContext context) {
-    final aToday = _analytics['today'] is Map
-        ? Map<String, dynamic>.from(_analytics['today'] as Map)
+    final summary = _today['summary'] is Map
+        ? Map<String, dynamic>.from(_today['summary'] as Map)
         : <String, dynamic>{};
-    final mtd = _analytics['monthToDate'] is Map
-        ? Map<String, dynamic>.from(_analytics['monthToDate'] as Map)
-        : <String, dynamic>{};
-    final clients = _analytics['clients'] is Map
-        ? Map<String, dynamic>.from(_analytics['clients'] as Map)
-        : <String, dynamic>{};
+    final rows = <Map<String, dynamic>>[
+      if (_today['rows'] is List)
+        ...(_today['rows'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)),
+      if (_today['rows'] is! List && _today['deliveries'] is List)
+        ...(_today['deliveries'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)),
+    ];
+    final pending = rows.where((r) =>
+        strOf(r, ['entryId', 'id']).isEmpty &&
+        strOf(r, ['status']).toLowerCase() != 'skipped').toList();
+    final activeClients =
+        _clients.where((c) => strOf(c, ['status'], 'active').toLowerCase() == 'active').length;
+    final monthPrefix = _todayStr().substring(0, 7);
+    final openBills = _bills.where((b) =>
+        strOf(b, ['status']).toLowerCase() != 'cancelled' &&
+        (numOf(b, ['balancePaisa']) ?? 0) > 0).toList();
+    final outstandingPaisa =
+        openBills.fold<num>(0, (a, b) => a + (numOf(b, ['balancePaisa']) ?? 0));
+    final monthBilledPaisa = _bills.where((b) =>
+        strOf(b, ['status']).toLowerCase() != 'cancelled' &&
+        strOf(b, ['periodEnd']).startsWith(monthPrefix)).fold<num>(
+        0, (a, b) => a + (numOf(b, ['grossTotalPaisa', 'totalPaisa']) ?? 0));
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -78,24 +118,51 @@ class _MilkDashboardPageState extends State<MilkDashboardPage> {
                     : Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          if (_profile.isNotEmpty && _profile['kycVerified'] == false)
+                            farmerCard(
+                              borderColor: Colors.amber.shade300,
+                              child: Row(
+                                children: [
+                                  Icon(Icons.gpp_maybe_rounded, size: 16, color: Colors.amber.shade700),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      trLang(widget.lang,
+                                          'Vendor KYC is not verified yet — billing and payments unlock once verification completes.',
+                                          'विक्रेता KYC अभी सत्यापित नहीं है — सत्यापन के बाद बिलिंग और भुगतान खुलेंगे।',
+                                          'विक्रेता KYC अजून सत्यापित नाही — सत्यापनानंतर बिलिंग व देयके सुरू होतील.'),
+                                      style: GoogleFonts.inter(
+                                          fontSize: 11, color: Colors.amber.shade800),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           Row(
                             children: [
-                              _stat(
-                                trLang(widget.lang, 'Expected', 'अपेक्षित', 'अपेक्षित'),
-                                '${aToday['expectedLiters'] ?? 0}${trLang(widget.lang, 'L', 'ली', 'लि')}',
-                                Icons.water_drop_outlined,
-                              ),
-                              _stat(
-                                trLang(widget.lang, 'Delivered', 'डिलीवर्ड', 'डिलिव्हर'),
-                                '${aToday['liters'] ?? 0}${trLang(widget.lang, 'L', 'ली', 'लि')}',
-                                Icons.check_circle_outline_rounded,
-                              ),
-                              _stat(
-                                trLang(widget.lang, 'Missed', 'छूटे', 'चुकले'),
-                                '${aToday['missedCount'] ?? 0}',
-                                Icons.cancel_outlined,
-                              ),
-                            ].expand((w) => [Expanded(child: w), const SizedBox(width: 8)]).toList()
+                              _stat(trLang(widget.lang, 'Scheduled today', 'आज निर्धारित', 'आज नियोजित'),
+                                  '${summary['requiredCount'] ?? rows.length}'),
+                              _stat(trLang(widget.lang, 'Delivered', 'डिलीवर्ड', 'डिलिव्हर'),
+                                  '${summary['deliveredCount'] ?? 0}'),
+                              _stat(trLang(widget.lang, 'Milk delivered', 'दूध डिलीवर्ड', 'दूध डिलिव्हर'),
+                                  _ml(numOf(summary, ['totalQuantityMilliLitres']))),
+                              _stat(trLang(widget.lang, 'Collection value', 'वसूली मूल्य', 'वसुली मूल्य'),
+                                  _rupees(numOf(summary, ['collectionValuePaisa']))),
+                            ].expand((w) => [Expanded(child: w), const SizedBox(width: 6)]).toList()
+                              ..removeLast(),
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              _stat(trLang(widget.lang, 'Active clients', 'सक्रिय ग्राहक', 'सक्रिय ग्राहक'),
+                                  '$activeClients'),
+                              _stat(trLang(widget.lang, 'Open bills', 'खुले बिल', 'खुली बिले'),
+                                  '${openBills.length}'),
+                              _stat(trLang(widget.lang, 'Outstanding', 'बाकी', 'थकबाकी'),
+                                  _rupees(outstandingPaisa)),
+                              _stat(trLang(widget.lang, 'Billed this month', 'इस माह बिल्ड', 'या महिन्यात बिल'),
+                                  _rupees(monthBilledPaisa)),
+                            ].expand((w) => [Expanded(child: w), const SizedBox(width: 6)]).toList()
                               ..removeLast(),
                           ),
                           const SizedBox(height: 12),
@@ -104,50 +171,95 @@ class _MilkDashboardPageState extends State<MilkDashboardPage> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  trLang(widget.lang, 'Month to date', 'माह तक', 'महिन्यात आजपर्यंत'),
-                                  style: GoogleFonts.inter(
-                                      fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF1E293B)),
-                                ),
-                                const SizedBox(height: 10),
                                 Row(
                                   children: [
-                                    _money(trLang(widget.lang, 'Delivered days', 'डिलीवर्ड दिन', 'डिलिव्हर दिवस'),
-                                        '${mtd['deliveredDays'] ?? 0}', const Color(0xFF047857)),
-                                    _money(trLang(widget.lang, 'Missed days', 'छूटे दिन', 'चुकले दिवस'),
-                                        '${mtd['missedDays'] ?? 0}', const Color(0xFFB91C1C)),
-                                    _money(trLang(widget.lang, 'Litres', 'लीटर', 'लिटर'),
-                                        '${mtd['liters'] ?? mtd['totalLiters'] ?? 0}', _accent),
+                                    Text(
+                                      trLang(widget.lang, 'Due today', 'आज देय', 'आज देय'),
+                                      style: GoogleFonts.inter(
+                                          fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF1E293B)),
+                                    ),
+                                    const Spacer(),
+                                    TextButton(
+                                      onPressed: () => Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                            builder: (_) => TodaysSchedulePage(lang: widget.lang)),
+                                      ).then((_) => _load()),
+                                      child: Text(
+                                        trLang(widget.lang, 'Open Todays Schedule →', 'आज की सूची खोलें →', 'आजची यादी उघडा →'),
+                                        style: GoogleFonts.inter(
+                                            fontSize: 11.5, fontWeight: FontWeight.w700, color: _accent),
+                                      ),
+                                    ),
                                   ],
                                 ),
-                                const Divider(height: 18),
-                                Row(
-                                  children: [
-                                    _money(trLang(widget.lang, 'Clients', 'ग्राहक', 'ग्राहक'),
-                                        '${clients['total'] ?? 0}', const Color(0xFF1D4ED8)),
-                                    _money(trLang(widget.lang, 'Active', 'सक्रिय', 'सक्रिय'),
-                                        '${clients['active'] ?? 0}', const Color(0xFF047857)),
-                                    _money(trLang(widget.lang, 'New this month', 'नए इस माह', 'या महिन्यात नवीन'),
-                                        '${clients['newThisMonth'] ?? 0}', const Color(0xFF64748B)),
-                                  ],
-                                ),
+                                if (_today.isEmpty)
+                                  Text(
+                                    trLang(widget.lang, "Today's schedule could not be loaded.",
+                                        'आज की सूची लोड नहीं हो सकी।', 'आजची यादी लोड झाली नाही.'),
+                                    style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF94A3B8)),
+                                  )
+                                else if (pending.isEmpty)
+                                  Text(
+                                    rows.isEmpty
+                                        ? trLang(widget.lang, 'No clients scheduled for today’s default shift yet.',
+                                            'आज की डिफ़ॉल्ट शिफ्ट के लिए अभी कोई ग्राहक निर्धारित नहीं।',
+                                            'आजच्या डिफॉल्ट शिफ्टसाठी अजून कोणतेही ग्राहक नियोजित नाही.')
+                                        : trLang(widget.lang, 'All scheduled deliveries for today are marked.',
+                                            'आज की सभी डिलीवरी चिह्नित हैं।', 'आजच्या सर्व डिलिव्हरी चिन्हांकित आहेत.'),
+                                    style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF64748B)),
+                                  )
+                                else
+                                  for (final r in pending.take(5))
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(vertical: 3),
+                                      child: Row(
+                                        children: [
+                                          Icon(Icons.water_drop_outlined, size: 14, color: _accent),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Text(strOf(r, ['name', 'clientName'], '—'),
+                                                style: GoogleFonts.inter(
+                                                    fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF334155)),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis),
+                                          ),
+                                          Text(
+                                            _ml(numOf(r, ['quantityMilliLitres', 'defaultQuantityMilliLitres'])),
+                                            style: GoogleFonts.inter(
+                                                fontSize: 11.5, fontWeight: FontWeight.w700, color: const Color(0xFF64748B)),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                               ],
                             ),
                           ),
-                          const SizedBox(height: 4),
-                          if (_today.isEmpty)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                              child: Center(
-                                child: Text(
-                                  trLang(widget.lang, 'Complete vendor KYC to see today’s run.',
-                                      'आज की डिलीवरी देखने के लिए विक्रेता KYC पूरा करें।',
-                                      'आजची डिलिव्हरी पाहण्यासाठी विक्रेता KYC पूर्ण करा.'),
-                                  textAlign: TextAlign.center,
-                                  style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF94A3B8)),
-                                ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Icon(Icons.navigation_rounded, size: 15, color: _accent),
+                              const SizedBox(width: 6),
+                              Text(
+                                trLang(widget.lang, 'Go to', 'जाएं', 'येथे जा'),
+                                style: GoogleFonts.inter(
+                                    fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF334155)),
                               ),
-                            ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          _goTo(Icons.event_note_rounded, trLang(widget.lang, 'Todays Schedule', 'आज की सूची', 'आजची यादी'),
+                              () => _open(TodaysSchedulePage(lang: widget.lang))),
+                          _goTo(Icons.people_alt_rounded, trLang(widget.lang, 'Clients', 'ग्राहक', 'ग्राहक'),
+                              () => _open(MilkClientsPage(lang: widget.lang))),
+                          _goTo(Icons.receipt_long_rounded, trLang(widget.lang, 'Bills & Payments', 'बिल और भुगतान', 'बिल व देयके'),
+                              () => _open(MilkBillsPage(lang: widget.lang))),
+                          _goTo(Icons.price_change_rounded, trLang(widget.lang, 'Milk and Rates', 'दूध और भाव', 'दूध व भाव'),
+                              () => _open(MilkAndRatesPage(lang: widget.lang))),
+                          _goTo(Icons.edit_note_rounded, trLang(widget.lang, 'Punch Sheet', 'पंच शीट', 'पंच शीट'),
+                              () => _open(MilkPunchSheetPage(lang: widget.lang))),
+                          _goTo(Icons.insights_rounded, trLang(widget.lang, 'Delivery Analytics', 'डिलीवरी एनालिटिक्स', 'डिलिव्हरी ॲनालिटिक्स'),
+                              () => _open(MilkAnalyticsPage(lang: widget.lang))),
                         ],
                       ),
               ),
@@ -157,6 +269,9 @@ class _MilkDashboardPageState extends State<MilkDashboardPage> {
       ),
     );
   }
+
+  void _open(Widget page) =>
+      Navigator.push(context, MaterialPageRoute(builder: (_) => page)).then((_) => _load());
 
   Widget _buildHeader() {
     return Container(
@@ -198,34 +313,12 @@ class _MilkDashboardPageState extends State<MilkDashboardPage> {
                           fontSize: 16.5, fontWeight: FontWeight.w800, color: Colors.white),
                     ),
                     Text(
-                      trLang(widget.lang, 'Doodh Vala desk', 'दूध वाला डेस्क', 'दूध वाला डेस्क'),
+                      trLang(widget.lang, 'Your day and your money at a glance', 'आपका दिन और पैसा एक नज़र में', 'तुमचा दिवस आणि पैसे एका दृष्टिक्षेपात'),
                       style: GoogleFonts.inter(
                           fontSize: 11, color: Colors.white.withValues(alpha: 0.85)),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: const BoxDecoration(color: Color(0xFF00E676), shape: BoxShape.circle),
-                    ),
-                    const SizedBox(width: 4),
-                    Text('Live',
-                        style: GoogleFonts.inter(
-                            fontSize: 9.5, fontWeight: FontWeight.bold, color: Colors.white)),
                   ],
                 ),
               ),
@@ -236,38 +329,55 @@ class _MilkDashboardPageState extends State<MilkDashboardPage> {
     );
   }
 
-  Widget _stat(String label, String value, IconData icon) {
+  Widget _stat(String label, String value) {
     return farmerCard(
       borderColor: _accent.withValues(alpha: 0.25),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 16, color: _accent),
-          const SizedBox(height: 6),
           Text(value,
-              style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.w800, color: const Color(0xFF1E293B))),
+              style: GoogleFonts.inter(fontSize: 14.5, fontWeight: FontWeight.w800, color: const Color(0xFF1E293B)),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis),
           const SizedBox(height: 2),
           Text(label,
-              style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF64748B)),
-              maxLines: 1,
+              style: GoogleFonts.inter(fontSize: 9.5, color: const Color(0xFF64748B)),
+              maxLines: 2,
               overflow: TextOverflow.ellipsis),
         ],
       ),
     );
   }
 
-  Widget _money(String label, String value, Color color) {
-    return Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF94A3B8))),
-          const SizedBox(height: 3),
-          Text(value,
-              style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: color),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis),
-        ],
+  Widget _goTo(IconData icon, String title, VoidCallback onTap) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: farmerCard(
+        borderColor: _accent.withValues(alpha: 0.25),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF8E1),
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Icon(icon, color: _accent, size: 19),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(title,
+                    style: GoogleFonts.inter(
+                        fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF1E293B))),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: Color(0xFF94A3B8)),
+            ],
+          ),
+        ),
       ),
     );
   }

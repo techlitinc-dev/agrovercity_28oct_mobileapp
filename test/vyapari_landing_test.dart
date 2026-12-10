@@ -10,7 +10,7 @@ import 'package:agrovercity_mobile/models/user_model.dart';
 import 'package:agrovercity_mobile/screens/home_screen.dart';
 import 'package:agrovercity_mobile/screens/vyapari/vyapari_landing_screen.dart';
 
-/// Agri Vyapari landing (docs/07) — the farmer-layout persona home with the
+/// Vyapari landing (docs/07) — the farmer-layout persona home with the
 /// 6 canonical surfaces (mainfeatures.md §3.4), the live context card
 /// (dashboard commission + trust tier) and the sculpted bottom nav.
 void main() {
@@ -76,14 +76,16 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('All Services grid lists the 6 canonical surfaces', (tester) async {
+  testWidgets('All Services grid lists the 5 canonical surfaces (no Profile & Verification)', (tester) async {
     await pumpLanding(tester);
     expect(find.text('Dashboard'), findsWidgets);
     expect(find.textContaining('Produce'), findsWidgets);
     expect(find.textContaining('Requirement'), findsWidgets);
     expect(find.textContaining('Connections'), findsWidgets);
     expect(find.textContaining('Mandi'), findsWidgets);
-    expect(find.textContaining('Verification'), findsWidgets);
+    // Profile & Verification was removed from the web "Vyapari Trade" menu
+    // and from the app home grid (2026-12-10).
+    expect(find.textContaining('Verification'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 

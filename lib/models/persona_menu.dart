@@ -63,15 +63,16 @@ class PersonaMenu {
       PersonaMenuItem(title: 'My Connections', icon: Icons.people_alt_rounded, endpoint: '/v1/chat/rooms'),
     ],
 
-    // Agri Vyapari Menu (canonical persona key `seller` — docs/07; the
-    // roster's `vyapari` key is the removed-v2 broker persona, gapmodule0 §2)
+    // Vyapari Menu (canonical persona key `seller` — docs/07; the legacy
+    // `vyapari` app persona was removed 2026-12-10, `seller` is the sole
+    // vyapari key. Website "Vyapari Trade" menu — Profile & Verification
+    // dropped from the web menu the same day.)
     'seller': [
       PersonaMenuItem(title: 'Dashboard', icon: Icons.dashboard_rounded),
       PersonaMenuItem(title: 'Find Produce', icon: Icons.search_rounded, endpoint: '/v1/market/lots/browse'),
       PersonaMenuItem(title: 'Post Requirement', icon: Icons.post_add_rounded, endpoint: '/v1/broker/buyer-requirements'),
       PersonaMenuItem(title: 'My Connections', icon: Icons.people_alt_rounded, endpoint: '/v1/broker/leads'),
       PersonaMenuItem(title: 'Mandi Prices', icon: Icons.storefront_rounded, endpoint: '/v1/mandi/vyapari-rates'),
-      PersonaMenuItem(title: 'Profile & Verification', icon: Icons.verified_user_rounded, endpoint: '/v1/seller/profile'),
     ],
 
     // Equipment Owner Menu
@@ -96,19 +97,16 @@ class PersonaMenu {
       PersonaMenuItem(title: 'Delivery Analytics', icon: Icons.insights_rounded, endpoint: '/v1/milk-seller/analytics'),
     ],
 
-    // Gurukul Instructor Menu
-    // Gurukul Instructor Menu (docs/10 canonical docs/13 §10 labels)
+    // Gurukul Instructor Menu — the 4 home surfaces (website sidebar
+    // parity, mainfeatures.md §3.9 core four). The routed tools (Enrollment
+    // Requests · Students Roster/Course Learners · Teacher Chat · Batches ·
+    // Assignments · Certificates) are NOT home-menu tiles — they live under
+    // Academic Studio → Console Modules.
     'instructor': [
       PersonaMenuItem(title: 'Dashboard', icon: Icons.dashboard_rounded),
       PersonaMenuItem(title: 'Academic Studio', icon: Icons.auto_awesome_motion_rounded),
       PersonaMenuItem(title: 'Course Builder', icon: Icons.construction_rounded),
       PersonaMenuItem(title: 'Batches & Questions', icon: Icons.quiz_rounded),
-      PersonaMenuItem(title: 'Enrollment Requests', icon: Icons.how_to_reg_rounded),
-      PersonaMenuItem(title: 'Students Roster', icon: Icons.groups_rounded),
-      PersonaMenuItem(title: 'Teacher Chat', icon: Icons.forum_rounded),
-      PersonaMenuItem(title: 'Batches', icon: Icons.groups_outlined),
-      PersonaMenuItem(title: 'Assignments', icon: Icons.assignment_rounded),
-      PersonaMenuItem(title: 'Certificates', icon: Icons.workspace_premium_rounded),
     ],
   };
 

@@ -1,12 +1,13 @@
 """Milk Vendor module web-parity test (docs/09 — /milkSeller*).
 
 Asserts on the milk console pages (dev routes render lang=mr):
-  1. Dashboard — today/month tiles + KYC degrade note
-  2. Todays Schedule — run board + add-client empty state
+  1. Dashboard — eight website stat cards + Due today + Go-to grid
+  2. Todays Schedule → Vendor Desk — 5 tabs (Today/Clients/Bills/Rates/Settings)
   3. Clients — board + add-client form guard
   4. Bills & Payments — tabs + record-payment form guard
   5. Milk and Rates — product/rate tabs
-  6. Punch Sheet / Passbook / Monthly / Analytics render
+  6. Punch Sheet → Milk Seller Desk — 4 tabs (Clients/Deliveries/Bills/Analytics)
+  7. Passbook / Monthly / Analytics render
 
 Run:  python3 test_milk_vendor.py   (needs the app on :8085)
 """
@@ -23,8 +24,14 @@ def check(name, ok):
 
 
 def enable_semantics(page):
-    page.evaluate('document.querySelector("flt-semantics-placeholder")?.click()')
-    page.wait_for_timeout(500)
+    # The placeholder click is a TOGGLE — only click when the body reads
+    # empty (clicking every poll would keep flipping semantics back off).
+    for _ in range(45):
+        t = body_text(page)
+        if t.strip() and 'Enable accessibility' not in t:
+            return
+        page.evaluate('document.querySelector("flt-semantics-placeholder")?.click()')
+        page.wait_for_timeout(2000)
 
 
 def body_text(page):
@@ -94,21 +101,47 @@ def main():
         print('1. Dashboard ...')
         txt, ok = goto(page, '/milk-dashboard', 'डॅशबोर्ड')
         check('page title', ok or 'Dashboard' in txt)
-        wait_any(page, ['अपेक्षित', 'Expected'], 12)
+        wait_any(page, ['आज नियोजित', 'Scheduled today'], 12)
         t = body_text(page)
-        for label in ['अपेक्षित', 'डिलिव्हर', 'चुकले', 'महिन्यात आजपर्यंत']:
+        # Eight website stat cards (degrade to zeros on the demo session).
+        for label in ['आज नियोजित', 'डिलिव्हर', 'दूध डिलिव्हर', 'वसुली मूल्य',
+                      'सक्रिय ग्राहक', 'खुली बिले', 'थकबाकी', 'या महिन्यात बिल']:
             check(f'dashboard "{label}"', label in t)
-        check('KYC degrade note', 'KYC' in t)
+        check('Due today card', 'आज देय' in t)
+        check('Go-to grid', 'येथे जा' in t)
+        check('go-to: Todays Schedule', 'आजची यादी' in t)
+        check('go-to: Punch Sheet', 'पंच शीट' in t)
 
-        print('2. Todays Schedule ...')
+        print('2. Todays Schedule → Vendor Desk ...')
         txt, ok = goto(page, '/milk-schedule', 'आजची यादी')
-        check('page title', ok or 'Todays Schedule' in txt or 'Schedule' in txt)
-        wait_any(page, ['अजून कोणतेही ग्राहक नाही', 'Save Day', 'दिवस जतन'], 12)
+        check('page title', ok or 'Todays Schedule' in txt)
+        wait_any(page, ['आज =', 'Today ='], 12)
         t = body_text(page)
-        check('run board (empty state or rows)',
-              'अजून कोणतेही ग्राहक नाही' in t or 'Save Day' in t or 'दिवस जतन' in t)
+        check('Today tab date chip', 'आज =' in t or 'Today =' in t)
+        check('shift selector', 'सकाळ' in t or 'Morning' in t)
+        check('refresh button', 'रिफ्रेश' in t or 'Refresh' in t)
+        check('summary chips (scheduled/delivered/milk/collection)',
+              'नियोजित' in t and 'वसुली मूल्य' in t)
+        check('five desk tabs', 'ग्राहक' in t and 'सेटिंग' in t and 'दूध व भाव' in t)
+        # Settings tab — business profile + billing defaults form.
+        if tap_when(page, 'सेटिंग', tmo=4) or tap_when(page, 'Settings', tmo=2):
+            wait_any(page, ['व्यावसायिक नाव', 'Business name'], 8)
+            enable_semantics(page)
+            t = body_text(page)
+            check('settings business profile fields',
+                  ('व्यावसायिक नाव' in t or 'Business name' in t)
+                  and ('व्हॉट्सअ‍ॅप' in t or 'WhatsApp' in t)
+                  and ('पत्ता' in t or 'Address' in t))
+            check('settings billing defaults fields',
+                  ('बिल उपसर्ग' in t or 'Bill prefix' in t)
+                  and ('UPI ID' in t)
+                  and ('देयक सूचना' in t or 'Payment instructions' in t)
+                  and ('डिफॉल्ट बिल नोट्स' in t or 'Default bill notes' in t))
+        else:
+            check('settings business profile fields', False)
+            check('settings billing defaults fields', False)
 
-        print('3. Clients ...')
+        print('3. Clients (website full Add Client form) ...')
         txt, ok = goto(page, '/milk-clients', 'ग्राहक')
         check('page title', ok or 'Clients' in txt)
         wait_any(page, ['अजून कोणतेही ग्राहक नाही', 'Calendar', 'कैलेंडर'], 12)
@@ -119,11 +152,19 @@ def main():
             wait_any(page, ['नाव *', 'Name'], 8)
             enable_semantics(page)
             t = body_text(page)
-            check('add-client form fields', 'नाव *' in t or 'Name' in t)
+            check('add-client form core fields', 'नाव *' in t or 'Name' in t)
+            check('add-client whatsapp with country code',
+                  'व्हॉट्सअ‍ॅप' in t or 'WhatsApp' in t)
+            check('add-client all options (schedule/shift/balance)',
+                  ('वेळापत्रक' in t or 'schedule' in t.lower())
+                  and ('सकाळ' in t or 'Morning' in t)
+                  and ('शिल्लक' in t or 'Opening balance' in t or 'शेष' in t))
             page.keyboard.press('Escape')
             page.wait_for_timeout(400)
         else:
-            check('add-client form fields', False)
+            check('add-client form core fields', False)
+            check('add-client whatsapp with country code', False)
+            check('add-client all options (schedule/shift/balance)', False)
 
         print('4. Bills & Payments ...')
         txt, ok = goto(page, '/milk-bills', 'बिल व देयके')
@@ -141,19 +182,52 @@ def main():
         t = body_text(page)
         check('products/rates tabs render', 'भाव' in t or 'Rates' in t)
 
-        print('6. Punch Sheet ...')
+        print('6. Punch Sheet → Milk Seller Desk ...')
         txt, ok = goto(page, '/milk-punch', 'पंच शीट')
         check('page title', ok or 'Punch' in txt)
-        wait_any(page, ['अजून कोणतेही ग्राहक नाही', 'पंच शीट'], 12)
+        check('four desk tabs', 'डिलिव्हरी' in body_text(page) and 'ॲनालिटिक्स' in body_text(page))
+        if tap_when(page, 'ग्राहक (', tmo=4) or tap_when(page, 'Clients (', tmo=2):
+            wait_any(page, ['डिलिव्हरी ग्राहक', 'Delivery Clients'], 8)
+            enable_semantics(page)
+            t = body_text(page)
+            check('clients tab header', 'डिलिव्हरी ग्राहक' in t or 'Delivery Clients' in t)
+        else:
+            check('clients tab header', False)
+        if tap_when(page, 'डिलिव्हरी', tmo=4) or tap_when(page, 'Deliveries', tmo=2):
+            wait_any(page, ['डिलिव्हरी नोंदी', 'Delivery Entries'], 8)
+            enable_semantics(page)
+            t = body_text(page)
+            check('deliveries entries header', 'डिलिव्हरी नोंदी' in t or 'Delivery Entries' in t)
+            check('date range pickers', 'तारखेपासून' in t or 'From date' in t)
+            check('Bulk Mark Day CTA', 'बल्क मार्क डे' in t or 'Bulk Mark Day' in t)
+        else:
+            check('deliveries entries header', False)
+            check('date range pickers', False)
+            check('Bulk Mark Day CTA', False)
+        if tap_when(page, 'ॲनालिटिक्स', tmo=4) or tap_when(page, 'Analytics', tmo=2):
+            wait_any(page, ['महिन्याचे लिटर', 'Month Liters'], 8)
+            enable_semantics(page)
+            t = body_text(page)
+            check('analytics month liters', 'महिन्याचे लिटर' in t or 'Month Liters' in t)
+            check('analytics billed/collected/outstanding',
+                  'बिल्ड' in t and 'वसुली' in t and 'थकबाकी' in t)
 
-        print('7. Passbook / Monthly / Analytics ...')
-        txt, ok = goto(page, '/milk-passbook', 'ग्राहक पासबुक')
-        check('passbook renders', ok or 'Passbook' in txt)
-        txt, ok = goto(page, '/milk-monthly', 'मासिक बिलिंग')
-        check('monthly billing renders', ok or 'Billing' in txt)
-        txt, ok = goto(page, '/milk-analytics', 'ॲनालिटिक्स')
-        check('analytics renders', ok or 'Analytics' in txt)
-        wait_any(page, ['वसूली बनाम', 'Collections'], 10)
+        print('7. Customer Passbook / Monthly Billing / Delivery Analytics — all render the Milk Seller Desk ...')
+        # Website parity: all four desk routes render the SAME 4-tab desk,
+        # differing only in title and starting tab.
+        for route, title_opts, tab_opts in [
+            ('/milk-punch', ['पंच शीट', 'Punch Sheet'], ['डिलिव्हरी', 'Deliveries']),
+            ('/milk-passbook', ['ग्राहक पासबुक', 'Customer Passbook'], ['डिलिव्हरी ग्राहक', 'Delivery Clients']),
+            ('/milk-monthly', ['मासिक बिलिंग व देयक', 'Monthly Billing and Pay'], ['बिल', 'Bills']),
+            ('/milk-analytics', ['डिलिव्हरी ॲनालिटिक्स', 'Delivery Analytics'], ['महिन्याचे लिटर', 'Month Liters']),
+        ]:
+            txt, ok = goto(page, route, title_opts[0])
+            check(f'{route} title ({title_opts[1]})', ok or any(o in txt for o in title_opts))
+            wait_any(page, tab_opts, 12)
+            t = body_text(page)
+            check(f'{route} opens on its tab ({tab_opts[1]})', any(o in t for o in tab_opts))
+            check(f'{route} desk has 4 tabs',
+                  ('ग्राहक' in t or 'Clients' in t) and ('ॲनालिटिक्स' in t or 'Analytics' in t))
 
         print('8. Page errors ...')
         check('no JS page errors', len(errors) == 0)
