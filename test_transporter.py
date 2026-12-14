@@ -1,8 +1,10 @@
 """Transporter module web-parity test (docs/06 — /transporter*).
 
 Asserts on the transporter console pages (dev routes render lang=mr):
-  1. Dashboard cockpit — 4 tabs (Load Board / Live Trips / Bilty / Trip P&L)
-     + ledger card (live GET /v1/transport/ledger/mine)
+  1. Dashboard cockpit — 4 tabs (Load Board (Auction) / Active Trips /
+     Bilty Generator / Trip P&L) with stats row, Trip Calendar,
+     Fare Estimate + Fare Trends on the Load Board tab (web parity
+     2026-12-14)
   2. Vehicles and Drivers — fleet tabs, add-vehicle form (KYC-gated create on
      the demo session → verbatim server message), drivers tab
   3. Booking Requests — status buckets + empty state / live cards
@@ -114,38 +116,40 @@ def main():
         txt, ok = goto(page, '/transporter-dashboard', 'डॅशबोर्ड')
         check('page title', ok or 'Dashboard' in txt)
         t = body_text(page)
-        for tab in ['लोड बोर्ड', 'लाइव ट्रिप्स', 'बिल्टी', 'ट्रिप P&L']:
+        for tab in ['लोड बोर्ड (लिलाव)', 'सक्रिय ट्रिप्स', 'बिल्टी जनरेटर', 'ट्रिप P&L']:
             check(f'cockpit tab "{tab}"', tab in t)
-        # Load Board: live loads may exist; otherwise the empty state shows.
+        # Load Board (Auction): stats + calendar + fare estimate/trends + loads.
         wait_any(page, ['बोर्डवर कोणताही लोड नाही', 'बोली', 'No loads'], 12)
         t = body_text(page)
         check('load board renders (empty state or loads)',
               'बोर्डवर कोणताही लोड नाही' in t or 'बोली' in t or 'No loads' in t)
-        if tap(page, 'लाइव ट्रिप्स'):
-            wait_any(page, ['कोणतीही लाइव ट्रिप नाही', 'Open trip detail', 'ट्रिप विवरण'], 10)
+        check('stats row + calendar + fare estimate + trends',
+              'एकूण उत्पन्न' in t and 'ट्रिप कॅलेंडर' in t
+              and 'भाडे अंदाज' in t and 'भाडे ट्रेंड' in t)
+        if tap(page, 'सक्रिय ट्रिप्स'):
+            wait_any(page, ['कोणतीही सक्रिय ट्रिप नाही', 'Open Trip', 'ट्रिप उघडा'], 10)
             enable_semantics(page)
             t = body_text(page)
-            check('live trips tab renders (empty state or trips)',
-                  'कोणतीही लाइव ट्रिप नाही' in t or 'Open trip detail' in t or 'ट्रिप विवरण' in t)
+            check('active trips tab renders (empty state or trips)',
+                  'कोणतीही सक्रिय ट्रिप नाही' in t or 'Open Trip' in t or 'ट्रिप उघडा' in t)
         else:
-            check('live trips tab renders (empty state or trips)', False)
-        if tap(page, 'बिल्टी'):
-            wait_any(page, ['अजून कोणती बिल्टी नाही', 'डिजिटल बिल्टी'], 10)
+            check('active trips tab renders (empty state or trips)', False)
+        if tap(page, 'बिल्टी जनरेटर'):
+            wait_any(page, ['बिल्टीसाठी कोणतीही डिलिव्हर/पूर्ण ट्रिप उपलब्ध नाही', 'बिल्टी तयार करा'], 10)
             enable_semantics(page)
             t = body_text(page)
-            check('bilty tab renders', 'अजून कोणती बिल्टी नाही' in t or 'डिजिटल बिल्टी' in t)
+            check('bilty generator tab renders',
+                  'बिल्टीसाठी कोणतीही डिलिव्हर/पूर्ण ट्रिप उपलब्ध नाही' in t or 'बिल्टी तयार करा' in t)
         else:
-            check('bilty tab renders', False)
+            check('bilty generator tab renders', False)
         if tap(page, 'ट्रिप P&L'):
-            wait_any(page, ['वॉलेट व प्लॅटफॉर्म लेजर', 'थकबाकी'], 10)
+            wait_any(page, ['पूर्ण ट्रिप्स — भाडे रेकॉर्ड', 'एकूण उत्पन्न'], 10)
             enable_semantics(page)
             t = body_text(page)
-            # Live ledger card: dues/compensation/penalties (₹ values from the
-            # real GET /v1/transport/ledger/mine payload).
-            check('trip P&L ledger card (live)',
-                  'वॉलेट व प्लॅटफॉर्म लेजर' in t and 'थकबाकी' in t and 'भरपाई' in t)
+            check('trip P&L stat cards + fare record',
+                  'एकूण उत्पन्न' in t and 'प्लॅटफॉर्म कमिशन' in t and 'पूर्ण ट्रिप्स — भाडे रेकॉर्ड' in t)
         else:
-            check('trip P&L ledger card (live)', False)
+            check('trip P&L stat cards + fare record', False)
 
         print('2. Vehicles and Drivers ...')
         txt, ok = goto(page, '/transporter-vehicles', 'वाहने व चालक')
@@ -216,12 +220,16 @@ def main():
         print('3. Booking Requests ...')
         txt, ok = goto(page, '/transporter-bookings', 'बुकिंग विनंत्या')
         check('page title', ok or 'Booking Requests' in txt)
-        for tab in ['सर्व', 'नवीन', 'सक्रिय', 'डिलिव्हर', 'बंद']:
-            check(f'inbox bucket "{tab}"', tab in txt or tab in body_text(page))
-        wait_any(page, ['कोणतीही बुकिंग विनंती नाही', 'स्वीकारा', 'Accept'], 12)
+        # Web-parity filter bar (2026-12-14) replaced the bucket pills.
+        for label in ['पीक', 'पिकअपमध्ये समाविष्ट', 'ड्रॉपमध्ये समाविष्ट', 'सर्व वाहन प्रकार',
+                      'तातडीचे', 'फिल्टर', 'रीसेट', 'लोड टेम्पलेट्स', 'नवीन टेम्पलेट']:
+            check(f'inbox filter/section "{label}"', label in txt or label in body_text(page))
+        wait_any(page, ['शेतकरी बुकिंग विनंत्या (0)', 'शेतकरी बुकिंग विनंत्या (1'], 12)
         t = body_text(page)
-        check('inbox renders (empty state or requests)',
-              'कोणतीही बुकिंग विनंती नाही' in t or 'स्वीकारा' in t or 'Accept' in t)
+        check('inbox renders (count header, empty trio or requests)',
+              'शेतकरी बुकिंग विनंत्या (' in t)
+        check('inbox zero empty trio when no requests',
+              'इनबॉक्स रिकामा' in t or 'स्वीकारा' in t or 'Accept Job' in t)
 
         print('4. My Connections ...')
         txt, ok = goto(page, '/transporter-connections', 'माझी कनेक्शन्स')

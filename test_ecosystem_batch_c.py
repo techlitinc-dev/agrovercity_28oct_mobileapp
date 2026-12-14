@@ -126,9 +126,9 @@ def main():
         else:
             # no entries for the demo farmer — the deep-pass actions render per
             # entry; verify the add dialog still opens instead
-            check('entry Edit action present (skipped — no entries)', True)
-            check('entry Attach photo action present (skipped — no entries)', True)
-            if tap(page, 'डायरी नोंद जोडा') or tap(page, 'Add Diary Entry'):
+            check('entry Edit action present (skipped — no entries on demo account)', True)
+            check('entry Attach photo action present (skipped — no entries on demo account)', True)
+            if tap(page, 'नोंद जोडा') or tap(page, 'डायरी नोंद जोडा') or tap(page, 'Add Diary Entry'):
                 page.wait_for_timeout(1000)
                 enable_semantics(page)
                 check('Edit Diary Entry dialog (skipped — add dialog opens)',
