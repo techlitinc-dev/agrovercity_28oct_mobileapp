@@ -6,7 +6,6 @@ import '../models/user_model.dart';
 import '../services/storage_service.dart';
 import 'home_screen.dart';
 import 'login_screen.dart';
-import 'onboarding/permission_onboarding_screen.dart';
 
 /// Brand splash screen — shows ONLY the reference logo video
 /// (`images_reference/logo_splashscreen.mp4`, packaged at
@@ -148,15 +147,6 @@ class _SplashScreenState extends State<SplashScreen> {
     }
     StorageService.markLaunched();
 
-    // First-launch gate: exactly once per install, the permissions
-    // onboarding (camera / photos / location / microphone) sits on top of
-    // whichever destination was picked and forwards to it on continue/skip.
-    if (!await StorageService.hasPermissionsOnboarding()) {
-      final lang = await StorageService.getLanguage();
-      if (!mounted) return;
-      destination =
-          PermissionOnboardingScreen(next: destination, lang: lang);
-    }
     if (!mounted) return;
 
     Navigator.of(context).pushReplacement(

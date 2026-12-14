@@ -3,8 +3,10 @@
 // Single source of truth for the app's runtime permissions (Camera, Photos &
 // Files, Location, Microphone). Used by:
 //   - PermissionsSettingsPage  (settings > Permissions & Privacy)
-//   - PermissionOnboardingScreen (first-launch one-time prompt)
-// Keep titles/purposes in sync with the website's site-permissions panel.
+// Permissions are requested by the OS at the moment a feature needs them
+// (in-context, e.g. "Take Photo" in the AI scanner); there is no upfront
+// onboarding prompt. Keep titles/purposes in sync with the website's
+// site-permissions panel.
 // ==========================================================================
 
 import 'package:flutter/material.dart';

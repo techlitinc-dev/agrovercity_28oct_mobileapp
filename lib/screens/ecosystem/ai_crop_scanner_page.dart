@@ -8,9 +8,11 @@
 
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:permission_handler/permission_handler.dart' as ph;
 import '../../services/api_service.dart';
 import '../farmer/farmer_page_common.dart';
 
@@ -51,7 +53,57 @@ class _AiCropScannerPageState extends State<AiCropScannerPage> {
   }
 
   Future<void> _pickPhoto() async {
-    final picked = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1600);
+    // In-context source choice — the OS permission prompt fires here, at the
+    // moment the user picks "Take Photo" (no upfront onboarding prompt).
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: Text(trLang(widget.lang, 'Choose from gallery', 'गैलरी से चुनें', 'गॅलरीतून निवडा')),
+              onTap: () => Navigator.pop(ctx, 'gallery'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: Text(trLang(widget.lang, 'Take Photo', 'फोटो खींचें', 'फोटो काढा')),
+              onTap: () => Navigator.pop(ctx, 'camera'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (choice == null) return;
+
+    var source = ImageSource.gallery;
+    if (choice == 'camera') {
+      if (!kIsWeb) {
+        final status = await ph.Permission.camera.request();
+        if (!status.isGranted) {
+          if (mounted) {
+            farmerToast(
+              context,
+              status.isPermanentlyDenied
+                  ? trLang(
+                      widget.lang,
+                      'Camera permission is blocked — enable it in Settings → Permissions & Privacy.',
+                      'कैमरा अनुमति अवरुद्ध है — सेटिंग्स → Permissions & Privacy में सक्षम करें।',
+                      'कॅमेरा परवानगी अवरुद्ध आहे — सेटिंग्ज → Permissions & Privacy मध्ये सक्षम करा.')
+                  : trLang(widget.lang, 'Camera permission is required to take a photo.',
+                      'फोटो खींचने के लिए कैमरा अनुमति आवश्यक है।', 'फोटो काढण्यासाठी कॅमेरा परवानगी आवश्यक आहे.'),
+              Colors.red.shade700,
+            );
+          }
+          return;
+        }
+      }
+      source = ImageSource.camera;
+    }
+
+    final picked = await ImagePicker().pickImage(source: source, maxWidth: 1600);
     if (picked == null) return;
     final bytes = await picked.readAsBytes();
     if (!mounted) return;

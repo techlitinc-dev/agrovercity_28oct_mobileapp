@@ -61,7 +61,7 @@ Legend: ✅ executed (widget + live) · 🔵 executed API-level · ⚠️ partia
 | Area | Widget | Live UI | Live API | Status notes |
 | :--- | :--- | :--- | :--- | :--- |
 | Auth: OTP/MPIN/quick-login, refresh, logout | ✅ (auth_refresh ×9, auth_strings) | ✅ (suites exercise sessions) | 🔵 token matrix (missing/garbage/expired/wrong-role) | OTP SMS itself ❌ no SMS |
-| Registration wizard + personas | ✅ | ✅ (permission_onboarding, complete_flow) | 🔵 | — |
+| Registration wizard + personas | ✅ | ✅ (complete_flow; splash-flow suites) | 🔵 | — |
 | Persona switch / link / unlink | ✅ (persona_switch_routing, persona_unlink) | ✅ (test_menu) | 🔵 | — |
 | Farmer: all 11 surfaces | ✅ | ✅ (cockpit, pages, crop plan, doctor, lots, rent, vehicle, mandi, connections) | 🔵 incl. crop CRUD, 405→now-POST | — |
 | Landlord: 4 surfaces | ✅ | ✅ (farm_landlord 21 checks) | 🔵 land listings, lease requests | — |
@@ -125,7 +125,7 @@ Legend: ✅ executed (widget + live) · 🔵 executed API-level · ⚠️ partia
 | test_ecosystem_batch_b.py | 53/53 | **PASS** |
 | test_ecosystem_batch_c.py | 18/18 | **PASS** (after harness label fix for the mr Add-Diary button — demo account has no entries, fallback tap; no app defect) |
 | test_ecosystem_batch_d.py | 16/16 | **PASS** |
-| test_permission_onboarding.py | 10/10 | **PASS** (suite serves on its own :8090 convention) |
+| test_permission_onboarding.py | — | **Removed with the feature** (first-launch permissions onboarding deleted 2026-12-14; Settings → Permissions & Privacy remains covered by `test/permissions_settings_test.dart`) |
 | test_menu.py / test_all_services.py | capture runs | Screenshot sweeps completed |
 | test_complete_flow.py | end-to-end | **PASS** |
 
