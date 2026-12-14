@@ -83,14 +83,22 @@
 | `/landlord/requests` | **Requirement Requests** |
 | `/landlord/connections` | **My Connections** |
 
+> **App note (2026-12-14):** **Land Verification was removed** from the app — on the web `LandlordVerificationView` is only a routed extra (`/landlord/verification`), not a sidebar item, and the user asked to drop it. The app page, landing tile + See-all entry, `persona_menu.dart` item, router mapping, the `/landlord-verification` dev route and the exclusively-used `submitLandDocuments`/`verifyLandDocuments` API methods (old L11/L12) were deleted with it. The **Add Land** form inside Post Land Request was rebuilt to the web sheet (Village*/District*/Taluka/State/Area(acres)*/Water Type*(Irrigated|Rainfed)/Expected Rent(₹)*/Rent Unit*(Per acre|Total per year)/Available From*/Survey-Gat No.(private)/Water Source/Soil/Min-Max Duration/Permitted Crops/Farm Land Photo(optional)/Notes → **List Land** → `POST /v1/land/listings`).
+
 ## 4. Transporter menu (`Logistics Desk`, verbatim)
 
 | Route | Canonical label |
 | :--- | :--- |
-| `/transporter` | **Dashboard** (cockpit tabs: **Load Board** · **Live Trips** · **Bilty** · **Trip P&L**; trip detail `/transporter/trips/:id`) |
+| `/transporter` | **Dashboard** (cockpit tabs: **Load Board (Auction)** · **Active Trips** · **Bilty Generator** · **Trip P&L**; trip detail `/transporter/trips/:id`) |
 | `/transporter/fleet` | **Vehicles and Drivers** |
 | `/transporter/inbox` | **Booking Requests** |
 | `/transporter/connections` | **My Connections** |
+
+### 4a. Transporter page labels (in-page, verbatim — `TransporterHome.tsx`, `JobInboxView.tsx`; app parity rebuild 2026-12-14)
+
+- Dashboard (`/transporter`) Load Board (Auction) tab: stat cards **Trips Completed** · **Gross Revenue** · **Platform Commission** (₹0) · **Est. Net Profit** (client-side from completed bookings — `/analytics` is 402 on the free plan) · **Trip Calendar — Next 7 Days** (**Renew in Fleet →**; empty "No trips scheduled") · **Fare Estimate** (vehicle-type select from `GET /transport/vehicles` — empty catalog: "No vehicle types on the rate card" · Distance (km) · **Estimate Fare** → `POST /transport/fare-estimate` → "Total" + base/distance/labour/toll breakdown) · **Fare Trends** (`GET /transport/fare-trends`; empty "No fare trend data for your routes yet.") · **Live Freight Load Board (Auction Bids)** (loads with Target Fare; bid dialog "Your Quoted Fare (₹)" · "Vehicle (must be free on the pickup date)" · "Note to farmer (optional)" · direct-connect terms + MPIN)
+- Active Trips tab: **My Trips & Bookings** (active bookings, "Open Trip") · Bilty Generator tab: delivered/completed trips only (empty "No delivered/completed trips available for bilty generation.") · Trip P&L tab: the 4 stat cards + **Completed Trips — Fare Record** ("Fare collected directly from the farmer · platform fee ₹0")
+- Booking Requests (`/transporter/inbox`): **Farmer Booking Requests (N)** · filter bar: **Crop** (text) · **Pickup contains** · **Drop contains** · **All vehicle types** (catalog select; "Any suitable vehicle") · date (mm/dd/yyyy) · **Urgent only** checkbox · **Filter** / **Reset** (client-side) · empty trio: "No farmer booking requests match these filters right now." + "Inbox zero" + "New booking requests from farmers will appear here for accept/reject." · cards: Urgent / **Direct request** chips, route + pickup, "Chat unlocks after you accept", **Reject** / **Accept Job** (web accept flow: vehicle select → MPIN → "Accept & Assign Vehicle"; the app uses its accept sheet + the existing offer/MPIN surfaces) · **Load Templates** ("Save a regular lane once and re-post it as a fresh load in one tap." + **New Template** form: Template name · Pickup · Drop · Crop (optional) · Weight (quintals) · Usual fare (₹) · Vehicle type · Packaging (default Gunny Bags) · Notes (optional) · **Save Template**; cards one-tap repeat → `POST /transport/load-templates/{id}/repeat` + delete)
 
 ## 5. Agri Vyapari menu (`Vyapari Trade`, verbatim)
 
@@ -101,6 +109,12 @@
 | `/seller/demands` | **Post Requirement** |
 | `/seller/connections` | **My Connections** |
 | `/seller/rates` | **Mandi Prices** |
+
+### 5a. Agri Vyapari page labels (in-page, verbatim — `SellerHome.tsx`, `SellerLotDiscoveryView.tsx`, `SellerDemandsManager.tsx`; app parity rebuild 2026-12-14)
+
+- Dashboard (`/seller`): header "Namaste{, name} — Agri Vyapari" + **Refresh** (app: pull-to-refresh) · quick actions **Find Produce** / **Post Requirement** (web-only — the app dashboard renders **only** the three sections below per user decision "remove the others all"; the KYC "Verify Now" banner is also web-only, see docs/07) · stat cards **New Applications** (leads `source=demand` `status=submitted`) / **Active Requirements** (demands `status=open`) · section **Recent Connections** + **View All →** → `/seller/connections` — rows "Farmer · lotCrop|demandCrop" + status chip; empty "No connections yet. Find produce or post a requirement to start connecting with farmers." · loading "Loading…"
+- Find Produce (`/seller/lots`): crop chips **All, Soybean, Onion, Wheat, Cotton, Maize, Tomato, Turmeric, Chilli** (→ `?crop=`) · **District / state** filter field (→ `?state=`) · sort dropdown **Latest first** / **Price: low → high** / **Price: high → low** / **Quantity: high → low** (web-only, not in the app) · **Reset Filters** · lot cards: crop · variety, "Grade X", "qty q", "₹/q expected", village/"pickup at farm", status **Ready for pickup**/**Available** · empty **No Produce Lots Found** · per-lot **Contact Farmer** sheet (terms checkbox "I have read and accept the direct-connect terms." + 4-digit MPIN → **Accept & Show Contact** → "Contact unlocked — call, WhatsApp or chat with the farmer directly."; the app keeps its lot-detail + Place Offer flow instead — gapmodule0) · app extra: **Other** chip (lots outside the 8 named crops, client-side — user's ask, no web equivalent)
+- Post Requirement (`/seller/demands`): section **Open Requirements (N)** + **Closed (N)** (app sections; the app order mirrors this) · **New Requirement** button → sheet **Post a Requirement** — helper "Farmers near your delivery area see it and apply with their quantity and price." · fields **Crop \*** ("e.g. Soybean, Onion") · **Variety** (**Any / optional** + crop varieties + **Other (type your own)**) · **Quantity (q) \*** ("20") · **Max Price (₹/q)** · **Grade** (**A** default / **B** / **C**) · **Delivery / Pickup Area \*** ("e.g. Nashik APMC") · **Needed By** (mm/dd/yyyy) · **Quality Notes / Message** ("Optional — moisture, packaging, cleaning…") · footer "No advance, no escrow, no platform payment — you and the farmer settle everything directly." · submit **Post Requirement** · notices "Requirement posted — farmers can now apply." / "Requirement closed — applicants are notified." · per-row actions **Edit** (web-only) / **Close Requirement** (app ships Close; Edit + the applicant **Contact Farmer** MPIN unlock are web-only — gapmodule0)
 
 ## 6. Equipment Owner menu (`Equipment Service`, verbatim)
 
@@ -154,6 +168,8 @@
 | `/agriMarketSeller/enquiries` | **Enquiry Management** |
 | `/agriMarketSeller/quotations` | **Quotation Management** |
 | `/agriMarketSeller/coupons` | **Offers & Discounts** |
+
+> **App note (2026-12-14):** **Earnings / Reviews / Reports / Insights were removed** from the app — on the web they exist only as unlinked routes (`/agriMarketSeller/{earnings,reviews,reports,insights}`), never sidebar items. The app page files, landing tiles + See-all entries, `persona_menu.dart` items, router mappings, `/ams-*` dev routes and the exclusively-used AMS9-AMS12 API methods (`getAmsEarnings`, `getAmsReviews`, `respondAmsReview`, `getAmsSalesReport`, `getAmsInsights`) were deleted with them. The app now mirrors this 8-item menu exactly.
 
 ## 10. Gurukul Instructor menu (`Gurukul Studio`, verbatim)
 

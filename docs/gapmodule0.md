@@ -29,6 +29,7 @@
 | 13 | "Transpoter" typo + English-only strings on 3 persona tiles | 🟢 | Localization / UI |
 | 14 | Server↔app persona-name mapping is fragile (4 aliases, 2 directions) | 🟢 | Tech debt |
 | 15 | `docs/summary.md` Profile Switcher section is stale (old 8-persona roster) | 🟢 | Documentation |
+| 16 | Backend `/v1/farmer/crops` is read-only (GET/PATCH only — no create/delete) | 🟡 | Backend API — app-side worked around 2026-12-14: add goes through `POST /v1/advisory/crop-plan/confirm` (visible in the app AND the superadmin panel); farmer delete is a **soft delete** (`PATCH status:"deleted"`, app filters it, admin keeps the audit row); hard delete stays admin-only (`/v1/admin/crop-cycles/{id}` + `X-Audit-Reason`) |
 
 ---
 
@@ -130,3 +131,7 @@ The Profile Switcher table still documents the **old 8-persona roster** (incl. C
 4. **#3 + #5** — persona hide/unlink UI; KYC deep-link return.
 5. **#15 + #13** — doc re-sync and tile text cleanup (cheap).
 6. Run the full test suite + live sweep for the 2026-12-01 endpoints and upgrade their status to "Verified Live".
+
+### 16. 🟡 Backend: `/v1/farmer/crops` is read-only (no farmer-side create/delete)
+`POST /v1/farmer/crops` → **405 Method Not Allowed** and `DELETE /v1/farmer/crops/{cycle_id}` → **405** (curl-verified on `65.20.92.22:8000`, 2026-12-14); the path supports GET + PATCH only. The app used to POST there and silently swallow the 405 while fabricating a session-only local crop — the user's "add crop" never reached the database or the superadmin panel. **App fixed 2026-12-14:** `addMyCropCycle` now creates cycles via `POST /v1/advisory/crop-plan/confirm` (`{crop, district}` required — the same endpoint the website's Add flow and the app's AI Crop Plan use), which lands in `GET /v1/farmer/crops` and `GET /v1/admin/crop-cycles`; failures throw the server's verbatim message. **Farmer-side delete shipped the same day as a soft delete** (user request): `PATCH /v1/farmer/crops/{cycle_id}` with `status:"deleted"` — verified live that the backend accepts and stores the status but never filters it, so the app filters `deleted`/`removed` in `getMyCropsData`; the superadmin panel keeps the audit row with the deleted status. Hard delete remains admin-only.
+**Action (backend team):** either implement `POST/DELETE /v1/farmer/crops` or document the confirm endpoint as the canonical create.

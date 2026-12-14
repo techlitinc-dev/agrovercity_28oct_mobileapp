@@ -1,10 +1,13 @@
 // ==========================================================================
 // AGRI VYAPARI PAGE (docs/07) — Find Produce
-// Web parity: /vyapari/find-produce — farmer lot discovery: lot cards
-// (crop, quantity, grade, reserve price, highest bid), lot detail with the
-// offer list and Place Offer. API: GET /v1/market/lots/browse (+detail,
-// offers, POST /v1/offers {targetType,targetId,pricePerUnit,quantity}).
+// Web parity: /seller/lots (SellerLotDiscoveryView) — crop filter chips
+// (All, Soybean, Onion, Wheat, Cotton, Maize, Tomato, Turmeric, Chilli,
+// Other) + "District / state" filter → GET /v1/market/lots/browse?crop=&state=
+// (V5). Lot cards keep the app detail navigation (web opens the contact
+// sheet instead — documented in gapmodule0).
 // ==========================================================================
+
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -23,6 +26,16 @@ class FindProducePage extends StatefulWidget {
 class _FindProducePageState extends State<FindProducePage> {
   static const Color _accent = Color(0xFFF57C00);
 
+  /// Web SellerLotDiscoveryView CROP_CHIPS + the "Other" bucket the user
+  /// asked for (lots whose crop is not one of the 8 named crops).
+  static const List<String> _namedCrops = [
+    'Soybean', 'Onion', 'Wheat', 'Cotton', 'Maize', 'Tomato', 'Turmeric', 'Chilli',
+  ];
+  static const List<String> _chips = ['All', ..._namedCrops, 'Other'];
+
+  String _crop = 'All';
+  final TextEditingController _stateCtrl = TextEditingController();
+  Timer? _stateDebounce;
   bool _loading = true;
   List<Map<String, dynamic>> _lots = [];
 
@@ -32,14 +45,37 @@ class _FindProducePageState extends State<FindProducePage> {
     _load();
   }
 
+  @override
+  void dispose() {
+    _stateDebounce?.cancel();
+    _stateCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
     setState(() => _loading = true);
-    final lots = await ApiService.browseMarketLots();
+    final state = _stateCtrl.text.trim();
+    var lots = await ApiService.browseMarketLots(
+      crop: _crop == 'All' || _crop == 'Other' ? null : _crop,
+      state: state.isEmpty ? null : state,
+    );
+    if (_crop == 'Other') {
+      lots = lots
+          .where((l) => !_namedCrops
+              .map((c) => c.toLowerCase())
+              .contains(strOf(l, ['crop', 'commodity', 'title']).toLowerCase()))
+          .toList();
+    }
     if (!mounted) return;
     setState(() {
       _lots = lots;
       _loading = false;
     });
+  }
+
+  void _onStateChanged(String _) {
+    _stateDebounce?.cancel();
+    _stateDebounce = Timer(const Duration(milliseconds: 400), _load);
   }
 
   @override
@@ -56,34 +92,100 @@ class _FindProducePageState extends State<FindProducePage> {
               child: SingleChildScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-                child: _loading
-                    ? const Padding(
+                child: Column(
+                  children: [
+                    _buildFilters(),
+                    if (_loading)
+                      const Padding(
                         padding: EdgeInsets.only(top: 60),
                         child: Center(child: CircularProgressIndicator(color: _accent)),
                       )
-                    : _lots.isEmpty
-                        ? farmerEmptyState(
-                            Icons.search_rounded,
-                            trLang(widget.lang, 'No produce lots right now', 'अभी कोई लॉट नहीं',
-                                'सध्या कोणतेही लॉट नाही'),
-                            trLang(
-                              widget.lang,
-                              'Farmer lots open for bidding will appear here.',
-                              'बोली के लिए खुले किसान लॉट यहाँ दिखेंगे।',
-                              'बोलीसाठी उघडे शेतकरी लॉट येथे दिसतील.',
-                            ),
-                            _accent,
-                          )
-                        : Column(
-                            children: [
-                              for (final lot in _lots) _buildLotCard(lot),
-                            ],
-                          ),
+                    else if (_lots.isEmpty)
+                      farmerEmptyState(
+                        Icons.search_rounded,
+                        trLang(widget.lang, 'No Produce Lots Found', 'कोई उत्पाद लॉट नहीं मिला',
+                            'कोणतेही उत्पादन लॉट सापडले नाही'),
+                        trLang(
+                          widget.lang,
+                          'Try a different crop or district.',
+                          'कोई अन्य फसल या जिला आज़माएँ।',
+                          'वेगळे पीक किंवा जिल्हा वापरून पहा.',
+                        ),
+                        _accent,
+                      )
+                    else
+                      ...[
+                        for (final lot in _lots) _buildLotCard(lot),
+                      ],
+                  ],
+                ),
               ),
             ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildFilters() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final c in _chips)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(
+                      c == 'All'
+                          ? trLang(widget.lang, 'All', 'सभी', 'सर्व')
+                          : c == 'Other'
+                              ? trLang(widget.lang, 'Other', 'अन्य', 'इतर')
+                              : c,
+                      style: GoogleFonts.inter(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: _crop == c ? Colors.white : const Color(0xFF7C4A03),
+                      ),
+                    ),
+                    selected: _crop == c,
+                    onSelected: (_) {
+                      if (_crop == c) return;
+                      setState(() => _crop = c);
+                      _load();
+                    },
+                    selectedColor: _accent,
+                    backgroundColor: const Color(0xFFFFF3E0),
+                    side: BorderSide(color: _accent.withValues(alpha: 0.35)),
+                    showCheckmark: false,
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _stateCtrl,
+          onChanged: _onStateChanged,
+          textInputAction: TextInputAction.search,
+          onEditingComplete: () {
+            _stateDebounce?.cancel();
+            _load();
+          },
+          decoration: farmerInputDeco(
+            trLang(widget.lang, 'District / state', 'जिला / राज्य', 'जिल्हा / राज्य'),
+            hint: trLang(widget.lang, 'e.g. Nashik, Maharashtra', 'जैसे नाशिक, महाराष्ट्र',
+                'उदा. नाशिक, महाराष्ट्र'),
+            icon: Icons.place_outlined,
+          ),
+        ),
+        const SizedBox(height: 12),
+      ],
     );
   }
 
@@ -127,8 +229,8 @@ class _FindProducePageState extends State<FindProducePage> {
                           fontSize: 16.5, fontWeight: FontWeight.w800, color: Colors.white),
                     ),
                     Text(
-                      trLang(widget.lang, 'Farmer lots open for bidding', 'बोली हेतु किसान लॉट',
-                          'बोलीसाठी शेतकरी लॉट'),
+                      trLang(widget.lang, 'Browse farmer produce lots', 'किसानों के उत्पाद लॉट देखें',
+                          'शेतकऱ्यांचे उत्पादन लॉट पहा'),
                       style: GoogleFonts.inter(
                           fontSize: 11, color: Colors.white.withValues(alpha: 0.85)),
                       maxLines: 1,

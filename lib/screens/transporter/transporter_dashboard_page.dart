@@ -1,9 +1,12 @@
 // ==========================================================================
 // TRANSPORTER PAGE (docs/06) — Dashboard cockpit
-// Web parity: /transporter (Logistics Desk) — 4 tabs: Load Board (available
-// loads + bidding), Live Trips (active trip management), Bilty (digital
-// consignment notes), Trip P&L (per-trip profit & loss) + trip detail view
-// (/transporter/trips/:id → TransporterTripDetailPage).
+// Web parity: /transporter (TransporterHome) — 4 tabs: Load Board (Auction)
+// (stats row · Trip Calendar — Next 7 Days · Fare Estimate · Fare Trends ·
+// Live Freight Load Board), Active Trips (My Trips & Bookings), Bilty
+// Generator (delivered trips only), Trip P&L (Trips Completed / Gross
+// Revenue / Platform Commission / Est. Net Profit + Completed Trips — Fare
+// Record). Stats are computed client-side from the bookings list — the web
+// does the same because /v1/transport/analytics is 402 on the free plan.
 // ==========================================================================
 
 import 'package:flutter/material.dart';
@@ -11,6 +14,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
 import '../farmer/farmer_page_common.dart';
 import 'transporter_trip_detail_page.dart';
+import 'vehicles_drivers_page.dart';
 
 class TransporterDashboardPage extends StatefulWidget {
   final String lang;
@@ -27,11 +31,11 @@ class _TransporterDashboardPageState extends State<TransporterDashboardPage> {
   bool _loading = true;
   List<Map<String, dynamic>> _loads = [];
   List<Map<String, dynamic>> _myBids = [];
-  List<Map<String, dynamic>> _trips = [];
+  List<Map<String, dynamic>> _bookings = [];
   List<Map<String, dynamic>> _vehicles = [];
-  Map<String, dynamic> _ledger = {};
+  List<Map<String, dynamic>> _catalog = [];
+  Map<String, dynamic> _fareTrends = {};
   String? _busyId;
-
 
   @override
   void initState() {
@@ -44,31 +48,60 @@ class _TransporterDashboardPageState extends State<TransporterDashboardPage> {
     final results = await Future.wait([
       ApiService.getTransportLoads(),
       ApiService.getTransportMyBids(),
-      // Live trips = bookings that are accepted or in transit.
       ApiService.getTransportBookings(),
       ApiService.getMyTransportVehicles(),
-      ApiService.getTransportLedger(),
+      ApiService.getTransportVehicleCatalog(),
+      ApiService.getTransportFareTrends(),
     ]);
     if (!mounted) return;
     setState(() {
       _loads = results[0] as List<Map<String, dynamic>>;
       _myBids = results[1] as List<Map<String, dynamic>>;
-      final bookings = results[2] as List<Map<String, dynamic>>;
-      _trips = bookings.where((b) {
-        final s = strOf(b, ['status']).toLowerCase();
-        return s == 'accepted' || s == 'in_transit' || s == 'assigned' ||
-            s == 'picked_up' || s == 'on_the_way';
-      }).toList();
+      _bookings = results[2] as List<Map<String, dynamic>>;
       _vehicles = results[3] as List<Map<String, dynamic>>;
-      _ledger = results[4] as Map<String, dynamic>;
+      _catalog = results[4] as List<Map<String, dynamic>>;
+      _fareTrends = results[5] as Map<String, dynamic>;
       _loading = false;
     });
   }
 
-  List<Map<String, dynamic>> get _biltyTrips => _trips.where((b) {
-        final s = strOf(b, ['status']).toLowerCase();
-        return s != 'cancelled';
-      }).toList();
+  bool _isActiveTrip(Map<String, dynamic> b) {
+    final s = strOf(b, ['status']).toLowerCase();
+    return s == 'accepted' || s == 'in_transit' || s == 'assigned' ||
+        s == 'picked_up' || s == 'on_the_way';
+  }
+
+  bool _isCompletedTrip(Map<String, dynamic> b) {
+    final s = strOf(b, ['status']).toLowerCase();
+    return s == 'delivered' || s == 'completed';
+  }
+
+  List<Map<String, dynamic>> get _trips =>
+      _bookings.where(_isActiveTrip).toList();
+
+  List<Map<String, dynamic>> get _completedTrips =>
+      _bookings.where(_isCompletedTrip).toList();
+
+  num _bookingFare(Map<String, dynamic> b) =>
+      numOf(b, ['fareRupees', 'agreedFare', 'fare', 'quotedFare']) ?? 0;
+
+  // ==========================================
+  // TRIP CALENDAR — NEXT 7 DAYS
+  // ==========================================
+  List<Map<String, dynamic>> get _calendarTrips {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final limit = today.add(const Duration(days: 7));
+    return _bookings.where((b) {
+      final raw = strOf(b, ['pickupDate', 'date', 'scheduledDate']);
+      if (raw.isEmpty) return false;
+      final d = DateTime.tryParse(raw);
+      if (d == null) return false;
+      final day = DateTime(d.year, d.month, d.day);
+      return !day.isBefore(today) && !day.isAfter(limit);
+    }).toList()
+      ..sort((a, b) => strOf(a, ['pickupDate', 'date']).compareTo(strOf(b, ['pickupDate', 'date'])));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -79,9 +112,10 @@ class _TransporterDashboardPageState extends State<TransporterDashboardPage> {
           _buildHeader(),
           farmerTabPills(
             tabs: [
-              trLang(widget.lang, 'Load Board', 'लोड बोर्ड', 'लोड बोर्ड'),
-              trLang(widget.lang, 'Live Trips', 'लाइव ट्रिप्स', 'लाइव ट्रिप्स'),
-              trLang(widget.lang, 'Bilty', 'बिल्टी', 'बिल्टी'),
+              trLang(widget.lang, 'Load Board (Auction)', 'लोड बोर्ड (नीलामी)',
+                  'लोड बोर्ड (लिलाव)'),
+              trLang(widget.lang, 'Active Trips', 'सक्रिय ट्रिप्स', 'सक्रिय ट्रिप्स'),
+              trLang(widget.lang, 'Bilty Generator', 'बिल्टी जेनरेटर', 'बिल्टी जनरेटर'),
               trLang(widget.lang, 'Trip P&L', 'ट्रिप P&L', 'ट्रिप P&L'),
             ],
             selected: _tab,
@@ -101,8 +135,8 @@ class _TransporterDashboardPageState extends State<TransporterDashboardPage> {
                         child: Center(child: CircularProgressIndicator(color: _accent)),
                       )
                     : switch (_tab) {
-                        0 => _buildLoadBoard(),
-                        1 => _buildLiveTrips(),
+                        0 => _buildLoadBoardTab(),
+                        1 => _buildActiveTrips(),
                         2 => _buildBilty(),
                         _ => _buildTripPnl(),
                       },
@@ -157,9 +191,9 @@ class _TransporterDashboardPageState extends State<TransporterDashboardPage> {
                       ),
                     ),
                     Text(
-                      trLang(widget.lang, 'Load Board · Live Trips · Bilty · Trip P&L',
-                          'लोड बोर्ड · लाइव ट्रिप्स · बिल्टी · ट्रिप P&L',
-                          'लोड बोर्ड · लाइव ट्रिप्स · बिल्टी · ट्रिप P&L'),
+                      trLang(widget.lang, 'Load Board (Auction) · Active Trips · Bilty Generator · Trip P&L',
+                          'लोड बोर्ड (नीलामी) · सक्रिय ट्रिप्स · बिल्टी जेनरेटर · ट्रिप P&L',
+                          'लोड बोर्ड (लिलाव) · सक्रिय ट्रिप्स · बिल्टी जनरेटर · ट्रिप P&L'),
                       style: GoogleFonts.inter(
                         fontSize: 11,
                         color: Colors.white.withValues(alpha: 0.85),
@@ -203,47 +237,224 @@ class _TransporterDashboardPageState extends State<TransporterDashboardPage> {
   }
 
   // ==========================================
-  // TAB 0 — LOAD BOARD
+  // TAB 0 — LOAD BOARD (AUCTION)
   // ==========================================
-  Widget _buildLoadBoard() {
+  Widget _buildLoadBoardTab() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (_myBids.isNotEmpty) ...[
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Row(
-              children: [
-                Icon(Icons.gavel_rounded, size: 15, color: _accent),
-                const SizedBox(width: 6),
-                Text(
-                  trLang(widget.lang, 'My bids: ${_myBids.length}',
-                      'मेरी बोलियाँ: ${_myBids.length}', 'माझ्या बोली: ${_myBids.length}'),
-                  style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: _accent),
-                ),
-              ],
-            ),
-          ),
-          for (final bid in _myBids) _buildMyBidCard(bid),
-          const SizedBox(height: 4),
-        ],
-        if (_loads.isEmpty)
-          farmerEmptyState(
-            Icons.local_shipping_outlined,
-            trLang(widget.lang, 'No loads on the board', 'बोर्ड पर कोई लोड नहीं',
-                'बोर्डवर कोणताही लोड नाही'),
-            trLang(
-              widget.lang,
-              'New transport requirements from farmers will appear here for bidding.',
-              'किसानों की नई परिवहन माँगें बोली के लिए यहाँ दिखेंगी।',
-              'शेतकऱ्यांच्या नवीन वाहतूक मागण्या बोलीसाठी येथे दिसतील.',
-            ),
-            _accent,
-          )
-        else
-          ..._loads.map((load) => _buildLoadCard(load)),
+        _buildStatsRow(),
+        const SizedBox(height: 12),
+        _buildTripCalendar(),
+        const SizedBox(height: 12),
+        _buildFareEstimate(),
+        const SizedBox(height: 12),
+        _buildFareTrends(),
+        const SizedBox(height: 14),
+        Text(
+          trLang(widget.lang, 'Live Freight Load Board (Auction Bids)',
+              'लाइव फ्रेट लोड बोर्ड (नीलामी बोलियाँ)', 'लाइव्ह फ्रेट लोड बोर्ड (लिलाव बोली)'),
+          style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF334155)),
+        ),
+        const SizedBox(height: 8),
+        ..._buildLoadBoardList(),
       ],
     );
+  }
+
+  Widget _buildStatsRow() {
+    final gross = _completedTrips.fold<num>(0, (sum, b) => sum + _bookingFare(b));
+    return farmerCard(
+      borderColor: _accent.withValues(alpha: 0.25),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              _plStat(trLang(widget.lang, 'Trips Completed', 'पूर्ण ट्रिप्स', 'पूर्ण झालेल्या ट्रिप्स'),
+                  '${_completedTrips.length}', const Color(0xFF1E293B)),
+              _plStat(trLang(widget.lang, 'Gross Revenue', 'सकल आय', 'एकूण उत्पन्न'),
+                  '₹${gross.round()}', const Color(0xFF047857)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              _plStat(trLang(widget.lang, 'Platform Commission', 'प्लेटफ़ॉर्म कमीशन', 'प्लॅटफॉर्म कमिशन'),
+                  '₹0', const Color(0xFF1E293B)),
+              _plStat(trLang(widget.lang, 'Est. Net Profit', 'अनुमानित शुद्ध लाभ', 'अंदाजे निव्वळ नफा'),
+                  '₹${gross.round()}', const Color(0xFF0288D1)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _plStat(String label, String value, Color color) {
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label,
+              style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF94A3B8)),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis),
+          const SizedBox(height: 3),
+          Text(value,
+              style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w800, color: color),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTripCalendar() {
+    final trips = _calendarTrips;
+    return farmerCard(
+      borderColor: _accent.withValues(alpha: 0.25),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.calendar_month_outlined, size: 15, color: _accent),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  trLang(widget.lang, 'Trip Calendar — Next 7 Days', 'ट्रिप कैलेंडर — अगले 7 दिन',
+                      'ट्रिप कॅलेंडर — पुढील 7 दिवस'),
+                  style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w800, color: const Color(0xFF1E293B)),
+                ),
+              ),
+              GestureDetector(
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => TransporterVehiclesPage(lang: widget.lang)),
+                ).then((_) => _load()),
+                child: Text(
+                  trLang(widget.lang, 'Renew in Fleet →', 'फ्लीट में नवीकरण करें →', 'फ्लीटमध्ये नवीकरण करा →'),
+                  style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: _accent),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (trips.isEmpty)
+            Text(
+              trLang(widget.lang, 'No trips scheduled', 'कोई ट्रिप निर्धारित नहीं',
+                  'कोणतीही ट्रिप नियोजित नाही'),
+              style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF94A3B8)),
+            )
+          else
+            for (final t in trips)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  children: [
+                    Icon(Icons.local_shipping_outlined, size: 14, color: _accent.withValues(alpha: 0.7)),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '${strOf(t, ['pickup', 'pickupLocation', 'from'], '—')} ➔ ${strOf(t, ['drop', 'dropLocation', 'to'], '—')}',
+                        style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w600, color: const Color(0xFF334155)),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Text(
+                      strOf(t, ['pickupDate', 'date', 'scheduledDate']),
+                      style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF64748B)),
+                    ),
+                  ],
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFareEstimate() {
+    return _FareEstimateCard(
+      accent: _accent,
+      lang: widget.lang,
+      catalog: _catalog,
+      busyId: _busyId,
+    );
+  }
+
+  Widget _buildFareTrends() {
+    final sample = numOf(_fareTrends, ['sampleSize']) ?? 0;
+    final overall = _fareTrends['overall'] is Map
+        ? Map<String, dynamic>.from(_fareTrends['overall'] as Map)
+        : <String, dynamic>{};
+    final hasData = sample > 0 && numOf(overall, ['count']) != null;
+    return farmerCard(
+      borderColor: _accent.withValues(alpha: 0.25),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.trending_up_rounded, size: 15, color: _accent),
+              const SizedBox(width: 6),
+              Text(
+                trLang(widget.lang, 'Fare Trends', 'किराया रुझान', 'भाडे ट्रेंड'),
+                style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w800, color: const Color(0xFF1E293B)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (!hasData)
+            Text(
+              trLang(widget.lang, 'No fare trend data for your routes yet.',
+                  'आपके मार्गों के लिए अभी कोई किराया रुझान डेटा नहीं।',
+                  'तुमच्या मार्गांसाठी अजून कोणतेही भाडे ट्रेंड डेटा नाही.'),
+              style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF94A3B8)),
+            )
+          else ...[
+            Row(
+              children: [
+                _plStat(trLang(widget.lang, 'Samples', 'नमूने', 'नमुने'), '$sample', _accent),
+                _plStat(
+                    trLang(widget.lang, 'Avg/km', 'औसत/किमी', 'सरासरी/किमी'),
+                    '₹${((numOf(overall, ['avgPerKmPaisa']) ?? 0) / 100).round()}',
+                    const Color(0xFF047857)),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '${trLang(widget.lang, 'Range', 'रेंज', 'रेंज')}: ₹${((numOf(overall, ['minPerKmPaisa']) ?? 0) / 100).round()}–₹${((numOf(overall, ['maxPerKmPaisa']) ?? 0) / 100).round()} /km',
+              style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF64748B)),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildLoadBoardList() {
+    return [
+      if (_myBids.isNotEmpty) ...[
+        for (final bid in _myBids) _buildMyBidCard(bid),
+        const SizedBox(height: 4),
+      ],
+      if (_loads.isEmpty)
+        farmerEmptyState(
+          Icons.local_shipping_outlined,
+          trLang(widget.lang, 'No loads on the board', 'बोर्ड पर कोई लोड नहीं',
+              'बोर्डवर कोणताही लोड नाही'),
+          trLang(
+            widget.lang,
+            'New transport requirements from farmers will appear here for bidding.',
+            'किसानों की नई परिवहन माँगें बोली के लिए यहाँ दिखेंगी।',
+            'शेतकऱ्यांच्या नवीन वाहतूक मागण्या बोलीसाठी येथे दिसतील.',
+          ),
+          _accent,
+        )
+      else
+        ..._loads.map((load) => _buildLoadCard(load)),
+    ];
   }
 
   Widget _buildLoadCard(Map<String, dynamic> load) {
@@ -303,7 +514,7 @@ class _TransporterDashboardPageState extends State<TransporterDashboardPage> {
               onPressed: _busyId == id ? null : () => _showBidDialog(load),
               icon: const Icon(Icons.gavel_rounded, size: 16),
               label: Text(
-                trLang(widget.lang, 'Bid fare', 'किराया बोली', 'भाडे बोली'),
+                trLang(widget.lang, 'Bid Now', 'बोली लगाएँ', 'बोली टाका'),
                 style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700),
               ),
             ),
@@ -411,7 +622,7 @@ class _TransporterDashboardPageState extends State<TransporterDashboardPage> {
                 controller: fareCtrl,
                 keyboardType: TextInputType.number,
                 decoration: farmerInputDeco(
-                  trLang(widget.lang, 'Your fare (₹)', 'आपका किराया (₹)', 'तुमचे भाडे (₹)'),
+                  trLang(widget.lang, 'Your Quoted Fare (₹)', 'आपका बोला गया किराया (₹)', 'तुमचे भाडे (₹)'),
                   icon: Icons.currency_rupee_rounded,
                 ),
               ),
@@ -420,7 +631,8 @@ class _TransporterDashboardPageState extends State<TransporterDashboardPage> {
                 DropdownButtonFormField<String>(
                   initialValue: vehicleId,
                   decoration: farmerInputDeco(
-                    trLang(widget.lang, 'Vehicle (optional)', 'वाहन (वैकल्पिक)', 'वाहन (ऐच्छिक)'),
+                    trLang(widget.lang, 'Vehicle (must be free on the pickup date)', 'वाहन (पिकअप तिथि पर मुक्त होना चाहिए)',
+                        'वाहन (पिकअप तारखेला मोकळे असावे)'),
                   ),
                   items: [
                     DropdownMenuItem(
@@ -437,7 +649,7 @@ class _TransporterDashboardPageState extends State<TransporterDashboardPage> {
               TextField(
                 controller: notesCtrl,
                 decoration: farmerInputDeco(
-                  trLang(widget.lang, 'Notes (optional)', 'टिप्पणी (वैकल्पिक)', 'टीप (ऐच्छिक)'),
+                  trLang(widget.lang, 'Note to farmer (optional)', 'किसान के लिए नोट (वैकल्पिक)', 'शेतकऱ्यासाठी टीप (ऐच्छिक)'),
                   hint: trLang(widget.lang, 'ETA, loading help…', 'ETA, लोडिंग सहायता…', 'ETA, लोडिंग मदत…'),
                 ),
               ),
@@ -478,8 +690,8 @@ class _TransporterDashboardPageState extends State<TransporterDashboardPage> {
                         if (mounted) {
                           farmerToast(
                             context,
-                            trLang(widget.lang, 'Bid placed on load $id.', 'लोड $id पर बोली लगी।',
-                                'लोड $id वर बोली लागली.'),
+                            trLang(widget.lang, 'Application sent to the farmer', 'किसान को आवेदन भेजा गया',
+                                'शेतकऱ्यास अर्ज पाठवला'),
                             _accent,
                           );
                         }
@@ -500,25 +712,31 @@ class _TransporterDashboardPageState extends State<TransporterDashboardPage> {
   }
 
   // ==========================================
-  // TAB 1 — LIVE TRIPS
+  // TAB 1 — ACTIVE TRIPS (My Trips & Bookings)
   // ==========================================
-  Widget _buildLiveTrips() {
-    if (_trips.isEmpty) {
-      return farmerEmptyState(
-        Icons.alt_route_rounded,
-        trLang(widget.lang, 'No live trips', 'कोई लाइव ट्रिप नहीं', 'कोणतीही लाइव ट्रिप नाही'),
-        trLang(
-          widget.lang,
-          'Accepted bookings appear here with trip management actions.',
-          'स्वीकृत बुकिंग यहाँ ट्रिप प्रबंधन क्रियाओं के साथ दिखेगी।',
-          'स्वीकृत बुकिंग येथे ट्रिप व्यवस्थापन कृतींसह दिसेल.',
-        ),
-        _accent,
-      );
-    }
+  Widget _buildActiveTrips() {
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final trip in _trips) _buildTripCard(trip),
+        Text(
+          trLang(widget.lang, 'My Trips & Bookings', 'मेरी ट्रिप्स और बुकिंग्स', 'माझ्या ट्रिप्स व बुकिंग्ज'),
+          style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF334155)),
+        ),
+        const SizedBox(height: 8),
+        if (_trips.isEmpty)
+          farmerEmptyState(
+            Icons.alt_route_rounded,
+            trLang(widget.lang, 'No active trips', 'कोई सक्रिय ट्रिप नहीं', 'कोणतीही सक्रिय ट्रिप नाही'),
+            trLang(
+              widget.lang,
+              'Accepted bookings appear here with trip management actions.',
+              'स्वीकृत बुकिंग यहाँ ट्रिप प्रबंधन क्रियाओं के साथ दिखेगी।',
+              'स्वीकृत बुकिंग येथे ट्रिप व्यवस्थापन कृतींसह दिसेल.',
+            ),
+            _accent,
+          )
+        else
+          for (final trip in _trips) _buildTripCard(trip),
       ],
     );
   }
@@ -564,7 +782,7 @@ class _TransporterDashboardPageState extends State<TransporterDashboardPage> {
             Align(
               alignment: Alignment.centerRight,
               child: Text(
-                trLang(widget.lang, 'Open trip detail →', 'ट्रिप विवरण खोलें →', 'ट्रिप तपशील उघडा →'),
+                trLang(widget.lang, 'Open Trip', 'ट्रिप खोलें', 'ट्रिप उघडा'),
                 style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700, color: _accent),
               ),
             ),
@@ -634,6 +852,7 @@ class _TransporterDashboardPageState extends State<TransporterDashboardPage> {
   Color _statusColor(String status) {
     switch (status.toLowerCase()) {
       case 'delivered':
+      case 'completed':
         return const Color(0xFF047857);
       case 'cancelled':
       case 'rejected':
@@ -641,6 +860,7 @@ class _TransporterDashboardPageState extends State<TransporterDashboardPage> {
       case 'in_transit':
       case 'picked_up':
       case 'on_the_way':
+      case 'assigned':
         return const Color(0xFF0288D1);
       default:
         return const Color(0xFFB45309);
@@ -658,26 +878,27 @@ class _TransporterDashboardPageState extends State<TransporterDashboardPage> {
   }
 
   // ==========================================
-  // TAB 2 — BILTY
+  // TAB 2 — BILTY GENERATOR
   // ==========================================
   Widget _buildBilty() {
-    if (_biltyTrips.isEmpty) {
+    if (_completedTrips.isEmpty) {
       return farmerEmptyState(
         Icons.receipt_long_outlined,
-        trLang(widget.lang, 'No consignment notes yet', 'अभी कोई बिल्टी नहीं',
-            'अजून कोणती बिल्टी नाही'),
+        trLang(widget.lang, 'No delivered/completed trips available for bilty generation.',
+            'बिल्टी के लिए कोई डिलीवर्ड/पूर्ण ट्रिप उपलब्ध नहीं।',
+            'बिल्टीसाठी कोणतीही डिलिव्हर/पूर्ण ट्रिप उपलब्ध नाही.'),
         trLang(
           widget.lang,
-          'Digital bilty (consignment notes) are generated for confirmed trips.',
-          'पक्की ट्रिपों के लिए डिजिटल बिल्टी बनती है।',
-          'निश्चित ट्रिपसाठी डिजिटल बिल्टी तयार होते.',
+          'Generate Bilty (Consignment Note) — confirmed deliveries appear here.',
+          'बिल्टी (कंसाइनमेंट नोट) बनाएँ — पक्की डिलीवरी यहाँ दिखेगी।',
+          'बिल्टी (कन्साइनमेंट नोट) तयार करा — निश्चित डिलिव्हरी येथे दिसेल.',
         ),
         _accent,
       );
     }
     return Column(
       children: [
-        for (final trip in _biltyTrips)
+        for (final trip in _completedTrips)
           farmerCard(
             child: Material(
               type: MaterialType.transparency,
@@ -699,8 +920,8 @@ class _TransporterDashboardPageState extends State<TransporterDashboardPage> {
                   overflow: TextOverflow.ellipsis,
                 ),
                 subtitle: Text(
-                  trLang(widget.lang, 'Tap to view digital bilty', 'डिजिटल बिल्टी देखने के लिए टैप करें',
-                      'डिजिटल बिल्टी पाहण्यासाठी टॅप करा'),
+                  trLang(widget.lang, 'Generate Bilty (Consignment Note)', 'बिल्टी बनाएँ (कंसाइनमेंट नोट)',
+                      'बिल्टी तयार करा (कन्साइनमेंट नोट)'),
                   style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF64748B)),
                 ),
                 trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF94A3B8)),
@@ -725,107 +946,89 @@ class _TransporterDashboardPageState extends State<TransporterDashboardPage> {
   // TAB 3 — TRIP P&L
   // ==========================================
   Widget _buildTripPnl() {
-    final dues = (numOf(_ledger, ['platformDuesPaisa']) ?? 0) / 100;
-    final compensation = (numOf(_ledger, ['compensationEarnedPaisa']) ?? 0) / 100;
-    final penalties = (numOf(_ledger, ['penaltiesChargedPaisa']) ?? 0) / 100;
-
+    final gross = _completedTrips.fold<num>(0, (sum, b) => sum + _bookingFare(b));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         farmerCard(
           borderColor: _accent.withValues(alpha: 0.25),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                trLang(widget.lang, 'Wallet & platform ledger', 'वॉलेट व प्लेटफ़ॉर्म लेजर',
-                    'वॉलेट व प्लॅटफॉर्म लेजर'),
-                style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF1E293B)),
+              Row(
+                children: [
+                  _plStat(trLang(widget.lang, 'Trips Completed', 'पूर्ण ट्रिप्स', 'पूर्ण झालेल्या ट्रिप्स'),
+                      '${_completedTrips.length}', const Color(0xFF1E293B)),
+                  _plStat(trLang(widget.lang, 'Gross Revenue', 'सकल आय', 'एकूण उत्पन्न'),
+                      '₹${gross.round()}', const Color(0xFF047857)),
+                ],
               ),
               const SizedBox(height: 10),
               Row(
                 children: [
-                  _plItem(trLang(widget.lang, 'Dues', 'बकाया', 'थकबाकी'), '₹${dues.round()}', const Color(0xFFB45309)),
-                  _plItem(trLang(widget.lang, 'Compensation', 'मुआवज़ा', 'भरपाई'), '₹${compensation.round()}', const Color(0xFF047857)),
-                  _plItem(trLang(widget.lang, 'Penalties', 'जुर्माना', 'दंड'), '₹${penalties.round()}', const Color(0xFFB91C1C)),
+                  _plStat(trLang(widget.lang, 'Platform Commission', 'प्लेटफ़ॉर्म कमीशन', 'प्लॅटफॉर्म कमिशन'),
+                      '₹0', const Color(0xFF1E293B)),
+                  _plStat(trLang(widget.lang, 'Est. Net Profit', 'अनुमानित शुद्ध लाभ', 'अंदाजे निव्वळ नफा'),
+                      '₹${gross.round()}', const Color(0xFF0288D1)),
                 ],
               ),
             ],
           ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 12),
         Text(
-          trLang(widget.lang, 'Per-trip P&L — open a trip to see fare vs expenses:',
-              'प्रति-ट्रिप लाभ-हानि — किराया बनाम खर्च देखने ट्रिप खोलें:',
-              'प्रति-ट्रिप नफा-तोटा — भाडे विरुद्ध खर्च पाहण्यासाठी ट्रिप उघडा:'),
-          style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF64748B)),
+          trLang(widget.lang, 'Completed Trips — Fare Record', 'पूर्ण ट्रिप्स — किराया रिकॉर्ड',
+              'पूर्ण ट्रिप्स — भाडे रेकॉर्ड'),
+          style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF334155)),
         ),
         const SizedBox(height: 8),
-        if (_biltyTrips.isEmpty)
+        if (_completedTrips.isEmpty)
           farmerEmptyState(
             Icons.calculate_outlined,
-            trLang(widget.lang, 'No trips to analyse', 'विश्लेषण के लिए कोई ट्रिप नहीं',
-                'विश्लेषणासाठी कोणतीही ट्रिप नाही'),
-            trLang(widget.lang, 'Trip profit & loss appears once a trip is accepted.',
-                'ट्रिप स्वीकार होते ही लाभ-हानि दिखेगी।', 'ट्रिप स्वीकार झाल्यावर नफा-तोटा दिसेल.'),
+            trLang(widget.lang, 'No completed trips yet', 'अभी कोई पूर्ण ट्रिप नहीं',
+                'अजून कोणतीही पूर्ण ट्रिप नाही'),
+            trLang(widget.lang, 'Completed trips appear here with their fare record.',
+                'पूर्ण ट्रिप्स यहाँ अपने किराया रिकॉर्ड के साथ दिखेंगी।',
+                'पूर्ण ट्रिप्स त्यांच्या भाडे रेकॉर्डसह येथे दिसतील.'),
             _accent,
           )
         else
-          ..._biltyTrips.map((trip) => farmerCard(
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE1F5FE),
-                        borderRadius: BorderRadius.circular(10),
+          for (final trip in _completedTrips)
+            farmerCard(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${strOf(trip, ['pickup', 'pickupLocation', 'from'])} ➔ ${strOf(trip, ['drop', 'dropLocation', 'to'])}',
+                            style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF1E293B)),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            trLang(widget.lang, 'Fare collected directly from the farmer · platform fee ₹0',
+                                'किराया सीधे किसान से प्राप्त · प्लेटफ़ॉर्म शुल्क ₹0',
+                                'भाडे थेट शेतकऱ्याकडून मिळाले · प्लॅटफॉर्म शुल्क ₹0'),
+                            style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF64748B)),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
                       ),
-                      child: const Icon(Icons.calculate_rounded, color: _accent, size: 20),
                     ),
-                    title: Text(
-                      '${strOf(trip, ['pickup', 'pickupLocation', 'from'])} ➔ ${strOf(trip, ['drop', 'dropLocation', 'to'])}',
-                      style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w700, color: const Color(0xFF1E293B)),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    Text(
+                      '₹${_bookingFare(trip).round()}',
+                      style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF047857)),
                     ),
-                    subtitle: Text(
-                      '${trLang(widget.lang, 'Fare', 'किराया', 'भाडे')}: ₹${(numOf(trip, ['fareRupees', 'agreedFare', 'fare', 'quotedFare']) ?? 0).round()} · ${strOf(trip, ['status'], '')}',
-                      style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF64748B)),
-                    ),
-                    trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF94A3B8)),
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => TransporterTripDetailPage(
-                          bookingId: strOf(trip, ['id', 'bookingId']),
-                          lang: widget.lang,
-                          initialTab: 2,
-                        ),
-                      ),
-                    ).then((_) => _load()),
-                  ),
+                  ],
                 ),
-              )),
+              ),
+            ),
       ],
-    );
-  }
-
-  Widget _plItem(String label, String value, Color color) {
-    return Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF94A3B8))),
-          const SizedBox(height: 3),
-          Text(value,
-              style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: color),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis),
-        ],
-      ),
     );
   }
 
@@ -840,5 +1043,166 @@ class _TransporterDashboardPageState extends State<TransporterDashboardPage> {
     } finally {
       if (mounted) setState(() => _busyId = null);
     }
+  }
+}
+
+/// Fare Estimate card (web TransporterHome): vehicle type from the rate card
+/// catalog + distance (km) → POST /v1/transport/fare-estimate → Total.
+class _FareEstimateCard extends StatefulWidget {
+  final Color accent;
+  final String lang;
+  final List<Map<String, dynamic>> catalog;
+  final String? busyId;
+
+  const _FareEstimateCard({required this.accent, required this.lang, required this.catalog, this.busyId});
+
+  @override
+  State<_FareEstimateCard> createState() => _FareEstimateCardState();
+}
+
+class _FareEstimateCardState extends State<_FareEstimateCard> {
+  final _distanceCtrl = TextEditingController(text: '100');
+  String? _vehicleType;
+  bool _busy = false;
+  Map<String, dynamic>? _result;
+  String? _error;
+
+  String _t(String en, String hi, String mr) =>
+      widget.lang == 'hi' ? hi : widget.lang == 'mr' ? mr : en;
+
+  @override
+  void dispose() {
+    _distanceCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _estimate() async {
+    final km = num.tryParse(_distanceCtrl.text.trim());
+    if (_vehicleType == null || _vehicleType!.isEmpty || km == null || km <= 0) {
+      setState(() => _error = _t('Select a vehicle type and enter the distance.',
+          'वाहन प्रकार चुनें और दूरी दर्ज करें।', 'वाहन प्रकार निवडा आणि अंतर टाका.'));
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final result = await ApiService.estimateTransportFare(_vehicleType!, km);
+      if (mounted) setState(() => _result = result);
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = widget.accent;
+    final types = widget.catalog
+        .map((v) => strOf(v, ['type', 'vehicleType']).trim())
+        .where((t) => t.isNotEmpty)
+        .toSet()
+        .toList();
+
+    return farmerCard(
+      borderColor: accent.withValues(alpha: 0.25),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.calculate_outlined, size: 15, color: accent),
+              const SizedBox(width: 6),
+              Text(
+                _t('Fare Estimate', 'किराया अनुमान', 'भाडे अंदाज'),
+                style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w800, color: const Color(0xFF1E293B)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (types.isEmpty)
+            Text(
+              _t('No vehicle types on the rate card', 'दर कार्ड पर कोई वाहन प्रकार नहीं',
+                  'दर कार्डवर कोणतेही वाहन प्रकार नाही'),
+              style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF94A3B8)),
+            )
+          else ...[
+            DropdownButtonFormField<String>(
+              initialValue: _vehicleType,
+              decoration: farmerInputDeco(_t('Vehicle type', 'वाहन प्रकार', 'वाहन प्रकार')),
+              items: [
+                for (final t in types)
+                  DropdownMenuItem(value: t, child: Text(t, style: GoogleFonts.inter(fontSize: 12))),
+              ],
+              onChanged: (v) => setState(() => _vehicleType = v),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _distanceCtrl,
+              keyboardType: TextInputType.number,
+              decoration: farmerInputDeco(
+                _t('Distance (km)', 'दूरी (किमी)', 'अंतर (किमी)'),
+                icon: Icons.route_rounded,
+              ),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: accent,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                ),
+                onPressed: _busy ? null : _estimate,
+                icon: _busy
+                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Icon(Icons.currency_rupee_rounded, size: 16),
+                label: Text(
+                  _t('Estimate Fare', 'किराया अनुमान लगाएँ', 'भाडे अंदाज करा'),
+                  style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+          ],
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Text(_error!, style: GoogleFonts.inter(fontSize: 11, color: Colors.red.shade700)),
+          ],
+          if (_result != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFE1F5FE),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${_t('Total', 'कुल', 'एकूण')}: ₹${(numOf(_result!, ['totalFare']) ?? 0).round()}',
+                    style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w800, color: const Color(0xFF01579B)),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    [
+                      '${_t('Base', 'बेस', 'बेस')}: ₹${(numOf(_result!, ['baseFare']) ?? 0).round()}',
+                      '${_t('Distance', 'दूरी', 'अंतर')}: ₹${(numOf(_result!, ['distanceFare']) ?? 0).round()}',
+                      '${_t('Labour', 'मज़दूरी', 'मजुरी')}: ₹${(numOf(_result!, ['loadingLabor']) ?? 0).round()}',
+                      '${_t('Toll', 'टोल', 'टोल')}: ₹${(numOf(_result!, ['tollEstimate']) ?? 0).round()}',
+                    ].join(' · '),
+                    style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF01579B)),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }

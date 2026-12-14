@@ -2,13 +2,13 @@
 
 Asserts on the landlord console pages (dev routes render lang=mr):
   1. Dashboard — land summary tiles, profit dashboard card, dues degrade
-  2. Post Land Request — listings board, new-listing form, live rent
-     price-suggestion; create is KYC-gated server-side (demo landlord)
-     → verbatim KYC message (same server truth as the farmer side, docs/02)
-  3. Land Verification — listing picker (empty state on demo account),
-     live 7/12 record search with real records
-  4. Requirement Requests — tabs + verbatim empty states
-  5. My Connections — leads by-status chips + empty state
+  2. Post Land Request — listings board, the Add Land sheet (web field set),
+     live rent price-suggestion; create is KYC-gated server-side (demo
+     landlord) → verbatim KYC message (same server truth as the farmer side,
+     docs/02)
+  3. Requirement Requests — tabs + verbatim empty states
+  4. My Connections — leads by-status chips + empty state
+  (Land Verification removed 2026-12-14 — web routed extra, not a menu item)
 
 Run:  python3 test_farm_landlord.py   (needs the app on :8085)
 """
@@ -125,18 +125,28 @@ def main():
         check('analytics 402 degrades (no crash)', 'undef' not in t.lower())
 
         print('2. Post Land Request ...')
+        # Taller viewport for this section: the Add Land sheet is a long
+        # scrollable bottom sheet, and Flutter web only paints/semantics-
+        # exposes the visible slice of the canvas text.
+        page.set_viewport_size({'width': 412, 'height': 1600})
         txt, ok = goto(page, '/landlord-listings', 'जमीन विनंती')
         check('page title', ok or 'Post Land Request' in txt)
-        wait_any(page, ['अजून लिस्टिंग नाहीत', 'नवीन लिस्टिंग'], 12)
+        wait_any(page, ['अजून लिस्टिंग नाहीत', 'जमीन जोडा'], 12)
         t = body_text(page)
         check('empty state', 'अजून लिस्टिंग नाहीत' in t or 'No listings yet' in t)
-        check('new listing button', 'नवीन लिस्टिंग' in t or 'New Listing' in t)
-        if tap_when(page, 'नवीन लिस्टिंग') or tap_when(page, 'New Listing'):
+        check('add land button', 'जमीन जोडा' in t or 'Add Land' in t)
+        if tap_when(page, 'जमीन जोडा') or tap_when(page, 'Add Land'):
             wait_text(page, 'गाव *', 8)
             enable_semantics(page)
             t = body_text(page)
+            # The sheet is viewport-height and scrollable: only the visible
+            # portion renders text, so check the top fields first, then fill
+            # village/acres (auto-scrolls) and check the lower fields.
             check('form fields (village/district/acres/rent)',
                   'गाव *' in t and 'जिल्हा *' in t and 'क्षेत्र (एकर) *' in t and 'अपेक्षित भाडे' in t)
+            check('add land web fields (water type/rent unit/available from/survey-gat)',
+                  'पाण्याचा प्रकार' in t and 'प्रति एकर / वर्ष' in t
+                  and 'उपलब्ध तारीख' in t and 'सर्वे/गाट क्र' in t)
             fill_field(page, 'गाव *', 'Dindori')
             fill_field(page, 'क्षेत्र (एकर) *', '3')
             if tap(page, 'बाजार डेटामधून भाडे सुचवा') or tap(page, 'Suggest rent'):
@@ -152,7 +162,12 @@ def main():
             fill_field(page, 'अपेक्षित भाडे', '45000')
             page.wait_for_timeout(400)
             enable_semantics(page)
-            tapped = tap(page, 'लिस्टिंग पोस्ट करा') or tap(page, 'Post Listing')
+            t = body_text(page)
+            check('add land optional fields (durations/crops/photo)',
+                  'किमान कालावधी' in t and 'कमाल कालावधी' in t
+                  and 'अनुमत पिके' in t and 'फार्म लँड फोटो' in t)
+            tapped = (tap(page, 'जमीन नोंदवा') or tap(page, 'भूमि सूचीबद्ध करें')
+                      or tap(page, 'List Land'))
             if not tapped:
                 print('   DEBUG: save tap missed; buttons:', page.locator('[role="button"]').count())
             if tapped:
@@ -172,30 +187,14 @@ def main():
             page.wait_for_timeout(500)
         else:
             for n in ['form fields (village/district/acres/rent)',
+                      'add land web fields (water type/rent unit/available from/survey-gat)',
+                      'add land optional fields (durations/crops/photo)',
                       'price suggestion responds (live GET)',
                       'create is gated (verbatim server message)']:
                 check(n, False)
 
-        print('3. Land Verification ...')
-        txt, ok = goto(page, '/landlord-verification', 'पडताळणी')
-        check('page title', ok or 'Land Verification' in txt)
-        t = body_text(page)
-        check('step 1 choose listing', 'Listing' in t or 'लिस्टिंग' in t)
-        check('empty listing picker (demo account)', 'अजून लिस्टिंग नाहीत' in t or 'No listings yet' in t)
-        filled = fill_field(page, 'गाट क्र', 'Pimpalgaon')
-        if not filled:
-            print('   DEBUG: record search fill failed')
-        if filled and (tap(page, 'शोधा') or tap(page, 'Search')):
-            wait_any(page, ['गाट', 'Gat'], 10)
-            enable_semantics(page)
-            t = body_text(page)
-            if not (('गाट' in t or 'Gat' in t) and 'Pimpalgaon' in t):
-                print('   DEBUG 7/12 text tail:', t[-300:])
-            check('7/12 search returns real records', ('गाट' in t or 'Gat' in t) and 'Pimpalgaon' in t)
-        else:
-            check('7/12 search returns real records', False)
-
-        print('4. Requirement Requests ...')
+        page.set_viewport_size({'width': 412, 'height': 892})
+        print('3. Requirement Requests ...')
         txt, ok = goto(page, '/landlord-requests', 'मागणी विनंत्या')
         check('page title', ok or 'Requirement Requests' in txt)
         wait_any(page, ['लीज विनंत्या', 'लीज़ अनुरोध'], 12)
@@ -212,7 +211,7 @@ def main():
         else:
             check('requirements tab + empty state', False)
 
-        print('5. My Connections ...')
+        print('4. My Connections ...')
         txt, ok = goto(page, '/landlord-connections', 'माझे संपर्क')
         check('page title', ok or 'My Connections' in txt)
         wait_any(page, ['स्थितीनुसार लीड्स'], 12)

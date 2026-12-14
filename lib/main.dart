@@ -29,10 +29,7 @@ import 'screens/ecosystem/saved_following_page.dart';
 import 'screens/ecosystem/tree_plantation_page.dart';
 import 'screens/agri_market_seller/ams_coupons_page.dart';
 import 'screens/agri_market_seller/ams_dashboard_page.dart';
-import 'screens/agri_market_seller/ams_earnings_page.dart';
 import 'screens/agri_market_seller/ams_enquiries_page.dart';
-import 'screens/agri_market_seller/ams_insights_page.dart';
-import 'screens/landlord/land_verification_page.dart';
 import 'screens/landlord/landlord_dashboard_page.dart';
 import 'screens/landlord/my_connections_page.dart';
 import 'screens/landlord/post_land_request_page.dart';
@@ -71,8 +68,6 @@ import 'screens/instructor/teacher_chat_rooms_page.dart';
 import 'screens/agri_market_seller/ams_orders_page.dart';
 import 'screens/agri_market_seller/ams_products_page.dart';
 import 'screens/agri_market_seller/ams_quotations_page.dart';
-import 'screens/agri_market_seller/ams_reports_page.dart';
-import 'screens/agri_market_seller/ams_reviews_page.dart';
 import 'screens/agri_market_seller/ams_shop_profile_page.dart';
 import 'screens/agri_market_seller/ams_stock_page.dart';
 import 'screens/woman_hub/enterprise_income_page.dart';
@@ -210,22 +205,12 @@ class AgrovercityApp extends StatelessWidget {
         return const AmsQuotationsPage(lang: 'mr');
       case '/ams-coupons':
         return const AmsCouponsPage(lang: 'mr');
-      case '/ams-earnings':
-        return const AmsEarningsPage(lang: 'mr');
-      case '/ams-reviews':
-        return const AmsReviewsPage(lang: 'mr');
-      case '/ams-reports':
-        return const AmsReportsPage(lang: 'mr');
-      case '/ams-insights':
-        return const AmsInsightsPage(lang: 'mr');
       case '/landlord':
       case '/landlord-dashboard':
         return const LandlordDashboardPage(lang: 'mr');
       case '/landlord-listings':
       case '/landlord-listings-manage':
         return const PostLandRequestPage(lang: 'mr');
-      case '/landlord-verification':
-        return const LandVerificationPage(lang: 'mr');
       case '/landlord-requests':
         return const RequirementRequestsPage(lang: 'mr');
       case '/landlord-connections':

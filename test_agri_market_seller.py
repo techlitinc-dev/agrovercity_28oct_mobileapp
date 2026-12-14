@@ -12,7 +12,6 @@ Live CRUD cycles against /v1/agri-market-seller/* + /v1/my-products:
   6. Enquiries — search/date filters + empty state
   7. Quotations — New quotation (live POST) → listed with number + status
   8. Coupons — create coupon (live POST) + product offer pricing (live PUT)
-  9. Earnings / Reviews / Reports / Insights — tiles + verbatim empty states
 
 Run:  python3 test_agri_market_seller.py   (needs the app on :8085)
 """
@@ -297,38 +296,7 @@ def main():
         else:
             check('product deleted (live DELETE)', False)
 
-        print('9. Earnings / Reviews / Reports / Insights ...')
-        txt, ok = goto(page, '/ams-earnings', 'कमाई')
-        t = body_text(page)
-        check('earnings tiles (Sales revenue / Commission / Net payout)',
-              ('विक्री महसूल' in t or 'Sales revenue' in t) and ('कमिशन' in t or 'Commission' in t)
-              and ('नेट पेआउट' in t or 'Net payout' in t))
-        check('payout history section', 'पेआउट इतिहास' in t or 'Payout history' in t)
-
-        txt, ok = goto(page, '/ams-reviews', 'आढावे')
-        check('reviews empty state (web verbatim)',
-              'अजून सत्यापित-खरेदी आढावे नाहीत' in body_text(page)
-              or 'No verified-purchase reviews yet' in body_text(page))
-
-        txt, ok = goto(page, '/ams-reports', 'अहवाल')
-        t = body_text(page)
-        check('reports tiles (Revenue/Discounts/Cancellations/Returns)',
-              ('सूट' in t or 'Discounts' in t) and ('रद्दकरणे' in t or 'Cancellations' in t)
-              and ('परतावे' in t or 'Returns' in t))
-        check('reports empty or data sections',
-              'अजून विक्री नाही' in t or 'No sales yet' in t or 'टॉप प्रोडक्ट' in t or 'Top products' in t)
-
-        txt, ok = goto(page, '/ams-insights', 'इनसाइट्स')
-        t = body_text(page)
-        check('insights sections (forecast/pricing/sales)',
-              ('डिमांड अंदाज' in t or 'Demand forecast' in t)
-              and ('प्राइसिंग सूचना' in t or 'Pricing suggestions' in t)
-              and ('विक्री इनसाइट्स' in t or 'Sales insights' in t))
-        check('forecast unlock note (web verbatim)',
-              'डिमांड अंदाज अनलॉक करण्यासाठी' in t or 'Sell for a month to unlock' in t
-              or 'डेटा नाही' in t)
-
-        print('10. Page errors ...')
+        print('9. Page errors ...')
         check('no JS page errors', len(errors) == 0)
         if errors:
             print('   errors:', errors[:3])

@@ -1,19 +1,18 @@
 // ==========================================================================
 // AGRI MARKET SELLER ROUTER (docs/04) — maps the persona-menu tiles to the
 // dedicated web-parity pages. Returns true when handled.
+// (Earnings / Reviews / Reports / Insights removed 2026-12-14 — routed
+// extras on the web, not sidebar items; the app now mirrors the 8-item
+// "Agri Market Seller" menu exactly.)
 // ==========================================================================
 
 import 'package:flutter/material.dart';
 import 'ams_coupons_page.dart';
 import 'ams_dashboard_page.dart';
-import 'ams_earnings_page.dart';
 import 'ams_enquiries_page.dart';
-import 'ams_insights_page.dart';
 import 'ams_orders_page.dart';
 import 'ams_products_page.dart';
 import 'ams_quotations_page.dart';
-import 'ams_reports_page.dart';
-import 'ams_reviews_page.dart';
 import 'ams_shop_profile_page.dart';
 import 'ams_stock_page.dart';
 
@@ -27,10 +26,6 @@ bool openAmsFeature(BuildContext context, String tileTitle, {String lang = 'mr'}
     'Enquiry Management' => AmsEnquiriesPage(lang: lang),
     'Quotation Management' => AmsQuotationsPage(lang: lang),
     'Offers & Discounts' => AmsCouponsPage(lang: lang),
-    'Earnings' => AmsEarningsPage(lang: lang),
-    'Reviews' => AmsReviewsPage(lang: lang),
-    'Reports' => AmsReportsPage(lang: lang),
-    'Insights' => AmsInsightsPage(lang: lang),
     _ => null,
   };
   if (page == null) return false;

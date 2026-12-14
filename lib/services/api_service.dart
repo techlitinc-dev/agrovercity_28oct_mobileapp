@@ -2698,16 +2698,8 @@ class ApiService {
   }
 
   // ==========================================
-  // 16. ALL SERVICES SUITE (65.20.92.22:8000)
+  // FARMER MODULE — dashboard, my crops, lots (docs/02)
   // ==========================================
-
-  // In-memory store for newly created lots during session
-  static final List<Map<String, dynamic>> _localCreatedLots = [];
-
-  // In-memory store for user crops
-  static final List<Map<String, dynamic>> _localUserCrops = [];
-
-  /// 1. Farmer Cockpit (/v1/users/me/dashboard/farmer, /v1/dashboard/home)
   static Future<Map<String, dynamic>> getFarmerCockpitData() async {
     final token = await ensureAuth();
     Map<String, dynamic> dashboardFarmer = {};
@@ -2762,46 +2754,129 @@ class ApiService {
       }
     } catch (_) {}
 
-    // Server crops + crops the user added in this session only.
-    return [..._localUserCrops, ...serverCrops];
+    // Server crops only — no fabricated local crops (a failed add must
+    // surface as an error, not pretend success). Soft-deleted cycles
+    // (status deleted/removed via the farmer-side delete) stay in the
+    // backend for audit but are hidden here.
+    const hiddenStatuses = {'deleted', 'removed'};
+    final visible = serverCrops
+        .where((c) => !hiddenStatuses.contains((c['status'] ?? '').toString().toLowerCase()))
+        .toList();
+    // Collapse case-split duplicates: the crop_cycle id is a case-sensitive
+    // userId_crop_season composite, so historical rows for one physical crop
+    // can exist as both "user_Onion_Rabi" and "user_Onion_rabi" (server
+    // auto-detect capitalizes; explicit adds lowercase). Dedupe by
+    // normalized crop+season, keeping the newest row (docs/02).
+    final byKey = <String, Map<String, dynamic>>{};
+    for (final c in visible) {
+      final key =
+          '${(c['crop'] ?? c['name'] ?? '').toString().trim().toLowerCase()}|'
+          '${(c['season'] ?? '').toString().trim().toLowerCase()}';
+      final existing = byKey[key];
+      if (existing == null) {
+        byKey[key] = c;
+      } else {
+        final existingTs = DateTime.tryParse(
+                (existing['updatedAt'] ?? existing['createdAt'] ?? '').toString()) ??
+            DateTime.fromMillisecondsSinceEpoch(0);
+        final ts = DateTime.tryParse(
+                (c['updatedAt'] ?? c['createdAt'] ?? '').toString()) ??
+            DateTime.fromMillisecondsSinceEpoch(0);
+        if (ts.isAfter(existingTs)) byKey[key] = c;
+      }
+    }
+    return byKey.values.toList();
   }
 
   /// Add a new crop to My Crops
+  /// POST /v1/advisory/crop-plan/confirm (CropPlanConfirmIn: crop + district
+  /// required). NB: POST /v1/farmer/crops is GET-only upstream (405) — the
+  /// website flow and the AI Crop Plan page (12e) both create cycles through
+  /// the confirm endpoint; the created cycle appears in GET /v1/farmer/crops
+  /// and in the admin panel (GET /v1/admin/crop-cycles). Throws
+  /// [ApiException] with the server's verbatim message on failure.
   static Future<Map<String, dynamic>> addMyCropCycle(Map<String, dynamic> cropData) async {
     final token = await ensureAuth();
-    try {
-      await http.post(
-        Uri.parse('$baseUrl/v1/farmer/crops'),
+    String district = (cropData['district'] ?? '').toString().trim();
+    if (district.isEmpty) {
+      final me = await http.get(
+        Uri.parse('$baseUrl/v1/users/me'),
         headers: {..._headers, 'Authorization': 'Bearer $token'},
-        body: jsonEncode(cropData),
-      );
-    } catch (_) {}
+      ).timeout(const Duration(seconds: 8));
+      if (me.statusCode == 200) {
+        final data = jsonDecode(me.body);
+        if (data is Map) {
+          district = (data['district'] ?? data['profile']?['district'] ?? '').toString().trim();
+        }
+      }
+    }
+    final crop = (cropData['name'] ?? '').toString().trim();
+    if (crop.isEmpty) {
+      throw ApiException('Crop name is required.');
+    }
+    if (district.isEmpty) {
+      throw ApiException('District is required to add a crop.');
+    }
+    final planDetails = <String, dynamic>{};
+    if ((cropData['variety'] ?? '').toString().trim().isNotEmpty) {
+      planDetails['variety'] = cropData['variety'].toString().trim();
+    }
+    if (cropData['acres'] != null) {
+      planDetails['acres'] = cropData['acres'];
+    }
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/v1/advisory/crop-plan/confirm'),
+        headers: {..._headers, 'Authorization': 'Bearer $token'},
+        body: jsonEncode({
+          'crop': crop,
+          'district': district,
+          if ((cropData['season'] ?? '').toString().trim().isNotEmpty)
+            // Lowercase — the server's crop_cycle id is a case-sensitive
+            // userId_crop_season composite; a capitalized auto-detected
+            // season ("Rabi") would split one physical crop into two rows
+            // ("user_Onion_Rabi" + "user_Onion_rabi"). See docs/02.
+            'season': cropData['season'].toString().trim().toLowerCase(),
+          if ((cropData['plannedDate'] ?? '').toString().trim().isNotEmpty)
+            'plannedDate': cropData['plannedDate'].toString().trim(),
+          if (planDetails.isNotEmpty) 'planDetails': planDetails,
+        }),
+      ).timeout(const Duration(seconds: 15));
+      final data = jsonDecode(res.body);
+      if (res.statusCode == 200 && data is Map) {
+        return Map<String, dynamic>.from(data);
+      }
+      throw _parseError(data, res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not add the crop — please try again');
+    }
+  }
 
-    final newCrop = {
-      'id': 'crop_${DateTime.now().millisecondsSinceEpoch}',
-      'name': cropData['name'] ?? 'New Crop',
-      'nameMr': cropData['nameMr'] ?? cropData['name'] ?? 'नवीन पीक',
-      'variety': cropData['variety'] ?? 'Hybrid High-Yield',
-      'acres': (cropData['acres'] as num?)?.toDouble() ?? 1.0,
-      'sowingDate': 'Today',
-      'daysElapsed': 1,
-      'totalCycleDays': 90,
-      'progress': 0.05,
-      'stage': 'Germination & Sowing (पेरणी व उगवण)',
-      'stageMr': 'पेरणी व उगवण अवस्था',
-      'healthScore': 98,
-      'healthStatus': 'Optimal (उत्कृष्ट)',
-      'irrigationSchedule': 'Drip: Every 2 days',
-      'expectedHarvest': 'In 90 days',
-      'expectedYield': 'Estimated 120 Qtl',
-      'nextAction': 'First basal fertilizer application',
-      'nextActionMr': 'पहिला बेसल डोस द्या',
-      'colorHex': 0xFF2E7D32,
-      'icon': 'eco',
-    };
-
-    _localUserCrops.insert(0, newCrop);
-    return newCrop;
+  /// Delete a crop cycle from My Crops (soft delete).
+  /// `DELETE /v1/farmer/crops/{cycle_id}` is unsupported upstream (405 —
+  /// gapmodule0 gap #16; true deletion exists only admin-side via
+  /// `/v1/admin/crop-cycles/{id}` + X-Audit-Reason), so the farmer-side delete
+  /// marks the cycle `status: "deleted"` via PATCH. `getMyCropsData` filters
+  /// deleted/removed cycles, hiding them from the app; the admin panel keeps
+  /// the row with the deleted status for audit. Throws [ApiException] with the
+  /// server's verbatim message on failure.
+  static Future<void> deleteMyCropCycle(String cycleId) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http.patch(
+        Uri.parse('$baseUrl/v1/farmer/crops/${Uri.encodeComponent(cycleId)}'),
+        headers: {..._headers, 'Authorization': 'Bearer $token'},
+        body: jsonEncode({'status': 'deleted'}),
+      ).timeout(const Duration(seconds: 15));
+      if (res.statusCode == 200) return;
+      throw _parseError(jsonDecode(res.body), res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not delete the crop — please try again');
+    }
   }
 
   /// 4. AI Crop Doctor (web `/farmer/crop-doctor` parity — docs/02)
@@ -2929,7 +3004,7 @@ class ApiService {
       }
     } catch (_) {}
 
-    return [..._localCreatedLots, ...serverLots];
+    return serverLots;
   }
 
   /// Create Produce Lot for certified vyaparis
@@ -5659,17 +5734,6 @@ class ApiService {
     }
   }
 
-  /// L11. Submit land documents — POST …/documents {urls: [...]}
-  static Future<void> submitLandDocuments(
-          String listingId, List<String> urls) async =>
-      _sendJson('POST', '/v1/land/listings/$listingId/documents', {'urls': urls});
-
-  /// L12. Verify land documents — POST …/verify-documents {approved, reason?}
-  static Future<void> verifyLandDocuments(String listingId,
-          {required bool approved, String? reason}) async =>
-      _sendJson('POST', '/v1/land/listings/$listingId/verify-documents',
-          {'approved': approved, if (reason != null && reason.isNotEmpty) 'reason': reason});
-
   /// L13. Farmer requirements board — GET /v1/land/requirements/browse
   /// Role-gated — degrades to [].
   static Future<List<Map<String, dynamic>>> getLandRequirementsBoard() async {
@@ -5946,6 +6010,68 @@ class ApiService {
     }
   }
 
+  /// T19. Vehicle rate card — GET /v1/transport/vehicles ({data:[{type,
+  /// baseFare, perKmRate, capacityTonnes}]}). Feeds the Fare Estimate
+  /// vehicle-type dropdown ("No vehicle types on the rate card" when empty)
+  /// and the Booking Requests "All vehicle types" filter.
+  static Future<List<Map<String, dynamic>>> getTransportVehicleCatalog() async {
+    try {
+      return _listOf(await _sendJson('GET', '$_transport/vehicles'), ['data', 'items', 'vehicles']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// T20. Fare estimate — POST /v1/transport/fare-estimate {vehicleType,
+  /// distanceKm} → {baseFare, distanceFare, totalFare, loadingLabor,
+  /// perishableSurcharge, tollEstimate, returnDiscount, …} (web TransporterHome
+  /// "Fare Estimate" → "Estimate Fare"). Throws ApiException (server message).
+  static Future<Map<String, dynamic>> estimateTransportFare(
+      String vehicleType, num distanceKm) async {
+    final d = await _sendJson('POST', '$_transport/fare-estimate',
+        {'vehicleType': vehicleType, 'distanceKm': distanceKm});
+    return d is Map ? Map<String, dynamic>.from(d) : {};
+  }
+
+  /// T21. Fare trends — GET /v1/transport/fare-trends
+  /// ({sampleSize, overall{count, avgPerKmPaisa, …}}; empty →
+  /// "No fare trend data for your routes yet.").
+  static Future<Map<String, dynamic>> getTransportFareTrends() async {
+    try {
+      final d = await _sendJson('GET', '$_transport/fare-trends');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// T22. Load templates — GET /v1/transport/load-templates.
+  static Future<List<Map<String, dynamic>>> getTransportLoadTemplates() async {
+    try {
+      return _listOf(await _sendJson('GET', '$_transport/load-templates'), ['data', 'items', 'templates']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// T23. Load template — POST /v1/transport/load-templates
+  /// (web JobInboxView "New Template": name, crop, pickupLocation,
+  /// dropLocation, quantityQuintals, targetFare, preferredVehicleType,
+  /// packaging (default "Gunny Bags"), notes?).
+  static Future<void> createTransportLoadTemplate(Map<String, dynamic> payload) async =>
+      _sendJson('POST', '$_transport/load-templates', payload);
+
+  /// T24. Load template — DELETE /v1/transport/load-templates/{id}.
+  static Future<void> deleteTransportLoadTemplate(String templateId) async =>
+      _sendJson('DELETE', '$_transport/load-templates/${Uri.encodeComponent(templateId)}');
+
+  /// T25. Load template repeat — POST /v1/transport/load-templates/{id}/repeat
+  /// {pickupDate?} → instantiates the lane as a fresh open load (web one-tap
+  /// "re-post"; the backend requires pickupDate — default tomorrow).
+  static Future<void> repeatTransportLoadTemplate(String templateId, {String? pickupDate}) async =>
+      _sendJson('POST', '$_transport/load-templates/${Uri.encodeComponent(templateId)}/repeat',
+          {'pickupDate': pickupDate ?? DateTime.now().add(const Duration(days: 1)).toIso8601String().substring(0, 10)});
+
   static Future<Map<String, dynamic>> openBookingChatRoom(String bookingId) async {
     final d = await _sendJson('POST', '/v1/chat/direct', {'bookingId': bookingId});
     return d is Map ? Map<String, dynamic>.from(d) : {};
@@ -6005,11 +6131,41 @@ class ApiService {
     }
   }
 
+  /// V4b. My buying requirements — GET /v1/demands?status=all
+  /// (web SellerHome/SellerDemandsManager `demands.list({status:"all"})`;
+  /// rows: {id, crop, variety, quantity, unit, qualityGrade, maxPrice,
+  /// deliveryLocation, neededBy, notes, status(open|closed|...), audience}).
+  static Future<List<Map<String, dynamic>>> listMyDemands({String status = 'all'}) async {
+    try {
+      return _listOf(await _sendJson('GET', '/v1/demands?status=$status'), ['data', 'items', 'demands']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// V4c. Post a Requirement — POST /v1/demands
+  /// (web payload: {crop, variety, quantity, unit:"quintal", qualityGrade,
+  /// maxPrice, deliveryLocation, neededBy, notes} — crop+quantity required).
+  static Future<void> createDemand(Map<String, dynamic> payload) async =>
+      _sendJson('POST', '/v1/demands', payload);
+
+  /// V4d. Close a requirement — POST /v1/demands/{id}/close.
+  static Future<void> closeDemand(String demandId) async =>
+      _sendJson('POST', '/v1/demands/$demandId/close');
+
   /// V5-V7. Find Produce — GET /v1/market/lots/browse (clean browse, no
   /// farmer-local merge), GET /v1/market/lots/{id}, GET .../offers.
-  static Future<List<Map<String, dynamic>>> browseMarketLots({int page = 1}) async {
+  /// Web SellerLotDiscoveryView filters: ?crop=&state= (chips + district/state).
+  static Future<List<Map<String, dynamic>>> browseMarketLots({
+    int page = 1,
+    String? crop,
+    String? state,
+  }) async {
     try {
-      return _listOf(await _sendJson('GET', '/v1/market/lots/browse?page=$page'),
+      final qs = <String>['page=$page'];
+      if (crop != null && crop.isNotEmpty && crop != 'All') qs.add('crop=$crop');
+      if (state != null && state.isNotEmpty) qs.add('state=${Uri.encodeQueryComponent(state)}');
+      return _listOf(await _sendJson('GET', '/v1/market/lots/browse?${qs.join('&')}'),
           ['data', 'items', 'lots']);
     } catch (_) {
       return [];
@@ -6052,23 +6208,6 @@ class ApiService {
       return [];
     }
   }
-
-  /// V11-V12. Buyer requirements — GET|POST /v1/broker/buyer-requirements
-  /// (POST {commodity, quantityQuintals, targetRate, location?, notes?});
-  /// POST .../{id}/respond.
-  static Future<List<Map<String, dynamic>>> getBuyerRequirements() async {
-    try {
-      return _listOf(await _sendJson('GET', '$_broker/buyer-requirements'), ['data', 'items', 'requirements']);
-    } catch (_) {
-      return [];
-    }
-  }
-
-  static Future<void> postBuyerRequirement(Map<String, dynamic> payload) async =>
-      _sendJson('POST', '$_broker/buyer-requirements', payload);
-
-  static Future<void> respondToBuyerRequirement(String requirementId, Map<String, dynamic> payload) async =>
-      _sendJson('POST', '$_broker/buyer-requirements/$requirementId/respond', payload);
 
   /// V13. Leads — GET|POST /v1/broker/leads; PUT|DELETE /v1/broker/leads/{id}.
   static Future<List<Map<String, dynamic>>> getVyapariLeads() async {
@@ -6878,49 +7017,6 @@ class ApiService {
     await _sendJson('POST', '$_ams/coupons', payload, ensureAmsAuth);
   }
 
-  /// AMS9. Earnings — GET /earnings
-  static Future<Map<String, dynamic>> getAmsEarnings() async {
-    try {
-      final d = await _sendJson('GET', '$_ams/earnings', null, ensureAmsAuth);
-      return d is Map ? Map<String, dynamic>.from(d) : {};
-    } catch (_) {
-      return {};
-    }
-  }
-
-  /// AMS10. Reviews — GET /reviews, POST /reviews/{id}/respond
-  static Future<List<Map<String, dynamic>>> getAmsReviews() async {
-    try {
-      return _listOf(await _sendJson('GET', '$_ams/reviews', null, ensureAmsAuth), ['items', 'data', 'reviews']);
-    } catch (_) {
-      return [];
-    }
-  }
-
-  static Future<void> respondAmsReview(String ratingId, String response) async {
-    await _sendJson('POST', '$_ams/reviews/$ratingId/respond', {'response': response}, ensureAmsAuth);
-  }
-
-  /// AMS11. Sales report — GET /reports/sales
-  static Future<Map<String, dynamic>> getAmsSalesReport() async {
-    try {
-      final d = await _sendJson('GET', '$_ams/reports/sales', null, ensureAmsAuth);
-      return d is Map ? Map<String, dynamic>.from(d) : {};
-    } catch (_) {
-      return {};
-    }
-  }
-
-  /// AMS12. Insights — GET /insights
-  static Future<Map<String, dynamic>> getAmsInsights() async {
-    try {
-      final d = await _sendJson('GET', '$_ams/insights', null, ensureAmsAuth);
-      return d is Map ? Map<String, dynamic>.from(d) : {};
-    } catch (_) {
-      return {};
-    }
-  }
-
   // ==========================================
   // FARMER PAGES — LEADS / DEMAND APPLICATIONS (docs/02)
   // ==========================================
@@ -7384,7 +7480,10 @@ class ApiService {
             body: jsonEncode({
               'crop': crop,
               'district': district,
-              if (season != null && season.isNotEmpty) 'season': season,
+              if (season != null && season.isNotEmpty)
+                // Lowercase for the case-sensitive crop_cycle id composite
+                // (the AI plan result echoes a capitalized season).
+                'season': season.trim().toLowerCase(),
               if (rationale != null && rationale.isNotEmpty) 'rationale': rationale,
               'planDetails': ?planDetails,
             }),

@@ -5,6 +5,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
+import '../../services/storage_service.dart';
 import '../../theme/app_colors.dart';
 import 'farmer_page_common.dart';
 
@@ -62,6 +63,91 @@ class _MyCropsPageState extends State<MyCropsPage> {
     }
   }
 
+  void _confirmDeleteCrop(Map<String, dynamic> crop) {
+    final cropName = widget.lang == 'mr'
+        ? strOf(crop, ['nameMr', 'name', 'cropName', 'crop'], '—')
+        : strOf(crop, ['name', 'cropName', 'crop'], '—');
+    final cycleId = strOf(crop, ['id', 'cycleId', 'cropCycleId']);
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          _t(en: 'Delete Crop?', hi: 'फसल हटाएँ?', mr: 'पीक हटवायचे?'),
+          style: GoogleFonts.inter(fontWeight: FontWeight.bold),
+        ),
+        content: Text(
+          _t(
+            en: '"$cropName" will be marked as deleted and removed from your list. The record stays with the admin for audit.',
+            hi: '"$cropName" को हटा दिया जाएगा और आपकी सूची से हटा दिया जाएगा। रिकॉर्ड ऑडिट हेतु एडमिन के पास रहेगा।',
+            mr: '"$cropName" हटवले जाईल आणि तुमच्या यादीतून काढले जाईल. ऑडिटसाठी नोंद प्रशासनाकडे राहील.',
+          ),
+          style: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFF475569)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(_t(en: 'Cancel', hi: 'रद्द', mr: 'रद्द करा')),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red.shade700,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () async {
+              Navigator.pop(ctx);
+              if (cycleId.isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(_t(
+                        en: 'Cannot delete this crop (no cycle id).',
+                        hi: 'यह फसल नहीं हटा सकते (साइकिल आईडी नहीं)।',
+                        mr: 'हे पीक हटवू शकत नाही (सायकल आयडी नाही).')),
+                    backgroundColor: Colors.red.shade700,
+                  ),
+                );
+                return;
+              }
+              try {
+                await ApiService.deleteMyCropCycle(cycleId);
+                await _loadCrops();
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(_t(
+                        en: 'Crop deleted.',
+                        hi: 'फसल हटा दी गई।',
+                        mr: 'पीक हटवले.',
+                      )),
+                      backgroundColor: AppColors.primaryGreen,
+                    ),
+                  );
+                }
+              } on ApiException catch (e) {
+                if (mounted) {
+                  final isRole = e.code == 'FORBIDDEN_ROLE';
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(isRole
+                          ? _t(
+                              en: 'My Crops is a Farmer feature — switch to your Farmer profile (Switch Persona) and try again.',
+                              hi: 'मेरी फसलें किसान सुविधा है — कृपया अपनी किसान प्रोफ़ाइल पर स्विच करें (स्विच परसोना) और पुनः प्रयास करें।',
+                              mr: 'माझी पिके ही शेतकरी सुविधा आहे — कृपया तुमच्या शेतकरी प्रोफाइलवर स्विच करा (स्विच परसोना) आणि पुन्हा प्रयत्न करा.',
+                            )
+                          : e.message),
+                      backgroundColor: Colors.red.shade700,
+                    ),
+                  );
+                }
+              }
+            },
+            child: Text(_t(en: 'Delete', hi: 'हटाएँ', mr: 'हटवा')),
+          ),
+        ],
+      ),
+    );
+  }
+
   String _t({required String en, required String hi, required String mr}) {
     if (widget.lang == 'hi') return hi;
     if (widget.lang == 'mr') return mr;
@@ -72,15 +158,25 @@ class _MyCropsPageState extends State<MyCropsPage> {
     final nameCtrl = TextEditingController(text: 'Pomegranate (डाळिंब - भगवा)');
     final acresCtrl = TextEditingController(text: '1.5');
     final varietyCtrl = TextEditingController(text: 'Bhagwa Super');
+    final districtCtrl = TextEditingController();
+    StorageService.getUser().then((u) {
+      if (u != null && (u.district ?? '').isNotEmpty && districtCtrl.text.isEmpty) {
+        districtCtrl.text = u.district!;
+      }
+    });
+    String season = '';
+    DateTime? plannedDate;
 
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
         title: Text(
           _t(en: 'Add New Crop Cycle', hi: 'नई फसल जोड़ें', mr: 'नवीन पीक नोंदवा'),
           style: GoogleFonts.inter(fontWeight: FontWeight.bold),
         ),
-        content: Column(
+        content: SingleChildScrollView(
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
@@ -104,7 +200,58 @@ class _MyCropsPageState extends State<MyCropsPage> {
                 labelText: _t(en: 'Acres Area', hi: 'क्षेत्र (एकड़)', mr: 'क्षेत्र (एकर)'),
               ),
             ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: districtCtrl,
+              decoration: InputDecoration(
+                labelText: _t(en: 'District *', hi: 'जिला *', mr: 'जिल्हा *'),
+              ),
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              initialValue: season.isEmpty ? null : season,
+              decoration: InputDecoration(
+                labelText: _t(en: 'Season (optional)', hi: 'मौसम (वैकल्पिक)', mr: 'हंगाम (ऐच्छिक)'),
+              ),
+              items: [
+                DropdownMenuItem(
+                  value: '',
+                  child: Text(_t(en: 'Auto-detect', hi: 'स्वतः पहचानें', mr: 'स्वयं ओळखा')),
+                ),
+                const DropdownMenuItem(value: 'kharif', child: Text('Kharif')),
+                const DropdownMenuItem(value: 'rabi', child: Text('Rabi')),
+                const DropdownMenuItem(value: 'zaid', child: Text('Zaid')),
+              ],
+              onChanged: (v) => setDlg(() => season = v ?? ''),
+            ),
+            const SizedBox(height: 8),
+            InkWell(
+              onTap: () async {
+                final picked = await showDatePicker(
+                  context: ctx,
+                  initialDate: plannedDate ?? DateTime.now(),
+                  firstDate: DateTime(2020),
+                  lastDate: DateTime.now().add(const Duration(days: 365)),
+                );
+                if (picked != null) setDlg(() => plannedDate = picked);
+              },
+              child: InputDecorator(
+                decoration: InputDecoration(
+                  labelText: _t(en: 'Planned Sowing Date (optional)', hi: 'बुवाई की नियोजित तिथि (वैकल्पिक)',
+                      mr: 'पेरणीची नियोजित तारीख (ऐच्छिक)'),
+                ),
+                child: Text(
+                  plannedDate == null
+                      ? _t(en: 'Tap to pick', hi: 'चुनने के लिए टैप करें', mr: 'निवडण्यासाठी टॅप करा')
+                      : '${plannedDate!.year}-${plannedDate!.month.toString().padLeft(2, '0')}-${plannedDate!.day.toString().padLeft(2, '0')}',
+                  style: GoogleFonts.inter(
+                    color: plannedDate == null ? Colors.grey : null,
+                  ),
+                ),
+              ),
+            ),
           ],
+        ),
         ),
         actions: [
           TextButton(
@@ -118,29 +265,65 @@ class _MyCropsPageState extends State<MyCropsPage> {
             ),
             onPressed: () async {
               Navigator.pop(ctx);
-              await ApiService.addMyCropCycle({
-                'name': nameCtrl.text,
-                'nameMr': nameCtrl.text,
-                'variety': varietyCtrl.text,
-                'acres': double.tryParse(acresCtrl.text) ?? 1.0,
-              });
-              await _loadCrops();
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(_t(
-                      en: 'Crop cycle added successfully!',
-                      hi: 'फसल सफलतापूर्वक जोड़ी गई!',
-                      mr: 'नवीन पीक यशस्वीपणे जोडले गेले!',
-                    )),
-                    backgroundColor: AppColors.primaryGreen,
-                  ),
-                );
+              try {
+                await ApiService.addMyCropCycle({
+                  'name': nameCtrl.text,
+                  'variety': varietyCtrl.text,
+                  'acres': double.tryParse(acresCtrl.text) ?? 1.0,
+                  'district': districtCtrl.text,
+                  // Always send an explicit lowercase season — "Auto-detect"
+                  // resolves here (same calendar rule as the web: Kharif
+                  // Jun–Oct, Zaid Mar–May, else Rabi). Omitting it makes the
+                  // server auto-detect with a capitalized season, and the
+                  // case-sensitive crop_cycle id then splits one physical
+                  // crop into two rows (user_Onion_Rabi + user_Onion_rabi).
+                  'season': season.isNotEmpty
+                      ? season
+                      : () {
+                          final m = DateTime.now().month;
+                          if (m >= 6 && m <= 10) return 'kharif';
+                          if (m >= 3 && m <= 5) return 'zaid';
+                          return 'rabi';
+                        }(),
+                  if (plannedDate != null)
+                    'plannedDate':
+                        '${plannedDate!.year}-${plannedDate!.month.toString().padLeft(2, '0')}-${plannedDate!.day.toString().padLeft(2, '0')}',
+                });
+                await _loadCrops();
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(_t(
+                        en: 'Crop cycle added successfully!',
+                        hi: 'फसल सफलतापूर्वक जोड़ी गई!',
+                        mr: 'नवीन पीक यशस्वीपणे जोडले गेले!',
+                      )),
+                      backgroundColor: AppColors.primaryGreen,
+                    ),
+                  );
+                }
+              } on ApiException catch (e) {
+                if (mounted) {
+                  final isRole = e.code == 'FORBIDDEN_ROLE';
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(isRole
+                          ? _t(
+                              en: 'My Crops is a Farmer feature — switch to your Farmer profile (Switch Persona) and try again.',
+                              hi: 'मेरी फसलें किसान सुविधा है — कृपया अपनी किसान प्रोफ़ाइल पर स्विच करें (स्विच परसोना) और पुनः प्रयास करें।',
+                              mr: 'माझी पिके ही शेतकरी सुविधा आहे — कृपया तुमच्या शेतकरी प्रोफाइलवर स्विच करा (स्विच परसोना) आणि पुन्हा प्रयत्न करा.',
+                            )
+                          : e.message),
+                      backgroundColor: Colors.red.shade700,
+                    ),
+                  );
+                }
               }
             },
             child: Text(_t(en: 'Save Crop', hi: 'सहेजें', mr: 'जतन करा')),
           ),
         ],
+        ),
       ),
     );
   }
@@ -297,6 +480,13 @@ class _MyCropsPageState extends State<MyCropsPage> {
                                   ),
                                 ),
                               ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              tooltip: _t(en: 'Delete crop', hi: 'फसल हटाएँ', mr: 'पीक हटवा'),
+                              icon: const Icon(Icons.delete_outline_rounded,
+                                  size: 18, color: Color(0xFF94A3B8)),
+                              onPressed: () => _confirmDeleteCrop(c),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 10),

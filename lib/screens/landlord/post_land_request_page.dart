@@ -1,16 +1,23 @@
 // ==========================================================================
 // LANDLORD PAGE (docs/05) — Post Land Request (land listings management)
-// Web parity: /landlord/listings — my listings cards (acres · village ·
-// ₹/acre/year · availability · Verified badge), create/edit form
-// (village*, district*, areaAcres*, expectedRentRupees* + soil / water /
-// irrigation / survey / tenure / notes), live rent price-suggestion helper
-// (GET /v1/land/price-suggestion — village required), delete with confirm.
+// Web parity: /landlord/listings (LandlordListingsView) — my listings cards
+// (acres · village · ₹/acre/year · availability · Verified badge) + the
+// "Add Land" sheet (Village*/District*/Taluka/State(Maharashtra)/Area(acres)*/
+// Water Type*(Irrigated|Rainfed)/Expected Rent(₹)*/Rent Unit*(Per acre|Total
+// per year)/Available From*/Survey-Gat No.(private)/Water Source/Soil/
+// Min-Max Duration/Permitted Crops/Farm Land Photo(optional)/Notes, submit
+// "List Land") → POST /v1/land/listings (LandListingIn — village, district,
+// areaAcres, expectedRentRupees required). Photo → POST /v1/uploads →
+// photos:[url]. Live rent price-suggestion helper kept. KYC-gated create
+// surfaces the verbatim server message (web: "Complete your identity
+// verification (KYC) to list farmland.").
 // ==========================================================================
 
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../services/api_service.dart';
 import '../farmer/farmer_page_common.dart';
 
@@ -127,9 +134,11 @@ class _PostLandRequestPageState extends State<PostLandRequestPage> {
   }
 
   void _openForm([Map<String, dynamic>? existing]) async {
-    final saved = await showDialog<bool>(
+    final saved = await showModalBottomSheet<bool>(
       context: context,
-      builder: (_) => _ListingFormDialog(lang: widget.lang, existing: existing),
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (_) => _AddLandSheet(lang: widget.lang, existing: existing),
     );
     if (saved == true) await _load();
   }
@@ -156,7 +165,7 @@ class _PostLandRequestPageState extends State<PostLandRequestPage> {
           OutlinedButton.icon(
             onPressed: () => _openForm(),
             icon: const Icon(Icons.add_rounded, size: 16),
-            label: Text(trLang(widget.lang, 'New Listing', 'नई लिस्टिंग', 'नवीन लिस्टिंग')),
+            label: Text(trLang(widget.lang, 'Add Land', 'भूमि जोड़ें', 'जमीन जोडा')),
             style: OutlinedButton.styleFrom(
               foregroundColor: _accent,
               side: const BorderSide(color: Color(0xFFB2DFDB)),
@@ -310,26 +319,36 @@ class _PostLandRequestPageState extends State<PostLandRequestPage> {
   }
 }
 
-class _ListingFormDialog extends StatefulWidget {
+class _AddLandSheet extends StatefulWidget {
   final String lang;
   final Map<String, dynamic>? existing;
-  const _ListingFormDialog({required this.lang, this.existing});
+  const _AddLandSheet({required this.lang, this.existing});
 
   @override
-  State<_ListingFormDialog> createState() => _ListingFormDialogState();
+  State<_AddLandSheet> createState() => _AddLandSheetState();
 }
 
-class _ListingFormDialogState extends State<_ListingFormDialog> {
+class _AddLandSheetState extends State<_AddLandSheet> {
   static const Color _accent = Color(0xFF00897B);
+
   final _villageCtrl = TextEditingController();
   final _districtCtrl = TextEditingController();
+  final _talukaCtrl = TextEditingController();
+  final _stateCtrl = TextEditingController(text: 'Maharashtra');
   final _acresCtrl = TextEditingController();
   final _rentCtrl = TextEditingController();
   final _surveyCtrl = TextEditingController();
-  final _soilCtrl = TextEditingController();
   final _waterCtrl = TextEditingController();
+  final _soilCtrl = TextEditingController();
+  final _minDurCtrl = TextEditingController();
+  final _maxDurCtrl = TextEditingController();
+  final _cropsCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
-  bool _irrigated = true;
+  String _waterType = 'Irrigated'; // Irrigated | Rainfed → irrigated bool
+  String _rentUnit = 'perAcrePerYear'; // perAcrePerYear | totalPerYear
+  DateTime? _availableFrom;
+  String _photoUrl = '';
+  bool _uploading = false;
   bool _saving = false;
   String? _error;
   Map<String, dynamic>? _suggestion;
@@ -344,13 +363,24 @@ class _ListingFormDialogState extends State<_ListingFormDialog> {
     if (e != null) {
       _villageCtrl.text = strOf(e, ['village']);
       _districtCtrl.text = strOf(e, ['district']);
+      _talukaCtrl.text = strOf(e, ['taluka']);
+      _stateCtrl.text = strOf(e, ['state'], 'Maharashtra');
       _acresCtrl.text = '${e['areaAcres'] ?? e['acres'] ?? ''}';
       _rentCtrl.text = '${e['expectedRentRupees'] ?? e['rentRupees'] ?? ''}';
       _surveyCtrl.text = strOf(e, ['surveyNumber', 'gatNumber']);
-      _soilCtrl.text = strOf(e, ['soilType']);
       _waterCtrl.text = strOf(e, ['waterSource']);
+      _soilCtrl.text = strOf(e, ['soilType']);
+      _minDurCtrl.text = '${e['minDurationMonths'] ?? ''}';
+      _maxDurCtrl.text = '${e['maxDurationMonths'] ?? ''}';
+      _cropsCtrl.text = strOf(e, ['permittedCrops']);
       _notesCtrl.text = strOf(e, ['notes']);
-      _irrigated = e['irrigated'] != false;
+      _waterType = e['irrigated'] == false ? 'Rainfed' : 'Irrigated';
+      _rentUnit = strOf(e, ['rentUnit'], 'perAcrePerYear');
+      _photoUrl = (e['photos'] is List && (e['photos'] as List).isNotEmpty)
+          ? (e['photos'] as List).first.toString()
+          : '';
+      final af = strOf(e, ['availableFrom']);
+      if (af.isNotEmpty) _availableFrom = DateTime.tryParse(af);
     } else {
       _districtCtrl.text = 'Nashik';
       _waterCtrl.text = 'Borewell';
@@ -360,14 +390,9 @@ class _ListingFormDialogState extends State<_ListingFormDialog> {
   @override
   void dispose() {
     for (final c in [
-      _villageCtrl,
-      _districtCtrl,
-      _acresCtrl,
-      _rentCtrl,
-      _surveyCtrl,
-      _soilCtrl,
-      _waterCtrl,
-      _notesCtrl,
+      _villageCtrl, _districtCtrl, _talukaCtrl, _stateCtrl, _acresCtrl,
+      _rentCtrl, _surveyCtrl, _waterCtrl, _soilCtrl, _minDurCtrl,
+      _maxDurCtrl, _cropsCtrl, _notesCtrl,
     ]) {
       c.dispose();
     }
@@ -388,8 +413,7 @@ class _ListingFormDialogState extends State<_ListingFormDialog> {
       return;
     }
     setState(() => _suggesting = true);
-    final s = await ApiService.getLandPriceSuggestion(
-        district: district, village: village, acres: acres);
+    final s = await ApiService.getLandPriceSuggestion(district: district, village: village, acres: acres);
     if (!mounted) return;
     setState(() {
       _suggestion = s;
@@ -398,6 +422,25 @@ class _ListingFormDialogState extends State<_ListingFormDialog> {
     final suggested = s['suggestedRentRupees'];
     if (suggested is num && suggested > 0) {
       _rentCtrl.text = '${suggested.round()}';
+    }
+  }
+
+  Future<void> _pickPhoto(StateSetter setSheet) async {
+    final picked = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1400);
+    if (picked == null) return;
+    setSheet(() => _uploading = true);
+    try {
+      final bytes = await picked.readAsBytes();
+      final url = await ApiService.uploadAvatarImage(bytes: bytes, filename: picked.name);
+      setSheet(() {
+        _uploading = false;
+        _photoUrl = url;
+      });
+    } catch (e) {
+      setSheet(() => _uploading = false);
+      if (mounted) {
+        farmerToast(context, e is ApiException ? e.message : 'Upload failed', Colors.red.shade700);
+      }
     }
   }
 
@@ -422,21 +465,43 @@ class _ListingFormDialogState extends State<_ListingFormDialog> {
       farmerToast(context, trLang(widget.lang, 'Enter a valid expected rent.', 'सही अपेक्षित किराया दर्ज करें।', 'योग्य अपेक्षित भाडे टाका.'), Colors.red.shade700);
       return;
     }
+    final minDur = int.tryParse(_minDurCtrl.text.trim());
+    final maxDur = int.tryParse(_maxDurCtrl.text.trim());
     setState(() => _saving = true);
     try {
       await ApiService.saveLandListing({
         'village': village,
         'district': district,
+        if (_talukaCtrl.text.trim().isNotEmpty) 'taluka': _talukaCtrl.text.trim(),
+        'state': _stateCtrl.text.trim().isEmpty ? 'Maharashtra' : _stateCtrl.text.trim(),
         'areaAcres': acres,
+        'irrigated': _waterType == 'Irrigated',
         'expectedRentRupees': rent,
+        'rentUnit': _rentUnit,
+        if (_availableFrom != null)
+          'availableFrom':
+              '${_availableFrom!.year}-${_availableFrom!.month.toString().padLeft(2, '0')}-${_availableFrom!.day.toString().padLeft(2, '0')}',
         if (_surveyCtrl.text.trim().isNotEmpty) 'surveyNumber': _surveyCtrl.text.trim(),
-        if (_soilCtrl.text.trim().isNotEmpty) 'soilType': _soilCtrl.text.trim(),
         if (_waterCtrl.text.trim().isNotEmpty) 'waterSource': _waterCtrl.text.trim(),
-        'irrigated': _irrigated,
+        if (_soilCtrl.text.trim().isNotEmpty) 'soilType': _soilCtrl.text.trim(),
+        if (minDur != null && minDur > 0) 'minDurationMonths': minDur,
+        if (maxDur != null && maxDur > 0) 'maxDurationMonths': maxDur,
+        if (_cropsCtrl.text.trim().isNotEmpty) 'permittedCrops': _cropsCtrl.text.trim(),
         if (_notesCtrl.text.trim().isNotEmpty) 'notes': _notesCtrl.text.trim(),
+        if (_photoUrl.isNotEmpty) 'photos': [_photoUrl],
       }, listingId: _isEdit ? strOf(widget.existing!, ['id', 'listingId', '_id']) : null);
       if (!mounted) return;
       Navigator.pop(context, true);
+      farmerToast(
+        context,
+        trLang(
+          widget.lang,
+          _isEdit ? 'Listing updated.' : 'Land listed — it is live once identity KYC and moderation rules pass.',
+          _isEdit ? 'लिस्टिंग अपडेट हुई।' : 'भूमि सूचीबद्ध — पहचान KYC और मॉडरेशन पूर्ण होते ही लाइव होगी।',
+          _isEdit ? 'लिस्टिंग अपडेट झाली.' : 'जमीन नोंदवली — ओळख KYC व मॉडरेशन पूर्ण होताच लाइव होईल.',
+        ),
+        _accent,
+      );
     } on ApiException catch (e) {
       if (mounted) {
         setState(() {
@@ -452,152 +517,342 @@ class _ListingFormDialogState extends State<_ListingFormDialog> {
     final suggested = _suggestion?['suggestedRentRupees'];
     final bandMin = _suggestion?['bandMinRupeesPerAcre'];
     final bandMax = _suggestion?['bandMaxRupeesPerAcre'];
-    return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: Text(
-        _isEdit
-            ? trLang(widget.lang, 'Edit Listing', 'लिस्टिंग संपादित करें', 'लिस्टिंग संपादित करा')
-            : trLang(widget.lang, 'New Land Listing', 'नई भूमि लिस्टिंग', 'नवीन जमीन लिस्टिंग'),
-        style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w800),
-      ),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextField(
-              controller: _villageCtrl,
-              decoration: farmerInputDeco(trLang(widget.lang, 'Village *', 'गांव *', 'गाव *'),
-                  hint: trLang(widget.lang, 'e.g. Dindori', 'जैसे दिंडोरी', 'उदा. दिंडोरी')),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _districtCtrl,
-              decoration: farmerInputDeco(trLang(widget.lang, 'District *', 'ज़िला *', 'जिल्हा *')),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _acresCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: farmerInputDeco(trLang(widget.lang, 'Area (acres) *', 'क्षेत्र (एकड़) *', 'क्षेत्र (एकर) *')),
+    return StatefulBuilder(
+      builder: (ctx, setSheet) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE2E8F0),
+                    borderRadius: BorderRadius.circular(2),
                   ),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  flex: 2,
-                  child: TextField(
-                    controller: _rentCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: farmerInputDeco(trLang(widget.lang, 'Expected rent (₹/acre/yr) *', 'अपेक्षित किराया (₹/एकड़/वर्ष) *', 'अपेक्षित भाडे (₹/एकर/वर्ष) *')),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                _isEdit
+                    ? trLang(widget.lang, 'Edit Listing', 'लिस्टिंग संपादित करें', 'लिस्टिंग संपादित करा')
+                    : trLang(widget.lang, 'Add Land', 'भूमि जोड़ें', 'जमीन जोडा'),
+                style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.bold, color: const Color(0xFF1E293B)),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _villageCtrl,
+                decoration: farmerInputDeco(
+                  trLang(widget.lang, 'Village *', 'गांव *', 'गाव *'),
+                  hint: trLang(widget.lang, 'e.g. Dindori', 'जैसे दिंडोरी', 'उदा. दिंडोरी'),
+                  icon: Icons.location_on_outlined,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _districtCtrl,
+                      decoration: farmerInputDeco(
+                        trLang(widget.lang, 'District *', 'ज़िला *', 'जिल्हा *'),
+                        icon: Icons.map_outlined,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _talukaCtrl,
+                      decoration: farmerInputDeco(
+                        trLang(widget.lang, 'Taluka', 'तालुका', 'तालुका'),
+                        icon: Icons.account_balance_outlined,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _stateCtrl,
+                decoration: farmerInputDeco(
+                  trLang(widget.lang, 'State', 'राज्य', 'राज्य'),
+                  icon: Icons.flag_outlined,
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _acresCtrl,
+                keyboardType: TextInputType.number,
+                decoration: farmerInputDeco(
+                  trLang(widget.lang, 'Area (acres) *', 'क्षेत्र (एकड़) *', 'क्षेत्र (एकर) *'),
+                  hint: '2',
+                  icon: Icons.crop_square_outlined,
+                ),
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                initialValue: _waterType,
+                decoration: farmerInputDeco(
+                  trLang(widget.lang, 'Water Type *', 'पानी का प्रकार *', 'पाण्याचा प्रकार *'),
+                  icon: Icons.water_drop_outlined,
+                ),
+                items: [
+                  DropdownMenuItem(
+                    value: 'Irrigated',
+                    child: Text(trLang(widget.lang, 'Irrigated', 'सिंचित', 'सिंचित'),
+                        style: GoogleFonts.inter(fontSize: 12)),
+                  ),
+                  DropdownMenuItem(
+                    value: 'Rainfed',
+                    child: Text(trLang(widget.lang, 'Rainfed', 'बारी', 'पावसावलंबी'),
+                        style: GoogleFonts.inter(fontSize: 12)),
+                  ),
+                ],
+                onChanged: (v) => setSheet(() => _waterType = v ?? 'Irrigated'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _rentCtrl,
+                keyboardType: TextInputType.number,
+                decoration: farmerInputDeco(
+                  trLang(widget.lang, 'Expected Rent (₹) *', 'अपेक्षित किराया (₹) *', 'अपेक्षित भाडे (₹) *'),
+                  hint: '8000',
+                  icon: Icons.currency_rupee_rounded,
+                ),
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                initialValue: _rentUnit,
+                decoration: farmerInputDeco(
+                  trLang(widget.lang, 'Rent Unit *', 'किराया इकाई *', 'भाडे एकक *'),
+                  icon: Icons.calendar_month_outlined,
+                ),
+                items: [
+                  DropdownMenuItem(
+                    value: 'perAcrePerYear',
+                    child: Text(trLang(widget.lang, 'Per acre / year', 'प्रति एकड़ / वर्ष', 'प्रति एकर / वर्ष'),
+                        style: GoogleFonts.inter(fontSize: 12)),
+                  ),
+                  DropdownMenuItem(
+                    value: 'totalPerYear',
+                    child: Text(trLang(widget.lang, 'Total / year', 'कुल / वर्ष', 'एकूण / वर्ष'),
+                        style: GoogleFonts.inter(fontSize: 12)),
+                  ),
+                ],
+                onChanged: (v) => setSheet(() => _rentUnit = v ?? 'perAcrePerYear'),
+              ),
+              const SizedBox(height: 8),
+              InkWell(
+                onTap: () async {
+                  final picked = await showDatePicker(
+                    context: ctx,
+                    initialDate: _availableFrom ?? DateTime.now(),
+                    firstDate: DateTime(2020),
+                    lastDate: DateTime.now().add(const Duration(days: 730)),
+                  );
+                  if (picked != null) setSheet(() => _availableFrom = picked);
+                },
+                borderRadius: BorderRadius.circular(10),
+                child: InputDecorator(
+                  decoration: farmerInputDeco(
+                    trLang(widget.lang, 'Available From *', 'उपलब्ध तिथि *', 'उपलब्ध तारीख *'),
+                    icon: Icons.event_available_outlined,
+                  ),
+                  child: Text(
+                    _availableFrom == null
+                        ? 'mm/dd/yyyy'
+                        : '${_availableFrom!.month.toString().padLeft(2, '0')}/${_availableFrom!.day.toString().padLeft(2, '0')}/${_availableFrom!.year}',
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      color: _availableFrom == null ? const Color(0xFF94A3B8) : const Color(0xFF1E293B),
+                    ),
                   ),
                 ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _surveyCtrl,
+                decoration: farmerInputDeco(
+                  trLang(widget.lang, 'Survey/Gat No. (private)', 'सर्वे/गाट नं. (निजी)', 'सर्वे/गाट क्र. (खासगी)'),
+                  hint: trLang(widget.lang, 'Never shown publicly', 'सार्वजनिक रूप से कभी नहीं दिखाया जाता', 'सार्वजनिकपणे कधीही दाखवले जात नाही'),
+                  icon: Icons.pin_outlined,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _waterCtrl,
+                      decoration: farmerInputDeco(
+                        trLang(widget.lang, 'Water Source', 'पानी का स्रोत', 'पाण्याचा स्त्रोत'),
+                        icon: Icons.water_outlined,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _soilCtrl,
+                      decoration: farmerInputDeco(
+                        trLang(widget.lang, 'Soil', 'मिट्टी', 'माती'),
+                        icon: Icons.grass_outlined,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _minDurCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: farmerInputDeco(
+                        trLang(widget.lang, 'Min Duration (months)', 'न्यूनतम अवधि (माह)', 'किमान कालावधी (महिने)'),
+                        hint: '0',
+                        icon: Icons.timelapse_outlined,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _maxDurCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: farmerInputDeco(
+                        trLang(widget.lang, 'Max Duration (months)', 'अधिकतम अवधि (माह)', 'कमाल कालावधी (महिने)'),
+                        hint: '0',
+                        icon: Icons.timelapse_outlined,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _cropsCtrl,
+                decoration: farmerInputDeco(
+                  trLang(widget.lang, 'Permitted Crops / Restrictions', 'अनुमत फसलें / प्रतिबंध', 'अनुमत पिके / निर्बंध'),
+                  icon: Icons.spa_outlined,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _uploading ? null : () => _pickPhoto(setSheet),
+                      icon: _uploading
+                          ? const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.photo_outlined, size: 15),
+                      label: Text(
+                        _uploading
+                            ? trLang(widget.lang, 'Uploading…', 'अपलोड हो रहा…', 'अपलोड होत आहे…')
+                            : _photoUrl.isNotEmpty
+                                ? trLang(widget.lang, 'Change Farm Land Photo', 'फ़ार्म लैंड फोटो बदलें', 'फार्म लँड फोटो बदला')
+                                : trLang(widget.lang, 'Upload Farm Land Photo', 'फ़ार्म लैंड फोटो अपलोड करें', 'फार्म लँड फोटो अपलोड करा'),
+                        style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: _accent,
+                        side: const BorderSide(color: Color(0xFFB2DFDB)),
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                  ),
+                  if (_photoUrl.isNotEmpty) ...[
+                    const SizedBox(width: 8),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Image.network(
+                        _photoUrl,
+                        width: 44,
+                        height: 44,
+                        fit: BoxFit.cover,
+                        errorBuilder: (ctx, err, st) => const Icon(Icons.broken_image_outlined, size: 20),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              Text(
+                trLang(widget.lang, 'Farm Land Photo (optional)', 'फ़ार्म लैंड फोटो (वैकल्पिक)', 'फार्म लँड फोटो (ऐच्छिक)'),
+                style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF94A3B8)),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _notesCtrl,
+                minLines: 2,
+                maxLines: 3,
+                decoration: farmerInputDeco(
+                  trLang(widget.lang, 'Notes', 'टिप्पणियां', 'टीपा'),
+                  hint: trLang(widget.lang, 'road access, electricity, crops allowed…', 'सड़क पहुंच, बिजली, अनुमत फसलें…', 'रस्ता प्रवेश, वीज, अनुमत पिके…'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _suggesting ? null : _fetchSuggestion,
+                icon: _suggesting
+                    ? const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2, color: _accent))
+                    : const Icon(Icons.auto_awesome_rounded, size: 14),
+                label: Text(trLang(widget.lang, 'Suggest rent from market data', 'बाज़ार डेटा से किराया सुझाएं', 'बाजार डेटामधून भाडे सुचवा')),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: _accent,
+                  side: const BorderSide(color: Color(0xFFB2DFDB)),
+                  textStyle: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.bold),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                ),
+              ),
+              if (_suggestion != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    suggested is num && suggested > 0
+                        ? '${trLang(widget.lang, 'Suggested rent', 'सुझाया गया किराया', 'सुचवलेले भाडे')}: ₹${suggested.round()}/acre ${bandMin is num && bandMax is num ? '(${trLang(widget.lang, 'band', 'सीमा', 'पट्टा')} ₹${bandMin.round()}–₹${bandMax.round()})' : ''}'
+                        : trLang(
+                            widget.lang,
+                            'Not enough leased-listing data for this village yet.',
+                            'इस गांव के लिए अभी पर्याप्त लीज़ डेटा नहीं है।',
+                            'या गावासाठी अजून पुरेसा लीज डेटा नाही.',
+                          ),
+                    style: GoogleFonts.inter(fontSize: 9.5, color: const Color(0xFF64748B)),
+                  ),
+                ),
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(_error!, style: GoogleFonts.inter(fontSize: 11, color: Colors.red.shade700)),
               ],
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: _suggesting ? null : _fetchSuggestion,
-              icon: _suggesting
-                  ? const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2, color: _accent))
-                  : const Icon(Icons.auto_awesome_rounded, size: 14),
-              label: Text(trLang(widget.lang, 'Suggest rent from market data', 'बाज़ार डेटा से किराया सुझाएं', 'बाजार डेटामधून भाडे सुचवा')),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: _accent,
-                side: const BorderSide(color: Color(0xFFB2DFDB)),
-                textStyle: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.bold),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
-              ),
-            ),
-            if (_suggestion != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(
-                  suggested is num && suggested > 0
-                      ? '${trLang(widget.lang, 'Suggested rent', 'सुझाया गया किराया', 'सुचवलेले भाडे')}: ₹${suggested.round()}/acre ${bandMin is num && bandMax is num ? '(${trLang(widget.lang, 'band', 'सीमा', 'पट्टा')} ₹${bandMin.round()}–₹${bandMax.round()})' : ''}'
-                      : trLang(
-                          widget.lang,
-                          'Not enough leased-listing data for this village yet.',
-                          'इस गांव के लिए अभी पर्याप्त लीज़ डेटा नहीं है।',
-                          'या गावासाठी अजून पुरेसा लीज डेटा नाही.',
-                        ),
-                  style: GoogleFonts.inter(fontSize: 9.5, color: const Color(0xFF64748B)),
-                ),
-              ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _surveyCtrl,
-              decoration: farmerInputDeco(trLang(widget.lang, 'Survey / Gat number', 'सर्वे / गाट नंबर', 'सर्वे / गाट क्रमांक')),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _soilCtrl,
-                    decoration: farmerInputDeco(trLang(widget.lang, 'Soil type', 'मिट्टी का प्रकार', 'मातीचा प्रकार')),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: _saving ? null : () => _save(),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _accent,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    textStyle: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.bold),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
+                  child: Text(_saving
+                      ? trLang(widget.lang, 'Saving…', 'सहेजा जा रहा है…', 'जतन होत आहे…')
+                      : _isEdit
+                          ? trLang(widget.lang, 'Save Changes', 'परिवर्तन सहेजें', 'बदल जतन करा')
+                          : trLang(widget.lang, 'List Land', 'भूमि सूचीबद्ध करें', 'जमीन नोंदवा')),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextField(
-                    controller: _waterCtrl,
-                    decoration: farmerInputDeco(trLang(widget.lang, 'Water source', 'पानी का स्रोत', 'पाण्याचा स्त्रोत')),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              value: _irrigated,
-              activeThumbColor: _accent,
-              title: Text(
-                trLang(widget.lang, 'Irrigated land', 'सिंचित भूमि', 'सिंचित जमीन'),
-                style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600),
               ),
-              onChanged: (v) => setState(() => _irrigated = v),
-            ),
-            TextField(
-              controller: _notesCtrl,
-              minLines: 2,
-              maxLines: 3,
-              decoration: farmerInputDeco(trLang(widget.lang, 'Notes', 'टिप्पणियां', 'टीपा'),
-                  hint: trLang(widget.lang, 'road access, electricity, crops allowed…', 'सड़क पहुंच, बिजली, अनुमत फसलें…', 'रस्ता प्रवेश, वीज, अनुमत पिके…')),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
-      actions: [
-        if (_error != null)
-          Padding(
-            padding: const EdgeInsets.only(right: 8, top: 6),
-            child: Text(
-              _error!,
-              style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFFE11D48), fontWeight: FontWeight.w600),
-            ),
-          ),
-        TextButton(
-          onPressed: _saving ? null : () => Navigator.pop(context, false),
-          child: Text(trLang(widget.lang, 'Cancel', 'रद्द', 'रद्द करा')),
-        ),
-        ElevatedButton(
-          onPressed: _saving ? null : _save,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: _accent,
-            foregroundColor: Colors.white,
-            textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          ),
-          child: Text(_saving
-              ? trLang(widget.lang, 'Saving…', 'सहेजा जा रहा है…', 'जतन होत आहे…')
-              : _isEdit
-                  ? trLang(widget.lang, 'Save Changes', 'परिवर्तन सहेजें', 'बदल जतन करा')
-                  : trLang(widget.lang, 'Post Listing', 'लिस्टिंग पोस्ट करें', 'लिस्टिंग पोस्ट करा')),
-        ),
-      ],
     );
   }
 }

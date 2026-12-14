@@ -96,27 +96,27 @@ These are the personas a user can select at registration and switch between in t
 
 ### 3.2 Farm Landlord 🏡
 - **Dashboard**
-- **Post Land Request** — land listings management
-- **Land Verification** — verification flow for plots
+- **Post Land Request** — land listings management with the **Add Land** form (Village*/District*/Taluka/State/Area(acres)*/Water Type*(Irrigated|Rainfed)/Expected Rent(₹)*/Rent Unit*/Available From*/Survey-Gat No./Water Source/Soil/Min-Max Duration/Permitted Crops/Farm Land Photo/Notes → List Land)
 - **Requirement Requests** — incoming tenant/farmer requests
 - **My Connections** — leasing connections
+- (Land Verification removed 2026-12-14 — a web routed extra, not a sidebar item)
 
 ### 3.3 Transporter / Gadi 🚚
 - **Dashboard cockpit** with tabs:
-  - **Load Board** — available loads
-  - **Live Trips** — active trip management
-  - **Bilty** — digital bilty/consignment notes
-  - **Trip P&L** — per-trip profit & loss
+  - **Load Board (Auction)** — stats row (Trips Completed · Gross Revenue · Platform Commission · Est. Net Profit) · Trip Calendar — Next 7 Days · Fare Estimate · Fare Trends · Live Freight Load Board (Auction Bids)
+  - **Active Trips** — My Trips & Bookings
+  - **Bilty Generator** — digital bilty/consignment notes (delivered trips)
+  - **Trip P&L** — stat cards + Completed Trips — Fare Record
 - **Trip Detail** view
 - **Vehicles & Drivers** — fleet management
-- **Booking Requests** — job inbox
+- **Booking Requests** — Farmer Booking Requests (N) with the filter bar (Crop · Pickup contains · Drop contains · All vehicle types · date · Urgent only · Filter/Reset), the inbox-zero empty trio, and **Load Templates** (save a lane, one-tap re-post)
 - **My Connections**
 - Deep-link only (active routes, not in menu): Compliance, Profile, Ratings, Ads, Diary
 
 ### 3.4 Agri Vyapari (Seller) 🏪
-- **Dashboard**
-- **Find Produce** — farmer lot discovery
-- **Post Requirement** — demands manager
+- **Dashboard** — New Applications · Active Requirements · Recent Connections (web `/seller` parity; broker widgets removed 2026-12-14)
+- **Find Produce** — crop chips (All, Soybean, Onion, Wheat, Cotton, Maize, Tomato, Turmeric, Chilli, Other) + District / state filter
+- **Post Requirement** — "Post a Requirement" web form (Crop*, Variety, Quantity (q)*, Max Price (₹/q), Grade A/B/C, Delivery / Pickup Area*, Needed By, Quality Notes / Message) + My Requirements list with Close
 - **My Connections**
 - **Mandi Prices** — rates board
 - (Profile & Verification was on the old web menu; the current "Vyapari Trade" menu has the 5 items above — removed everywhere 2026-12-10)
@@ -156,7 +156,7 @@ These are the personas a user can select at registration and switch between in t
 - **Enquiry Management**
 - **Quotation Management**
 - **Offers & Discounts** — coupons
-- Routed extras (active, outside the sidebar menu): **Earnings**, **Reviews**, **Reports**, **Insights**
+- (Earnings / Reviews / Reports / Insights removed 2026-12-14 — web routed extras, not sidebar items)
 
 ### 3.9 Gurukul Instructor 🎓
 - **Dashboard**

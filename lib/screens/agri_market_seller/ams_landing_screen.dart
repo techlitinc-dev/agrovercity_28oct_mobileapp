@@ -35,14 +35,10 @@ import '../milk_vendor/milk_vendor_landing_screen.dart';
 import '../instructor/instructor_landing_screen.dart';
 import 'ams_coupons_page.dart';
 import 'ams_dashboard_page.dart';
-import 'ams_earnings_page.dart';
 import 'ams_enquiries_page.dart';
-import 'ams_insights_page.dart';
 import 'ams_orders_page.dart';
 import 'ams_products_page.dart';
 import 'ams_quotations_page.dart';
-import 'ams_reports_page.dart';
-import 'ams_reviews_page.dart';
 import 'ams_shop_profile_page.dart';
 import 'ams_stock_page.dart';
 
@@ -820,54 +816,6 @@ class _AmsLandingScreenState extends State<AmsLandingScreen> {
                 titleMr: 'ऑफर व\nसूट',
                 page: AmsCouponsPage(lang: _currentLanguage),
               ),
-              const SizedBox(width: 10),
-              card(
-                iconData: Icons.payments_rounded,
-                iconColor: const Color(0xFF047857),
-                bgColor: AppColors.cardCropHealth,
-                badgeText: 'Payout',
-                titleEn: 'Earnings',
-                titleHi: 'कमाई',
-                titleMr: 'कमाई',
-                page: AmsEarningsPage(lang: _currentLanguage),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              card(
-                iconData: Icons.star_outline_rounded,
-                iconColor: const Color(0xFFB45309),
-                bgColor: AppColors.cardGovtSchemes,
-                badgeText: 'Ratings',
-                titleEn: 'Reviews',
-                titleHi: 'समीक्षाएं',
-                titleMr: 'आढावे',
-                page: AmsReviewsPage(lang: _currentLanguage),
-              ),
-              const SizedBox(width: 10),
-              card(
-                iconData: Icons.bar_chart_rounded,
-                iconColor: const Color(0xFF4338CA),
-                bgColor: AppColors.cardWeatherAdvisory,
-                badgeText: 'Sales',
-                titleEn: 'Reports',
-                titleHi: 'रिपोर्ट',
-                titleMr: 'अहवाल',
-                page: AmsReportsPage(lang: _currentLanguage),
-              ),
-              const SizedBox(width: 10),
-              card(
-                iconData: Icons.tips_and_updates_outlined,
-                iconColor: const Color(0xFFBE123C),
-                bgColor: AppColors.cardSoilTesting,
-                badgeText: 'AI',
-                titleEn: 'Insights',
-                titleHi: 'इनसाइट्स',
-                titleMr: 'इनसाइट्स',
-                page: AmsInsightsPage(lang: _currentLanguage),
-              ),
             ],
           ),
         ],
@@ -1434,7 +1382,9 @@ class _AmsLandingScreenState extends State<AmsLandingScreen> {
     );
   }
 
-  // See all → the 12 AMS services (farmer all-services sheet pattern)
+  // See all → the 8 AMS services (farmer all-services sheet pattern — mirrors the
+  // web "Agri Market Seller" sidebar; Earnings/Reviews/Reports/Insights removed
+  // 2026-12-14 as web routed extras)
   void _showAllServicesSheet() {
     final services = <(IconData, Color, String, String, Widget)>[
       (Icons.speed_rounded, const Color(0xFF1E7B44), _loc(en: 'Dashboard', hi: 'डैशबोर्ड', mr: 'डॅशबोर्ड'),
@@ -1461,18 +1411,6 @@ class _AmsLandingScreenState extends State<AmsLandingScreen> {
       (Icons.local_offer_rounded, const Color(0xFFA16207), _loc(en: 'Offers & Discounts', hi: 'ऑफ़र और छूट', mr: 'ऑफर व सूट'),
           _loc(en: 'Coupons & per-product offers', hi: 'कूपन व प्रति-प्रोडक्ट ऑफ़र', mr: 'कूपन व प्रति-प्रोडक्ट ऑफर'),
           AmsCouponsPage(lang: _currentLanguage)),
-      (Icons.payments_rounded, const Color(0xFF047857), _loc(en: 'Earnings', hi: 'कमाई', mr: 'कमाई'),
-          _loc(en: 'Commission & payout history', hi: 'कमीशन व पेआउट इतिहास', mr: 'कमिशन व पेआउट इतिहास'),
-          AmsEarningsPage(lang: _currentLanguage)),
-      (Icons.star_outline_rounded, const Color(0xFFB45309), _loc(en: 'Reviews', hi: 'समीक्षाएं', mr: 'आढावे'),
-          _loc(en: 'Verified-purchase reviews & responses', hi: 'सत्यापित-खरीद समीक्षा व जवाब', mr: 'सत्यापित-खरेदी आढावे व उत्तरे'),
-          AmsReviewsPage(lang: _currentLanguage)),
-      (Icons.bar_chart_rounded, const Color(0xFF4338CA), _loc(en: 'Reports', hi: 'रिपोर्ट', mr: 'अहवाल'),
-          _loc(en: 'Sales report & order breakdown', hi: 'बिक्री रिपोर्ट व ऑर्डर विश्लेषण', mr: 'विक्री अहवाल व ऑर्डर विश्लेषण'),
-          AmsReportsPage(lang: _currentLanguage)),
-      (Icons.tips_and_updates_outlined, const Color(0xFFBE123C), _loc(en: 'Insights', hi: 'इनसाइट्स', mr: 'इनसाइट्स'),
-          _loc(en: 'Demand forecast & pricing suggestions', hi: 'डिमांड पूर्वानुमान व प्राइसिंग सुझाव', mr: 'डिमांड अंदाज व प्राइसिंग सूचना'),
-          AmsInsightsPage(lang: _currentLanguage)),
     ];
     showModalBottomSheet(
       context: context,
@@ -1617,7 +1555,7 @@ class _AmsLandingScreenState extends State<AmsLandingScreen> {
                     ),
                     _buildAiBubble(
                       _loc(
-                        en: 'Agrovercity charges a flat 2% commission on delivered orders. Your Earnings page shows the exact net payout with the full payout history.',
+                        en: 'Agrovercity charges a flat 2% commission on delivered orders. Your dashboard shows the revenue and commission summary.',
                         hi: 'एग्रोवर्सिटी डिलीवर्ड ऑर्डर पर सिर्फ 2% कमीशन लेता है। आपका कमाई पेज पूरी पेआउट हिस्ट्री के साथ सटीक नेट पेआउट दिखाता है।',
                         mr: 'ॲग्रोव्हर्सिटी डिलिव्हर झालेल्या ऑर्डरवर फक्त २% कमिशन घेते. तुमचा कमाई पेज संपूर्ण पेआउट इतिहासासह अचूक नेट पेआउट दाखवतो.',
                       ),

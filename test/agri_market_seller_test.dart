@@ -9,14 +9,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:agrovercity_mobile/models/user_model.dart';
 import 'package:agrovercity_mobile/screens/agri_market_seller/ams_coupons_page.dart';
 import 'package:agrovercity_mobile/screens/agri_market_seller/ams_dashboard_page.dart';
-import 'package:agrovercity_mobile/screens/agri_market_seller/ams_earnings_page.dart';
 import 'package:agrovercity_mobile/screens/agri_market_seller/ams_enquiries_page.dart';
-import 'package:agrovercity_mobile/screens/agri_market_seller/ams_insights_page.dart';
 import 'package:agrovercity_mobile/screens/agri_market_seller/ams_orders_page.dart';
 import 'package:agrovercity_mobile/screens/agri_market_seller/ams_products_page.dart';
 import 'package:agrovercity_mobile/screens/agri_market_seller/ams_quotations_page.dart';
-import 'package:agrovercity_mobile/screens/agri_market_seller/ams_reports_page.dart';
-import 'package:agrovercity_mobile/screens/agri_market_seller/ams_reviews_page.dart';
 import 'package:agrovercity_mobile/screens/agri_market_seller/ams_shop_profile_page.dart';
 import 'package:agrovercity_mobile/screens/agri_market_seller/ams_stock_page.dart';
 import 'package:agrovercity_mobile/services/storage_service.dart';
@@ -146,30 +142,6 @@ void main() {
                   {'id': 'c1', 'code': 'HARVEST10', 'percentOff': 10, 'validUntil': '2026-12-31'}
                 ]
           });
-        case '/v1/agri-market-seller/earnings':
-          return jsonRes({
-            'salesRevenuePaisa': 125000, 'commissionPct': 2.0,
-            'commissionPaisa': 2500, 'netPayoutPaisa': 122500, 'payoutHistory': []
-          });
-        case '/v1/agri-market-seller/reviews':
-          return jsonRes({
-            'data': overrides?['reviews'] ??
-                [
-                  {
-                    'id': 'r1', 'reviewerName': 'Ravi Kisan', 'stars': 5,
-                    'comment': 'Great quality vermicompost!', 'response': '',
-                  }
-                ]
-          });
-        case '/v1/agri-market-seller/reports/sales':
-          return jsonRes(salesReport ??
-              {
-                'revenuePaisa': 125000, 'discountsPaisa': 3000, 'cancellations': 1,
-                'returns': 0, 'ordersByStatus': {'delivered': 2}, 'topProducts': [],
-                'daily': [], 'monthly': []
-              });
-        case '/v1/agri-market-seller/insights':
-          return jsonRes({'demandForecast': null, 'pricingSuggestions': [], 'salesInsights': null});
         default:
           return jsonRes({'data': []});
       }
@@ -380,84 +352,4 @@ void main() {
     });
   });
 
-  group('Earnings', () {
-    testWidgets('renders revenue / commission / net payout tiles', (tester) async {
-      await pumpPage(tester, const AmsEarningsPage(lang: 'en'), amsMock(), () async {
-        expect(find.text('Earnings'), findsOneWidget);
-        expect(find.text('SALES REVENUE'), findsOneWidget);
-        expect(find.text('₹1250'), findsOneWidget);
-        expect(find.text('COMMISSION (2.0%)'), findsOneWidget);
-        expect(find.text('− ₹25'), findsOneWidget);
-        expect(find.text('NET PAYOUT'), findsOneWidget);
-        expect(find.text('₹1225'), findsOneWidget);
-        expect(find.text('Payout history (0)'), findsOneWidget);
-        expect(find.text('No payouts yet.'), findsOneWidget);
-      });
-    });
-  });
-
-  group('Reviews', () {
-    testWidgets('renders review card with Respond action', (tester) async {
-      await pumpPage(tester, const AmsReviewsPage(lang: 'en'), amsMock(), () async {
-        expect(find.text('Reviews'), findsOneWidget);
-        expect(find.text('Great quality vermicompost!'), findsOneWidget);
-        expect(find.text('Respond to review'), findsOneWidget);
-
-        await tester.tap(find.text('Respond to review'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
-        expect(find.text('Your public response…'), findsOneWidget);
-        await tester.pump(const Duration(seconds: 1));
-      });
-    });
-
-    testWidgets('empty state is verbatim', (tester) async {
-      await pumpPage(
-        tester,
-        const AmsReviewsPage(lang: 'en'),
-        amsMock(overrides: {'reviews': const []}),
-        () async {
-          expect(find.text('No verified-purchase reviews yet.'), findsOneWidget);
-        },
-      );
-    });
-  });
-
-  group('Reports', () {
-    testWidgets('renders the four tiles and empty top-products state',
-        (tester) async {
-      await pumpPage(
-        tester,
-        const AmsReportsPage(lang: 'en'),
-        amsMock(salesReport: const {
-          'revenuePaisa': 0, 'discountsPaisa': 0, 'cancellations': 0,
-          'returns': 0, 'ordersByStatus': {}, 'topProducts': [],
-          'daily': [], 'monthly': []
-        }),
-        () async {
-          expect(find.text('Reports'), findsOneWidget);
-          expect(find.text('REVENUE'), findsOneWidget);
-          expect(find.text('DISCOUNTS'), findsOneWidget);
-          expect(find.text('CANCELLATIONS'), findsOneWidget);
-          expect(find.text('RETURNS'), findsOneWidget);
-          expect(find.text('No sales yet.'), findsOneWidget);
-        },
-      );
-    });
-  });
-
-  group('Insights', () {
-    testWidgets('renders demand forecast unlock text and empty sections',
-        (tester) async {
-      await pumpPage(tester, const AmsInsightsPage(lang: 'en'), amsMock(), () async {
-        expect(find.text('Insights'), findsOneWidget);
-        expect(find.text('Demand forecast'), findsOneWidget);
-        expect(find.text('Sell for a month to unlock the demand forecast.'),
-            findsOneWidget);
-        expect(find.text('Pricing suggestions'), findsOneWidget);
-        expect(find.text('Sales insights'), findsOneWidget);
-        expect(find.text('No sales data yet.'), findsWidgets);
-      });
-    });
-  });
 }

@@ -7,7 +7,6 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:agrovercity_mobile/models/user_model.dart';
-import 'package:agrovercity_mobile/screens/landlord/land_verification_page.dart';
 import 'package:agrovercity_mobile/screens/landlord/landlord_dashboard_page.dart';
 import 'package:agrovercity_mobile/screens/landlord/my_connections_page.dart';
 import 'package:agrovercity_mobile/screens/landlord/post_land_request_page.dart';
@@ -15,7 +14,7 @@ import 'package:agrovercity_mobile/screens/landlord/requirement_requests_page.da
 import 'package:agrovercity_mobile/services/storage_service.dart';
 
 /// Farm Landlord module (docs/05 — /landlord* parity, mainfeatures.md §3.2):
-/// Dashboard, Post Land Request, Land Verification, Requirement Requests,
+/// Dashboard, Post Land Request, Requirement Requests,
 /// My Connections — rendering + key interactions against mocked /v1/land/*.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -195,20 +194,35 @@ void main() {
       });
     });
 
-    testWidgets('new listing form: price suggestion fills the rent', (tester) async {
+    testWidgets('Add Land sheet: suggestion fills the rent; List Land posts the payload',
+        (tester) async {
+      String? createBody;
       final log = <String>[];
       final client = landlordMock(intercept: (request) async {
         log.add('${request.method} ${request.url.path}${request.url.query.isNotEmpty ? '?${request.url.query}' : ''}');
         if (request.method == 'POST' && request.url.path == '/v1/land/listings') {
+          createBody = request.body;
           return jsonRes({'id': 'lst-new'}, 201);
         }
         return null;
       });
       await pumpPage(tester, const PostLandRequestPage(lang: 'en'), client, () async {
-        await tester.tap(find.text('New Listing'));
+        await tester.tap(find.text('Add Land'));
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.text('Add Land'), findsWidgets);
         expect(find.text('Village *'), findsOneWidget);
+        expect(find.text('District *'), findsOneWidget);
+        expect(find.text('Water Type *'), findsOneWidget);
+        expect(find.text('Expected Rent (₹) *'), findsOneWidget);
+        expect(find.text('Rent Unit *'), findsOneWidget);
+        expect(find.text('Available From *'), findsOneWidget);
+        expect(find.text('Survey/Gat No. (private)'), findsOneWidget);
+        expect(find.text('Min Duration (months)'), findsOneWidget);
+        expect(find.text('Max Duration (months)'), findsOneWidget);
+        expect(find.text('Permitted Crops / Restrictions'), findsOneWidget);
+        expect(find.text('Upload Farm Land Photo'), findsOneWidget);
 
         await tester.enterText(
             find.byWidgetPredicate((w) =>
@@ -225,26 +239,37 @@ void main() {
         expect(
             log.any((r) => r.contains('/v1/land/price-suggestion') && r.contains('village=Dindori')),
             isTrue);
-        // Suggestion line + prefilled rent field.
         expect(find.textContaining('Suggested rent: ₹45000'), findsOneWidget);
-        final rentField = tester.widget<TextField>(find.byWidgetPredicate((w) =>
-            w is TextField &&
-            w.decoration?.labelText == 'Expected rent (₹/acre/yr) *'));
-        expect(rentField.controller?.text, '45000');
 
-        await tester.tap(find.text('Post Listing'));
+        final save = find.widgetWithText(ElevatedButton, 'List Land');
+        await tester.ensureVisible(save);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.tap(save);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
         expect(log, contains('POST /v1/land/listings'));
+        // Web-parity payload (LandListingIn): defaults State=Maharashtra,
+        // Water Type=Irrigated, Rent Unit=perAcrePerYear.
+        expect(jsonDecode(createBody!), {
+          'village': 'Dindori',
+          'district': 'Nashik',
+          'state': 'Maharashtra',
+          'areaAcres': 3.0,
+          'irrigated': true,
+          'expectedRentRupees': 45000.0,
+          'rentUnit': 'perAcrePerYear',
+          'waterSource': 'Borewell',
+        });
       });
     });
 
     testWidgets('no-village suggestion shows the not-enough-data note', (tester) async {
       await pumpPage(tester, const PostLandRequestPage(lang: 'en'),
           landlordMock(), () async {
-        await tester.tap(find.text('New Listing'));
+        await tester.tap(find.text('Add Land'));
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump(const Duration(milliseconds: 200));
         await tester.enterText(
             find.byWidgetPredicate((w) =>
                 w is TextField && w.decoration?.labelText == 'Village *'),
@@ -259,70 +284,6 @@ void main() {
         expect(find.text('Not enough leased-listing data for this village yet.'),
             findsOneWidget);
         await tester.pump(const Duration(seconds: 1));
-      });
-    });
-  });
-
-  group('Land Verification', () {
-    testWidgets('search → import → submit documents → approve flow', (tester) async {
-      final log = <String>[];
-      final bodies = <String, Map<String, dynamic>>{};
-      final client = landlordMock(intercept: (request) async {
-        log.add('${request.method} ${request.url.path}');
-        if (request.body.isNotEmpty) {
-          bodies[request.url.path] = jsonDecode(request.body) as Map<String, dynamic>;
-        }
-        if (request.method == 'POST' &&
-            (request.url.path.endsWith('/documents') ||
-                request.url.path.endsWith('/verify-documents') ||
-                request.url.path == '/v1/land-records/rec-312/import')) {
-          return jsonRes({'ok': true});
-        }
-        return null;
-      });
-      await pumpPage(tester, const LandVerificationPage(lang: 'en'), client, () async {
-        // Step 1: choose the listing.
-        await tester.tap(find.text('Listing'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
-        await tester.tap(find.textContaining('Dindori').last);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
-        expect(find.text('VERIFIED'), findsOneWidget);
-
-        // Step 2: search 7/12.
-        await tester.enterText(
-            find.byWidgetPredicate((w) =>
-                w is TextField &&
-                (w.decoration?.labelText ?? '').contains('Village / owner')),
-            'Pimpalgaon');
-        await tester.testTextInput.receiveAction(TextInputAction.done);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 400));
-        expect(find.textContaining('Gat 312'), findsOneWidget);
-
-        // Import.
-        await tester.tap(find.text('Import'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 400));
-        expect(log, contains('POST /v1/land-records/rec-312/import'));
-
-        // Step 3: submit documents (URL prefilled by import).
-        await tester.tap(find.text('Submit Documents'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 400));
-        expect(log, contains('POST /v1/land/listings/lst1/documents'));
-        expect(bodies['/v1/land/listings/lst1/documents']!['urls'],
-            contains('/v1/land-records/rec-312/pdf'));
-
-        // Step 4: approve.
-        await tester.tap(find.text('Approve & Mark Verified'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 500));
-        expect(log, contains('POST /v1/land/listings/lst1/verify-documents'));
-        expect(bodies['/v1/land/listings/lst1/verify-documents']!['approved'],
-            isTrue);
-        await tester.pump(const Duration(seconds: 5));
       });
     });
   });

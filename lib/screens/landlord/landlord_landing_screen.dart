@@ -33,7 +33,6 @@ import '../vyapari/vyapari_landing_screen.dart';
 import '../equipment/equipment_owner_landing_screen.dart';
 import '../milk_vendor/milk_vendor_landing_screen.dart';
 import '../instructor/instructor_landing_screen.dart';
-import 'land_verification_page.dart';
 import 'landlord_dashboard_page.dart';
 import 'my_connections_page.dart';
 import 'post_land_request_page.dart';
@@ -737,17 +736,6 @@ class _LandlordLandingScreenState extends State<LandlordLandingScreen> {
                 titleMr: 'जमीन विनंती\nपोस्ट करा',
                 page: PostLandRequestPage(lang: _currentLanguage),
               ),
-              const SizedBox(width: 10),
-              card(
-                iconData: Icons.verified_rounded,
-                iconColor: const Color(0xFF1D4ED8),
-                bgColor: AppColors.cardWeatherAdvisory,
-                badgeText: '7/12',
-                titleEn: 'Land\nVerification',
-                titleHi: 'भूमि\nसत्यापन',
-                titleMr: 'जमीन\nपडताळणी',
-                page: LandVerificationPage(lang: _currentLanguage),
-              ),
             ],
           ),
           const SizedBox(height: 12),
@@ -1342,18 +1330,16 @@ class _LandlordLandingScreenState extends State<LandlordLandingScreen> {
     );
   }
 
-  // See all → the 5 landlord services (farmer all-services sheet pattern)
+  // See all → the 4 landlord services (farmer all-services sheet pattern —
+  // mirrors the web "Landlord" sidebar; Land Verification removed 2026-12-14)
   void _showAllServicesSheet() {
     final services = <(IconData, Color, String, String, Widget)>[
       (Icons.speed_rounded, const Color(0xFF1E7B44), _loc(en: 'Dashboard', hi: 'डैशबोर्ड', mr: 'डॅशबोर्ड'),
           _loc(en: 'Land summary, profit & dues', hi: 'भूमि सारांश, लाभ व बकाया', mr: 'जमीन सारांश, नफा व थकबाकी'),
           LandlordDashboardPage(lang: _currentLanguage)),
       (Icons.post_add_rounded, _accent, _loc(en: 'Post Land Request', hi: 'भूमि अनुरोध पोस्ट करें', mr: 'जमीन विनंती पोस्ट करा'),
-          _loc(en: 'Listings with rent price-suggestion', hi: 'किराया सुझाव के साथ लिस्टिंग', mr: 'भाडे सूचवणीसह लिस्टिंग'),
+          _loc(en: 'Add Land form with rent price-suggestion', hi: 'किराया सुझाव सहित भूमि जोड़ें फ़ॉर्म', mr: 'भाडे सूचवणीसह जमीन जोडा फॉर्म'),
           PostLandRequestPage(lang: _currentLanguage)),
-      (Icons.verified_rounded, const Color(0xFF1D4ED8), _loc(en: 'Land Verification', hi: 'भूमि सत्यापन', mr: 'जमीन पडताळणी'),
-          _loc(en: '7/12 records, documents & verify', hi: '7/12 रिकॉर्ड, दस्तावेज़ व सत्यापन', mr: '7/12 रेकॉर्ड, दस्तावेजे व पडताळणी'),
-          LandVerificationPage(lang: _currentLanguage)),
       (Icons.inbox_rounded, const Color(0xFF6D28D9), _loc(en: 'Requirement Requests', hi: 'आवश्यकता अनुरोध', mr: 'मागणी विनंत्या'),
           _loc(en: 'Lease requests & farmer requirements', hi: 'लीज़ अनुरोध व किसान आवश्यकताएं', mr: 'लीज विनंत्या व शेतकरी मागण्या'),
           RequirementRequestsPage(lang: _currentLanguage)),

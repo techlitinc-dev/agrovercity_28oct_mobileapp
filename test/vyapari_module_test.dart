@@ -13,7 +13,8 @@ import 'package:agrovercity_mobile/screens/vyapari/post_requirement_page.dart';
 import 'package:agrovercity_mobile/screens/vyapari/vyapari_dashboard_page.dart';
 
 /// Vyapari module pages (docs/07) against a mocked
-/// /v1/broker/* + /v1/market/* + /v1/mandi/* backend.
+/// /v1/demands + /v1/leads + /v1/broker/* + /v1/market/* + /v1/mandi/*
+/// backend.
 void main() {
   http.Response jsonResp(Map<String, dynamic> body, int status) =>
       http.Response.bytes(utf8.encode(jsonEncode(body)), status,
@@ -30,22 +31,30 @@ void main() {
         'escrow': true,
       };
 
-  Map<String, dynamic> requirement() => {
+  /// Web DemandCreate row (GET /v1/demands?status=all).
+  Map<String, dynamic> demand() => {
         'id': 'req-1',
-        'commodity': 'Wheat',
-        'quantityQuintals': 200,
-        'targetRate': 2400,
-        'location': 'Nashik',
+        'crop': 'Wheat',
+        'variety': 'Lokwan',
+        'quantity': 200,
+        'unit': 'quintal',
+        'qualityGrade': 'A',
+        'maxPrice': 2400,
+        'deliveryLocation': 'Nashik',
+        'neededBy': '2026-12-31',
+        'notes': 'Clean, dry lot',
         'status': 'open',
-        'mine': true,
       };
 
+  /// Web lead row (GET /v1/leads/mine?filter=sent); `name` keeps the broker
+  /// leads rendering on My Connections working.
   Map<String, dynamic> lead() => {
         'id': 'lead-1',
         'name': 'Ramesh Patil',
-        'phone': '+919812345678',
-        'role': 'farmer',
-        'status': 'new',
+        'source': 'demand',
+        'status': 'submitted',
+        'farmerContact': {'fullName': 'Ramesh Patil'},
+        'lotCrop': 'Onion',
       };
 
   Map<String, dynamic> deal() => {
@@ -61,6 +70,10 @@ void main() {
 
   Future<http.Response> handleVyapari(http.Request req) async {
     switch (req.url.path) {
+      case '/v1/demands':
+        return jsonResp({'data': [demand()], 'total': 1}, 200);
+      case '/v1/leads/mine':
+        return jsonResp({'data': [lead()], 'total': 1}, 200);
       case '/v1/broker/dashboard':
         return jsonResp({
           'activeDeals': 2, 'newLeads': 4, 'dealsNeedingEvidence': 0,
@@ -84,8 +97,6 @@ void main() {
             {'id': 'off-1', 'pricePerUnit': 1500, 'quantity': 100, 'buyerName': 'Dev Vyapari', 'status': 'open', 'mine': true},
           ],
         }, 200);
-      case '/v1/broker/buyer-requirements':
-        return jsonResp({'data': [requirement()], 'total': 1}, 200);
       case '/v1/broker/leads':
         return jsonResp({'data': [lead()], 'total': 1}, 200);
       case '/v1/broker/deals':
@@ -120,27 +131,75 @@ void main() {
   }
 
   group('VyapariDashboardPage', () {
-    testWidgets('pipeline, commission card, trust card & network render', (tester) async {
+    testWidgets('shows New Applications, Active Requirements & Recent Connections',
+        (tester) async {
       await pumpPage(tester, const VyapariDashboardPage());
-      expect(find.text('Active Deals'), findsOneWidget);
-      expect(find.text('2'), findsWidgets);
-      expect(find.text('Commission'), findsOneWidget);
-      expect(find.text('₹900'), findsOneWidget); // earned 90000 paisa
-      expect(find.text('Trust & Verification'), findsOneWidget);
-      expect(find.text('My Network'), findsOneWidget);
-      expect(find.text('Farmers'), findsOneWidget);
+      expect(find.text('New Applications'), findsOneWidget);
+      expect(find.text('Active Requirements'), findsOneWidget);
+      expect(find.text('Recent Connections'), findsOneWidget);
+      expect(find.text('View All →'), findsOneWidget);
+      expect(find.text('1'), findsWidgets); // 1 new application + 1 active requirement
+      expect(find.text('Ramesh Patil · Onion'), findsOneWidget);
+      // Broker widgets are gone (docs/07 — web "Vyapari Trade" parity).
+      expect(find.text('Active Deals'), findsNothing);
+      expect(find.text('Commission'), findsNothing);
+      expect(find.text('Trust & Verification'), findsNothing);
+      expect(find.text('My Network'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
   });
 
   group('FindProducePage + LotDetailPage', () {
-    testWidgets('lot card shows crop, qty, reserve, top bid, escrow', (tester) async {
+    testWidgets('crop chips, District / state filter & lot card render', (tester) async {
       await pumpPage(tester, const FindProducePage());
+      for (final c in [
+        'All', 'Soybean', 'Onion', 'Wheat', 'Cotton', 'Maize', 'Tomato', 'Turmeric', 'Chilli',
+        'Other',
+      ]) {
+        expect(find.text(c), findsOneWidget);
+      }
+      expect(find.text('District / state'), findsOneWidget);
       expect(find.text('Onion · Nashik Red'), findsOneWidget);
       expect(find.text('120 q'), findsOneWidget);
       expect(find.textContaining('₹1450/q'), findsOneWidget);
-      expect(find.textContaining('₹1520/q'), findsOneWidget);
       expect(find.text('Escrow'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('crop chip sends ?crop= and Other filters client-side', (tester) async {
+      final seen = <String>[];
+      final mock = MockClient((req) async {
+        if (req.url.path == '/v1/market/lots/browse') {
+          seen.add(req.url.query);
+          // Return a non-named crop so "Other" has something to show.
+          if (req.url.queryParameters['crop'] == 'Chilli') {
+            return jsonResp({
+              'data': [
+                {'id': 'lot-2', 'crop': 'Chilli', 'quantityQuintals': 40},
+              ],
+              'total': 1,
+            }, 200);
+          }
+        }
+        return handleVyapari(req);
+      });
+      await pumpPage(tester, const FindProducePage(), mock: mock, act: () async {
+        final chilli = find.text('Chilli');
+        await tester.ensureVisible(chilli);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.tap(chilli);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(seen.last, contains('crop=Chilli'));
+        expect(find.text('Chilli'), findsWidgets);
+        // "Other" keeps only lots whose crop is outside the 8 named chips;
+        // the base mock lot is Onion, so Other → empty state.
+        final other = find.text('Other');
+        await tester.ensureVisible(other);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.tap(other);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('No Produce Lots Found'), findsOneWidget);
+      });
       await tester.pumpWidget(const SizedBox());
     });
 
@@ -181,18 +240,91 @@ void main() {
   });
 
   group('PostRequirementPage', () {
-    testWidgets('mine tab shows my requirement with mine flag', (tester) async {
+    testWidgets('open requirements list shows demand card with web fields', (tester) async {
       await pumpPage(tester, const PostRequirementPage());
+      expect(find.text('Open Requirements (1)'), findsOneWidget);
       expect(find.text('Wheat · 200 q'), findsOneWidget);
+      expect(find.text('Lokwan'), findsOneWidget);
+      expect(find.text('Grade A'), findsOneWidget);
       expect(find.textContaining('₹2400/q'), findsOneWidget);
+      expect(find.text('Nashik'), findsOneWidget);
+      expect(find.text('Close Requirement'), findsOneWidget);
+      // Broker board tab is gone (docs/07 — web /seller/demands parity).
+      expect(find.text('Market Board'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('board tab shows Respond for open requirements', (tester) async {
-      await pumpPage(tester, const PostRequirementPage(), act: () async {
-        await tester.tap(find.text('Market Board'));
-        await tester.pump(const Duration(milliseconds: 300));
-        expect(find.text('Respond'), findsOneWidget);
+    testWidgets('close button posts /v1/demands/{id}/close', (tester) async {
+      String? closedPath;
+      final mock = MockClient((req) async {
+        if (req.method == 'POST' && req.url.path.startsWith('/v1/demands/')) {
+          closedPath = req.url.path;
+          return jsonResp({'ok': true}, 200);
+        }
+        return handleVyapari(req);
+      });
+      await pumpPage(tester, const PostRequirementPage(), mock: mock, act: () async {
+        await tester.tap(find.text('Close Requirement'));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(closedPath, '/v1/demands/req-1/close');
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('Post a Requirement form submits the web payload to /v1/demands',
+        (tester) async {
+      String? postBody;
+      final mock = MockClient((req) async {
+        if (req.method == 'POST' && req.url.path == '/v1/demands') {
+          postBody = req.body;
+          return jsonResp({'data': {'id': 'req-2'}}, 200);
+        }
+        return handleVyapari(req);
+      });
+      await pumpPage(tester, const PostRequirementPage(), mock: mock, act: () async {
+        await tester.tap(find.widgetWithText(FloatingActionButton, 'Post Requirement'));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Post a Requirement'), findsOneWidget);
+        expect(
+          find.text(
+              'Farmers near your delivery area see it and apply with their quantity and price.'),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+              'No advance, no escrow, no platform payment — you and the farmer settle everything directly.'),
+          findsOneWidget,
+        );
+
+        Future<void> fill(String label, String value) async {
+          final field = find.widgetWithText(TextField, label);
+          await tester.ensureVisible(field);
+          await tester.enterText(field, value);
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+
+        await fill('Crop *', 'Soybean');
+        await fill('Quantity (q) *', '20');
+        await fill('Max Price (₹/q)', '4600');
+        await fill('Delivery / Pickup Area *', 'Nashik APMC');
+
+        final submit = find.widgetWithText(ElevatedButton, 'Post Requirement');
+        await tester.ensureVisible(submit);
+        await tester.tap(submit);
+        await tester.pump(const Duration(milliseconds: 500));
+
+        expect(postBody, isNotNull);
+        expect(jsonDecode(postBody!), {
+          'crop': 'Soybean',
+          'variety': '',
+          'quantity': 20,
+          'unit': 'quintal',
+          'qualityGrade': 'A',
+          'maxPrice': 4600,
+          'deliveryLocation': 'Nashik APMC',
+          'neededBy': '',
+          'notes': '',
+        });
       });
       await tester.pumpWidget(const SizedBox());
     });

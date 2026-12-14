@@ -1,10 +1,13 @@
 """Vyapari module web-parity test (docs/07 — /vyapari*).
 
 Asserts on the vyapari console pages (dev routes render lang=mr):
-  1. Dashboard — pipeline tiles, commission card, trust card, network
-  2. Find Produce — lots board (empty state or live lots from the farmer side)
-  3. Post Requirement — my/board tabs, create form (KYC/role-gated on the
-     demo session → verbatim server message)
+  1. Dashboard — New Applications / Active Requirements stat cards +
+     Recent Connections list (web /seller SellerHome parity; broker widgets
+     removed 2026-12-14)
+  2. Find Produce — crop chips (All + 8 crops + Other) & District / state
+     filter (web /seller/lots parity)
+  3. Post Requirement — my requirements list + the full "Post a Requirement"
+     web form (KYC/role-gated on the demo session → verbatim server message)
   4. My Connections — leads/deals tabs + empty states
   5. Mandi Prices — vyapari rates / live / compare tabs
   (Profile & Verification removed 2026-12-10 — dropped from the web
@@ -133,52 +136,67 @@ def main():
         print('1. Dashboard ...')
         txt, ok = goto(page, '/vyapari-dashboard', 'डॅशबोर्ड')
         check('page title', ok or 'Dashboard' in txt)
-        wait_any(page, ['सक्रिय सौदे', 'Active Deals'], 12)
+        wait_any(page, ['नवीन अर्ज', 'New Applications'], 12)
         t = body_text(page)
-        for label in ['सक्रिय सौदे', 'नवीन लीड्स', 'पुरावा आवश्यक', 'कमीशन', 'कमाई', 'विश्वास व सत्यापन']:
+        for label in ['नवीन अर्ज', 'सक्रिय मागण्या', 'अलीकडचे संपर्क']:
             check(f'dashboard "{label}"', label in t)
-        check('commission rupee value', '₹' in t)
-        check('network section', 'नेटवर्क' in t or 'Network' in t)
+        check('view-all link', 'सर्व पहा' in t or 'View All' in t)
+        # Broker widgets from the old dashboard are gone (docs/07).
+        for gone in ['सक्रिय सौदे', 'कमीशन', 'विश्वास व सत्यापन']:
+            check(f'old widget removed "{gone}"', gone not in t)
 
         print('2. Find Produce ...')
         txt, ok = goto(page, '/vyapari-find-produce', 'उत्पादन शोधा')
         check('page title', ok or 'Find Produce' in txt)
-        wait_any(page, ['सध्या कोणतेही लॉट नाही', 'View lot', 'लॉट पहा'], 12)
+        wait_any(page, ['सर्व', 'All'], 12)
         t = body_text(page)
+        for chip in ['सर्व', 'Soybean', 'Onion', 'Wheat', 'Cotton', 'Maize', 'Tomato',
+                     'Turmeric', 'Chilli', 'इतर']:
+            check(f'crop chip "{chip}"', chip in t)
+        check('district/state filter', 'जिल्हा / राज्य' in t or 'District / state' in t)
         check('board renders (empty state or lots)',
-              'सध्या कोणतेही लॉट नाही' in t or 'View lot' in t or 'लॉट पहा' in t)
+              'कोणतेही उत्पादन लॉट सापडले नाही' in t or 'View lot' in t or 'लॉट पहा' in t)
 
         print('3. Post Requirement ...')
         txt, ok = goto(page, '/vyapari-post-requirement', 'मागणी पोस्ट करा')
         check('page title', ok or 'Post Requirement' in txt)
         t = body_text(page)
-        check('tabs my/board', 'माझ्या मागण्या' in t and 'मार्केट बोर्ड' in t)
+        check('my requirements list or empty state',
+              'उघड्या मागण्या' in t or 'कोणतीही मागणी पोस्ट नाही' in t)
+        check('board tab removed', 'मार्केट बोर्ड' not in t)
         if tap_when(page, 'मागणी पोस्ट करा') or tap_when(page, 'Post Requirement'):
-            wait_any(page, ['माल *', 'Commodity'], 8)
+            wait_any(page, ['पीक *', 'Crop'], 8)
             enable_semantics(page)
             t = body_text(page)
-            check('create form fields (commodity/qty/rate)',
-                  'माल *' in t and 'प्रमाण (क्विं.) *' in t and 'लक्ष्य भाव (₹/क्विं.) *' in t)
+            check('form helper line',
+                  'शेतकरी हे पाहतात' in t or 'delivery area' in t)
+            for label in ['पीक *', 'प्रमाण (क्विं.) *', 'कमाल भाव (₹/क्विं.)', 'डिलिव्हरी / पिकअप भाग *',
+                          'गुणवत्ता टीप / संदेश']:
+                check(f'form field "{label}"', label in t)
+            check('direct-settle footer', 'अ‍ॅडव्हान्स' in t or 'escrow' in t.lower())
             # Submit empty → the client-side required-field guard fires
             # (deterministic live check; the filled POST path + body is
-            # covered by test/vyapari_module_test.dart and curl-verified
-            # live: POST /v1/broker/buyer-requirements → 201).
+            # covered by test/vyapari_module_test.dart against POST /v1/demands).
             page.wait_for_timeout(400)
             enable_semantics(page)
-            tapped = tap_when(page, 'पोस्ट', tmo=6, last=True) or tap_when(page, 'Post', tmo=2, last=True)
+            tapped = tap_when(page, 'मागणी पोस्ट करा', tmo=6, last=True) or tap_when(page, 'Post Requirement', tmo=2, last=True)
             if tapped:
                 wait_any(page, ['आवश्यक', 'required'], 8)
                 enable_semantics(page)
                 t = body_text(page)
-                check('create form guards required fields (verbatim validation)',
+                check('form guards required fields (verbatim validation)',
                       'आवश्यक' in t or 'required' in t.lower())
             else:
-                check('create form guards required fields (verbatim validation)', False)
+                check('form guards required fields (verbatim validation)', False)
             page.keyboard.press('Escape')
             page.wait_for_timeout(500)
         else:
-            check('create form fields (commodity/qty/rate)', False)
-            check('create gated or succeeds (verbatim server truth)', False)
+            check('form helper line', False)
+            for label in ['पीक *', 'प्रमाण (क्विं.) *', 'कमाल भाव (₹/क्विं.)', 'डिलिव्हरी / पिकअप भाग *',
+                          'गुणवत्ता टीप / संदेश']:
+                check(f'form field "{label}"', False)
+            check('direct-settle footer', False)
+            check('form guards required fields (verbatim validation)', False)
 
         print('4. My Connections ...')
         txt, ok = goto(page, '/vyapari-connections', 'माझी कनेक्शन्स')

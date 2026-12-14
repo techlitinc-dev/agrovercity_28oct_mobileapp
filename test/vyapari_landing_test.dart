@@ -102,7 +102,7 @@ void main() {
       await tester.tap(find.textContaining('Produce'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));
-      expect(find.text('No produce lots right now'), findsOneWidget);
+      expect(find.text('No Produce Lots Found'), findsOneWidget);
     });
     await tester.pumpWidget(const SizedBox());
   });

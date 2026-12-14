@@ -13,7 +13,7 @@ import 'package:agrovercity_mobile/services/storage_service.dart';
 
 /// Agri Market Seller landing (docs/04): the persona home reuses the Farmer
 /// landing layout end-to-end — emerald header, banner carousel, All Services
-/// grid of the 12 canonical AMS surfaces, live context card, and the sculpted
+/// grid of the 8 canonical AMS surfaces, live context card, and the sculpted
 /// bottom nav (Switch Persona · AI Bot · All Tools).
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -96,7 +96,7 @@ void main() {
       expect(find.text('All Services'), findsOneWidget);
       expect(find.text('See all'), findsOneWidget);
 
-      // The 12 canonical AMS feature cards (mainfeatures §3.8).
+      // The 8 canonical AMS feature cards (mainfeatures §3.8).
       expect(find.text('Dashboard'), findsOneWidget);
       expect(find.text('Shop\nProfile'), findsOneWidget);
       expect(find.text('My\nProducts'), findsOneWidget);
@@ -105,15 +105,16 @@ void main() {
       expect(find.text('Enquiry\nManagement'), findsOneWidget);
       expect(find.text('Quotation\nManagement'), findsOneWidget);
       expect(find.text('Offers &\nDiscounts'), findsOneWidget);
-      expect(find.text('Earnings'), findsOneWidget);
-      expect(find.text('Reviews'), findsOneWidget);
-      expect(find.text('Reports'), findsOneWidget);
-      expect(find.text('Insights'), findsOneWidget);
+      // Earnings / Reviews / Reports / Insights removed 2026-12-14.
+      expect(find.text('Earnings'), findsNothing);
+      expect(find.text('Reviews'), findsNothing);
+      expect(find.text('Reports'), findsNothing);
+      expect(find.text('Insights'), findsNothing);
       // Badges.
       expect(find.text('Live Hub'), findsOneWidget);
       expect(find.text('Dispatch'), findsOneWidget);
       expect(find.text('Coupons'), findsOneWidget);
-      expect(find.text('Payout'), findsOneWidget);
+      expect(find.text('Payout'), findsNothing);
 
       // Context card with live /v1/agri-market-seller/dashboard values.
       expect(find.text('My Seller Profile'), findsOneWidget);
@@ -138,7 +139,7 @@ void main() {
     });
   });
 
-  testWidgets('See all sheet lists the 12 AMS services', (tester) async {
+  testWidgets('See all sheet lists the 8 AMS services', (tester) async {
     await pumpLanding(tester, () async {
       await tester.tap(find.text('See all'));
       await tester.pump();

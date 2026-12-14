@@ -39,10 +39,6 @@ class PersonaMenu {
       PersonaMenuItem(title: 'Enquiry Management', icon: Icons.help_outline_rounded, endpoint: '/v1/agri-market-seller/enquiries'),
       PersonaMenuItem(title: 'Quotation Management', icon: Icons.request_quote_rounded, endpoint: '/v1/agri-market-seller/quotations'),
       PersonaMenuItem(title: 'Offers & Discounts', icon: Icons.local_offer_rounded, endpoint: '/v1/agri-market-seller/coupons'),
-      PersonaMenuItem(title: 'Earnings', icon: Icons.payments_rounded, endpoint: '/v1/agri-market-seller/earnings'),
-      PersonaMenuItem(title: 'Reviews', icon: Icons.star_outline_rounded, endpoint: '/v1/agri-market-seller/reviews'),
-      PersonaMenuItem(title: 'Reports', icon: Icons.bar_chart_rounded, endpoint: '/v1/agri-market-seller/reports/sales'),
-      PersonaMenuItem(title: 'Insights', icon: Icons.insights_rounded, endpoint: '/v1/agri-market-seller/insights'),
     ],
 
 
@@ -50,7 +46,6 @@ class PersonaMenu {
     'landlord': [
       PersonaMenuItem(title: 'Dashboard', icon: Icons.dashboard_rounded, endpoint: '/v1/land/summary'),
       PersonaMenuItem(title: 'Post Land Request', icon: Icons.post_add_rounded, endpoint: '/v1/land/listings'),
-      PersonaMenuItem(title: 'Land Verification', icon: Icons.verified_rounded, endpoint: '/v1/land/listings/{listing_id}/verify-documents'),
       PersonaMenuItem(title: 'Requirement Requests', icon: Icons.inbox_rounded, endpoint: '/v1/land/requirements/browse'),
       PersonaMenuItem(title: 'My Connections', icon: Icons.people_alt_rounded, endpoint: '/v1/land/leads'),
     ],
