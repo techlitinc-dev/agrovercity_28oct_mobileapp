@@ -12,6 +12,7 @@ OpenAPI spec: `http://65.20.92.22:8000/openapi.json`
 - `[ ]` = not started
 
 App entry: **`EquipmentOwnerLandingScreen`** (`lib/screens/equipment/equipment_owner_landing_screen.dart`) — the Farmer landing layout end-to-end (emerald header + search, banner carousel, All Services grid of the 5 canonical tiles + a Maintenance & TDS cell, live "My Equipment Desk" context card from `GET /v1/equipment/owner/dashboard`, bottom nav Switch Persona · AI Bot · All Tools), purple `#7B1FA2` accents. Routed from `HomeScreen` + ALL persona-switch callbacks (the `equipmentOwner` branch added to the farmer/WH/AMS/landlord/transporter/vyapari landings' switchers).
+> **2026-12-15 reliability pass:** the Add Equipment form starts **empty** with per-field trilingual hints, and the My Equipment fleet renders the shared `LoadErrorState` (message + Retry) on load failure instead of a silent empty screen — `ApiService.lastLoadError('equipment.list')`, 8 s `listTimeout` (pattern in docs/02 intro).
 
 **Labeling (mandatory):** feature names use the website's exact sidebar labels from `docs/13_web_canonical_labels.md` §6 (verbatim, as-is); the app renders these labels.
 

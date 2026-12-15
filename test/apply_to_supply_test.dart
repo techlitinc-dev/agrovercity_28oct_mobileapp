@@ -1,0 +1,157 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:agrovercity_mobile/screens/farmer/vyapari_requirements_page.dart';
+
+/// Apply-to-Supply sheet (docs/02, 2026-12-15): POST /v1/leads payload must
+/// satisfy the live server contract — `supplyBasis` is one of
+/// farmGate | buyerCollection | deliveryToBuyer (the old one_time/recurring
+/// values got 422 "request validation failed") and `availableDate`
+/// (yyyy-mm-dd) is required. The recurring toggle is sent as `canRecur`.
+void main() {
+  http.Response jsonResp(Map<String, dynamic> body, int status) =>
+      http.Response.bytes(utf8.encode(jsonEncode(body)), status,
+          headers: {'content-type': 'application/json; charset=utf-8'});
+
+  const token =
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ0ZXN0LXVzZXIiLCJ0eXBlIjoiYWNjZXNzIiwianRpIjoidGVzdCIsImV4cCI6NDAwMDAwMDAwMCwiaWF0IjoxNzAwMDAwMDAwfQ.testsig';
+
+  Map<String, dynamic> demand() => {
+        'id': 'dem_probe1',
+        'crop': 'mango',
+        'quantity': 10.0,
+        'targetPrice': 2500,
+        'neededBy': '2026-12-22',
+        'deliveryLocation': 'pune',
+        'status': 'open',
+      };
+
+  Future<void> pumpPage(
+    WidgetTester tester,
+    MockClient mock, {
+    Map<String, dynamic>? demandOverride,
+  }) async {
+    SharedPreferences.setMockInitialValues({'agrovercity_access_token': token});
+    tester.view.physicalSize = const Size(900, 1900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await http.runWithClient(() async {
+      await tester.pumpWidget(MaterialApp(home: VyapariRequirementsPage()));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+    }, () => mock);
+    // Tab 1 = "All requirements" (tab 0 shows crop matches only).
+    await tester.tap(find.text('All requirements'));
+    await tester.pumpAndSettle();
+  }
+
+  MockClient boardMock(List<Map<String, dynamic>> posted) => MockClient((req) async {
+        if (req.url.path == '/v1/demands/browse') {
+          return jsonResp({'data': [demand()]}, 200);
+        }
+        if (req.url.path == '/v1/demands/matches') {
+          return jsonResp({'data': []}, 200);
+        }
+        if (req.url.path == '/v1/leads/mine') {
+          return jsonResp({'data': []}, 200);
+        }
+        if (req.url.path == '/v1/leads' && req.method == 'POST') {
+          posted.add(jsonDecode(req.body) as Map<String, dynamic>);
+          return jsonResp({'data': {'id': 'lead_probe1'}}, 201);
+        }
+        return jsonResp({'error': {'code': 'X'}}, 404);
+      });
+
+  Future<void> openApplySheet(WidgetTester tester) async {
+    await tester.tap(find.text('Apply to Supply'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('card reads server fields and apply posts a valid payload',
+      (tester) async {
+    final posted = <Map<String, dynamic>>[];
+    await pumpPage(tester, boardMock(posted));
+
+    // Real server field names render (targetPrice/quantity/crop).
+    expect(find.text('mango'), findsOneWidget);
+    expect(find.text('₹2500 / Qtl'), findsOneWidget);
+    expect(find.text('10 Quintals'), findsOneWidget);
+
+    await openApplySheet(tester);
+    // neededBy prefills the required supply date.
+    expect(find.text('12/22/2026'), findsOneWidget);
+
+    await tester.tap(find.text('Send Application'));
+    await tester.pumpAndSettle();
+
+    expect(posted, hasLength(1));
+    final body = posted.first;
+    expect(body['demandId'], 'dem_probe1');
+    expect(body['pricePerUnit'], 2500.0);
+    expect(body['quantity'], 10.0);
+    expect(body['supplyBasis'], 'farmGate');
+    expect(body['availableDate'], '2026-12-22');
+    expect(body['canRecur'], isFalse);
+    expect(body['termsAccepted'], isTrue);
+    // The rejected legacy values must never be sent again.
+    expect(body['supplyBasis'] == 'one_time' || body['supplyBasis'] == 'recurring',
+        isFalse);
+  });
+
+  testWidgets('supply-basis dropdown and recurring toggle map to canRecur',
+      (tester) async {
+    final posted = <Map<String, dynamic>>[];
+    await pumpPage(tester, boardMock(posted));
+    await openApplySheet(tester);
+
+    await tester.tap(find.byType(DropdownButtonFormField<String>).hitTestable());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Buyer collects from me').hitTestable());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('I can supply regularly'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Send Application'));
+    await tester.pumpAndSettle();
+
+    expect(posted, hasLength(1));
+    expect(posted.first['supplyBasis'], 'buyerCollection');
+    expect(posted.first['canRecur'], isTrue);
+  });
+
+  testWidgets('missing supply date blocks the send with an inline error',
+      (tester) async {
+    final posted = <Map<String, dynamic>>[];
+    final mock = MockClient((req) async {
+      if (req.url.path == '/v1/demands/browse') {
+        final d = demand()..remove('neededBy');
+        return jsonResp({'data': [d]}, 200);
+      }
+      if (req.url.path == '/v1/demands/matches') {
+        return jsonResp({'data': []}, 200);
+      }
+      if (req.url.path == '/v1/leads/mine') {
+        return jsonResp({'data': []}, 200);
+      }
+      if (req.url.path == '/v1/leads' && req.method == 'POST') {
+        posted.add(jsonDecode(req.body) as Map<String, dynamic>);
+        return jsonResp({'data': {'id': 'x'}}, 201);
+      }
+      return jsonResp({'error': {'code': 'X'}}, 404);
+    });
+    await pumpPage(tester, mock);
+    await openApplySheet(tester);
+
+    expect(find.text('mm/dd/yyyy'), findsOneWidget);
+    await tester.tap(find.text('Send Application'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Pick the date'), findsOneWidget);
+    expect(posted, isEmpty);
+  });
+}

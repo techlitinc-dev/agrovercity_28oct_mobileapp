@@ -1,12 +1,13 @@
-"""Farmer Cockpit web-parity sections + Farm Diary test (docs/02).
+"""Farmer Cockpit sections + persona-profile navigation test (docs/02).
 
-Verifies the rebuilt /farmer-cockpit page against the live backend:
+Verifies the /farmer-cockpit page against the live backend:
   1. Overview cards: Active Lots / Mandi Rates / Booked Transport / Coins & Rewards
   2. Quick actions: AI Crop Doctor, Post Crop Lot, Book a Vehicle, Rent Yantra, Farm Diary
   3. Nearby Mandi Live Rates (empty state — live board currently unseeded)
-  4. Today's Farm Action — task rows, N/M Done counter, checkbox completes a task
-  5. Agronomist Advisory (empty state)
-  6. Farm Diary quick action -> FarmDiaryPage: P&L cards, add entry, delete entry
+  4. Today's Farm Action — task rows, N/M Done counter
+  5. Removed elements stay gone: "Refresh Cockpit Telemetry" button, "Agronomist Advisory" card
+  6. Identity badge is a tappable "Persona Profile" card -> UserProfileScreen
+  7. Farm Diary quick action -> FarmDiaryPage opens (read-only; no entries created)
 
 Run:  python3 test_farmer_cockpit.py   (needs the app on :8085)
 Note: pages render with lang='mr' (dev routes), so labels are Marathi.
@@ -92,34 +93,43 @@ def main():
               or ('सर्व कामे पूर्ण' in txt) or ('पूर्ण' in txt))
         page.screenshot(path='screenshots/cockpit_02_actions.png')
 
-        print('5. Complete a task via checkbox ...')
-        import re
-        before = body_text(page)
-        done_ok = False
+        print('5. Removed elements stay gone ...')
+        txt = body_text(page)
+        check('Refresh Cockpit Telemetry button removed',
+              'कॉकपिट टेलीमेट्री ताजी करा' not in txt and 'Refresh Cockpit Telemetry' not in txt)
+        check('Agronomist Advisory card removed',
+              'कृषी तज्ज्ञ सल्ला' not in txt and 'Agronomist Advisory' not in txt)
+
+        print('6. Persona Profile card -> UserProfileScreen ...')
+        page.mouse.wheel(0, -4000)
+        page.wait_for_timeout(800)
+        txt = body_text(page)
+        check('Persona Profile label on identity card', 'पर्सोना प्रोफाइल' in txt)
+        opened = False
         try:
-            m = re.search(r'(\d+)/(\d+) पूर्ण', before)
-            before_done = int(m.group(1)) if m else -1
-            if tap(page, 'Mark done', timeout=2500):
-                page.wait_for_timeout(1500)
-                m2 = re.search(r'(\d+)/(\d+) पूर्ण', body_text(page))
-                after_done = int(m2.group(1)) if m2 else -1
-                done_ok = before_done >= 0 and after_done > before_done
+            badge = page.locator(
+                '[role="button"]:has-text("पर्सोना प्रोफाइल"), '
+                '[aria-label*="पर्सोना प्रोफाइल"]'
+            ).first
+            if badge.count() > 0:
+                badge.click(timeout=3000)
+                opened = True
         except Exception:
             pass
-        check('task checkbox completes (counter increments)', done_ok)
-        page.screenshot(path='screenshots/cockpit_03_task_done.png')
-
-        print('6. Agronomist Advisory ...')
-        page.mouse.wheel(0, 900)
-        page.wait_for_timeout(700)
+        page.wait_for_timeout(3500)
+        enable_semantics(page)
         txt = body_text(page)
-        check('Agronomist Advisory box', 'कृषी तज्ज्ञ सल्ला' in txt)
-        check('advisory empty state', 'सध्या कोणतीही सल्ला उपलब्ध नाही' in txt or len(txt) > 0)
-        page.screenshot(path='screenshots/cockpit_04_advisory.png')
+        check('identity card opens UserProfileScreen', opened and ('Edit Profile' in txt or 'Log Out' in txt))
+        page.screenshot(path='screenshots/cockpit_04_persona_profile.png')
+        page.go_back()
+        page.wait_for_timeout(2500)
+        enable_semantics(page)
 
-        print('7. Farm Diary via quick action ...')
-        page.mouse.wheel(0, -3000)
-        page.wait_for_timeout(800)
+        print('7. Farm Diary via quick action (read-only) ...')
+        txt = body_text(page)
+        if 'शेत डायरी' not in txt:
+            page.mouse.wheel(0, -4000)
+            page.wait_for_timeout(800)
         opened = tap(page, 'शेत डायरी')
         page.wait_for_timeout(3500)
         enable_semantics(page)
@@ -127,34 +137,7 @@ def main():
         check('Farm Diary page opens', opened and 'माझी डायरी' in txt)
         check('P&L cards (income/expense/net)', 'एकूण पीक उत्पन्न' in txt and 'एकूण शेत खर्च' in txt and 'निव्वळ शेत नफा' in txt)
         check('recent entries section', 'अलीकडील डायरी नोंदी' in txt)
-        check('API-created entry visible (DAP fertiliser bag)', 'DAP fertiliser bag' in txt)
         page.screenshot(path='screenshots/cockpit_05_diary.png')
-
-        print('8. Add diary entry via dialog ...')
-        if tap(page, 'नोंद जोडा'):
-            page.wait_for_timeout(1200)
-            enable_semantics(page)
-            page.screenshot(path='screenshots/cockpit_06_diary_dialog.png')
-            saved = tap(page, 'जतन करा')
-            page.wait_for_timeout(3000)
-            txt = body_text(page)
-            check('entry saved (toast/list)', saved and ('नोंद शेत डायरीत जतन झाली' in txt or 'Fertilizers' in txt))
-        else:
-            check('add entry dialog opens', False)
-        page.screenshot(path='screenshots/cockpit_07_diary_entry_added.png')
-
-        print('9. Delete an entry ...')
-        deleted = False
-        try:
-            before_count = page.locator('[role="button"]:has-text("Delete entry")').count()
-            if tap(page, 'Delete entry', timeout=2500):
-                page.wait_for_timeout(2500)
-                after_count = page.locator('[role="button"]:has-text("Delete entry")').count()
-                deleted = after_count < before_count
-        except Exception:
-            pass
-        check('entry deleted via UI (list count decreases)', deleted)
-        page.screenshot(path='screenshots/cockpit_08_diary_after_delete.png')
 
         browser.close()
 

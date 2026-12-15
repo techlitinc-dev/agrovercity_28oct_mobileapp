@@ -12,6 +12,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../services/api_service.dart';
+import '../../widgets/load_error_state.dart';
 import 'book_vehicle_page.dart';
 import 'farmer_page_common.dart';
 
@@ -34,6 +35,7 @@ class _MyProducePageState extends State<MyProducePage> {
   List<Map<String, dynamic>> _buyerLeads = [];
   String _leadFilter = 'all';
   String? _busyId;
+  String? _loadError;
 
   @override
   void initState() {
@@ -42,15 +44,25 @@ class _MyProducePageState extends State<MyProducePage> {
   }
 
   Future<void> _loadLots() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
     final results = await Future.wait([
       ApiService.getSellProduceLots(),
       ApiService.getLeadsMine(filter: 'received', source: 'lot'),
     ]);
     if (mounted) {
       setState(() {
-        _lots = results[0];
+        // Dedupe by lot id — a create-then-refresh (or any retried load)
+        // must never render the same physical lot twice (2026-12-15).
+        final byId = <String, Map<String, dynamic>>{};
+        for (final l in results[0]) {
+          byId[strOf(l, ['id', 'lotId'], 'k${byId.length}')] = l;
+        }
+        _lots = byId.values.toList();
         _buyerLeads = results[1];
+        _loadError = ApiService.lastLoadError(ApiService.tagFarmerProduce);
         _isLoading = false;
       });
     }
@@ -69,7 +81,11 @@ class _MyProducePageState extends State<MyProducePage> {
       builder: (_) => const PostLotDialog(),
     );
     if (lot != null && mounted) {
-      setState(() => _lots.insert(0, lot));
+      // Server is the single source of truth — reload instead of inserting
+      // locally, so a later refresh can't show the same lot twice
+      // (2026-12-15 "stored twice" report; the loader also dedupes by id).
+      await _loadLots();
+      if (!mounted) return;
       farmerToast(
         context,
         _t(
@@ -168,8 +184,44 @@ class _MyProducePageState extends State<MyProducePage> {
                 child: CircularProgressIndicator(color: Color(0xFFC2410C)),
               ),
             )
+          else if (_loadError != null && _lots.isEmpty)
+            LoadErrorState(
+              message: _loadError!,
+              onRetry: _loadLots,
+              retryLabel: _t(en: 'Retry', hi: 'पुनः प्रयास', mr: 'पुन्हा प्रयत्न'),
+            )
+          else if (_lots.isEmpty)
+            farmerEmptyState(
+              Icons.inventory_2_outlined,
+              _t(en: 'No produce lots yet', hi: 'अभी कोई उत्पाद लॉट नहीं', mr: 'अजून उत्पादन लॉट नाही'),
+              _t(
+                en: 'Tap "Sell New Lot" to list your first produce.',
+                hi: 'पहला लॉट सूचीबद्ध करने के लिए "नया लॉट बेचें" दबाएँ।',
+                mr: 'पहिला लॉट नोंदवण्यासाठी "नवीन लॉट नोंदवा" दाबा.',
+              ),
+              const Color(0xFFC2410C),
+            )
           else
             ..._lots.map((lot) {
+              // Server shape (GET /v1/market/lots/browse): quantityQuintal(s),
+              // expectedRate / expectedPricePerQuintal, location (pickup gate),
+              // photos[] — read those (with fallbacks) so every saved field
+              // renders instead of "—" (2026-12-15 "data not fully shown").
+              final photos = lot['photos'];
+              final photoUrl = photos is List && photos.isNotEmpty
+                  ? ApiService.absoluteMediaUrl(photos.first.toString())
+                  : '';
+              final qtyVal = lot['quantityQuintal'] ??
+                  lot['quantityQuintals'] ??
+                  lot['quantity'];
+              final rate = lot['expectedRate'] ??
+                  lot['expectedPricePerQuintal'] ??
+                  lot['baseRate'];
+              final rateText =
+                  rate is num ? '₹${rate.round()}/q' : (rate?.toString().isNotEmpty == true ? rate.toString() : '—');
+              final variety = strOf(lot, ['variety']);
+              final harvest = strOf(lot, ['harvestDate']);
+              final pickup = strOf(lot, ['location', 'pickupDistance']);
               return Container(
                 margin: const EdgeInsets.only(bottom: 12),
                 padding: const EdgeInsets.all(14),
@@ -188,6 +240,25 @@ class _MyProducePageState extends State<MyProducePage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (photoUrl.isNotEmpty)
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.network(
+                          photoUrl,
+                          height: 150,
+                          width: double.infinity,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => Container(
+                            height: 150,
+                            color: const Color(0xFFFFF3E0),
+                            child: const Center(
+                              child: Icon(Icons.image_not_supported_outlined,
+                                  color: Color(0xFFC2410C), size: 32),
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (photoUrl.isNotEmpty) const SizedBox(height: 10),
                     Row(
                       children: [
                         Container(
@@ -212,7 +283,7 @@ class _MyProducePageState extends State<MyProducePage> {
                                 ),
                               ),
                               Text(
-                                '${lot['grade'] ?? '—'} • ${lot['quantity'] ?? '—'}',
+                                '${lot['grade'] ?? '—'} • ${qtyVal is num ? (qtyVal % 1 == 0 ? qtyVal.toInt().toString() : qtyVal.toString()) : (qtyVal ?? '—')} q',
                                 style: GoogleFonts.inter(
                                   fontSize: 11.5,
                                   color: const Color(0xFF64748B),
@@ -252,7 +323,7 @@ class _MyProducePageState extends State<MyProducePage> {
                                 style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF64748B)),
                               ),
                               Text(
-                                strOf(lot, ['expectedRate', 'baseRate'], '—'),
+                                rateText,
                                 style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.bold),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -270,7 +341,7 @@ class _MyProducePageState extends State<MyProducePage> {
                                 style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF15803D), fontWeight: FontWeight.bold),
                               ),
                               Text(
-                                strOf(lot, ['highestBid', 'topBid'], 'No bids yet'),
+                                strOf(lot, ['highestBid', 'topBid'], _t(en: 'No bids yet', hi: 'अभी कोई बोली नहीं', mr: 'अजून बोली नाही')),
                                 style: GoogleFonts.inter(
                                   fontSize: 12.5,
                                   fontWeight: FontWeight.bold,
@@ -290,12 +361,40 @@ class _MyProducePageState extends State<MyProducePage> {
                       children: [
                         const Icon(Icons.location_on_outlined, size: 14, color: Color(0xFF64748B)),
                         const SizedBox(width: 4),
-                        Text(
-                          '${lot['village']} (${lot['pickupDistance'] ?? 'Direct Pickup'})',
-                          style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
+                        Expanded(
+                          child: Text(
+                            [
+                              if (strOf(lot, ['village']).isNotEmpty) lot['village'].toString(),
+                              if (pickup.isNotEmpty) pickup,
+                            ].join(' • ').isEmpty
+                                ? _t(en: 'Direct Pickup', hi: 'सीधी पिकअप', mr: 'थेट पिकअप')
+                                : [
+                                    if (strOf(lot, ['village']).isNotEmpty) lot['village'].toString(),
+                                    if (pickup.isNotEmpty) pickup,
+                                  ].join(' • '),
+                            style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
+                          ),
                         ),
                       ],
                     ),
+                    if (variety.isNotEmpty || harvest.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          const Icon(Icons.eco_outlined, size: 14, color: Color(0xFF64748B)),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              [
+                                if (variety.isNotEmpty) '${_t(en: 'Variety', hi: 'किस्म', mr: 'वाण')}: $variety',
+                                if (harvest.isNotEmpty) '${_t(en: 'Harvest', hi: 'कटाई', mr: 'तोडणी')}: $harvest',
+                              ].join(' • '),
+                              style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     Align(
                       alignment: Alignment.centerLeft,
@@ -657,8 +756,10 @@ class _PostLotDialogState extends State<PostLotDialog> {
 
   final _cropCtrl = TextEditingController();
   final _varietyCtrl = TextEditingController();
-  final _qtyCtrl = TextEditingController(text: '20');
-  final _priceCtrl = TextEditingController(text: '0');
+  // Empty by default (2026-12-15) — the farmer types what they sell; no
+  // demo quantity/price gets submitted accidentally.
+  final _qtyCtrl = TextEditingController();
+  final _priceCtrl = TextEditingController();
   final _villageCtrl = TextEditingController();
   final _pickupCtrl = TextEditingController();
 
@@ -911,7 +1012,7 @@ class _PostLotDialogState extends State<PostLotDialog> {
                     child: TextField(
                       controller: _qtyCtrl,
                       keyboardType: TextInputType.number,
-                      decoration: farmerInputDeco('Quantity (q)', icon: Icons.scale_rounded),
+                      decoration: farmerInputDeco('Quantity (q)', icon: Icons.scale_rounded, hint: 'e.g. 20'),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -939,7 +1040,7 @@ class _PostLotDialogState extends State<PostLotDialog> {
                     child: TextField(
                       controller: _priceCtrl,
                       keyboardType: TextInputType.number,
-                      decoration: farmerInputDeco('Expected Price (₹/q)', icon: Icons.currency_rupee_rounded),
+                      decoration: farmerInputDeco('Expected Price (₹/q)', icon: Icons.currency_rupee_rounded, hint: 'e.g. 3850'),
                     ),
                   ),
                   const SizedBox(width: 8),

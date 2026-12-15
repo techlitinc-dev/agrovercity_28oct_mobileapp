@@ -272,12 +272,19 @@ class _FindProducePageState extends State<FindProducePage> {
     final id = strOf(lot, ['id', 'lotId']);
     final crop = strOf(lot, ['crop', 'commodity', 'title'], '—');
     final variety = strOf(lot, ['variety']);
-    final qty = numOf(lot, ['quantityQuintals', 'quantity']);
+    final qty = numOf(lot, ['quantityQuintals', 'quantityQuintal', 'quantity']);
     final grade = strOf(lot, ['grade']);
-    final reserve = numOf(lot, ['reservePricePerUnit', 'reservePrice', 'pricePerUnit']);
+    final reserve = numOf(lot, ['reservePricePerUnit', 'reservePrice', 'pricePerUnit',
+        'expectedPricePerQuintal', 'expectedRate']);
     final highest = numOf(lot, ['highestBid', 'highestBidPerUnit']);
     final village = strOf(lot, ['village', 'pickupVillage', 'location']);
     final escrow = lot['escrow'] == true || lot['escrowProtected'] == true;
+    // Farmer lot photos — buyers see the produce image (2026-12-15; the
+    // server returns photos[] with reachable absolute URLs).
+    final photos = lot['photos'];
+    final photoUrl = photos is List && photos.isNotEmpty
+        ? ApiService.absoluteMediaUrl(photos.first.toString())
+        : '';
 
     return farmerCard(
       borderColor: _accent.withValues(alpha: 0.25),
@@ -290,6 +297,25 @@ class _FindProducePageState extends State<FindProducePage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (photoUrl.isNotEmpty)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.network(
+                  photoUrl,
+                  height: 130,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => Container(
+                    height: 130,
+                    color: const Color(0xFFFFF3E0),
+                    child: const Center(
+                      child: Icon(Icons.image_not_supported_outlined,
+                          color: _accent, size: 30),
+                    ),
+                  ),
+                ),
+              ),
+            if (photoUrl.isNotEmpty) const SizedBox(height: 10),
             Row(
               children: [
                 Container(

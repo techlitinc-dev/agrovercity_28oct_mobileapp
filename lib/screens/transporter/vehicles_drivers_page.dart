@@ -9,6 +9,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
+import '../../widgets/load_error_state.dart';
 import '../farmer/farmer_page_common.dart';
 
 class TransporterVehiclesPage extends StatefulWidget {
@@ -27,6 +28,7 @@ class _TransporterVehiclesPageState extends State<TransporterVehiclesPage> {
   List<Map<String, dynamic>> _vehicles = [];
   List<Map<String, dynamic>> _drivers = [];
   String? _busyId;
+  String? _loadError;
 
   static const _vehicleTypes = [
     'Tata Ace', 'Pickup / Bolero', 'Mini Truck 3.5T', 'Truck 10T',
@@ -40,7 +42,10 @@ class _TransporterVehiclesPageState extends State<TransporterVehiclesPage> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
     final results = await Future.wait([
       ApiService.getMyTransportVehicles(),
       ApiService.getTransportDrivers(),
@@ -49,6 +54,7 @@ class _TransporterVehiclesPageState extends State<TransporterVehiclesPage> {
     setState(() {
       _vehicles = results[0];
       _drivers = results[1];
+      _loadError = ApiService.lastLoadError(ApiService.tagTransporterVehicles);
       _loading = false;
     });
   }
@@ -186,6 +192,13 @@ class _TransporterVehiclesPageState extends State<TransporterVehiclesPage> {
   // VEHICLES
   // ==========================================
   Widget _buildVehicles() {
+    if (_loadError != null && _vehicles.isEmpty) {
+      return LoadErrorState(
+        message: _loadError!,
+        onRetry: _load,
+        retryLabel: trLang(widget.lang, 'Retry', 'पुनः प्रयास', 'पुन्हा प्रयत्न'),
+      );
+    }
     if (_vehicles.isEmpty) {
       return farmerEmptyState(
         Icons.local_shipping_outlined,

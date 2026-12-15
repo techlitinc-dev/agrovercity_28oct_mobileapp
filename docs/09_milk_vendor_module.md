@@ -12,6 +12,7 @@ OpenAPI spec: `http://65.20.92.22:8000/openapi.json`
 - `[ ]` = not started
 
 App entry: **`MilkVendorLandingScreen`** (`lib/screens/milk_vendor/milk_vendor_landing_screen.dart`) — the Farmer landing layout end-to-end (emerald header + search, banner carousel, All Services grid of the 9 canonical tiles grouped Vendor Desk / Punch Sheet Desk, live "My Milk Round" context card from `GET /v1/milk-seller/analytics`, bottom nav Switch Persona · AI Bot · All Tools), dairy cream/gold `#C68A00` accents. Routed from `HomeScreen` + ALL persona-switch callbacks. **Persona mapping fixed 2026-12-09:** the server dropped the `milkVendor` quick-login persona (`PERSONA_OR_PHONE_REQUIRED`); the canonical web/server ID is **`milkSeller`** — `serverProfileType('milkVendor') → 'milkSeller'` (was the role-incorrect `dairyManager`, which gets `FORBIDDEN_ROLE` on the milk-vendor paths). All under `/v1/milk-vendor/*` (+ analytics under `/v1/milk-seller`).
+> **2026-12-15 reliability pass:** the add-client form starts **empty** with per-field trilingual hints, and the clients list renders the shared `LoadErrorState` (message + Retry) on load failure instead of a silent empty screen — `ApiService.lastLoadError('milk.clients')`, 8 s `listTimeout` (pattern in docs/02 intro).
 
 **Labeling (mandatory):** feature names use the website's exact sidebar labels from `docs/13_web_canonical_labels.md` §7 (verbatim, as-is); the app renders these labels.
 

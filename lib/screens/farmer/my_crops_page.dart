@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
 import '../../services/storage_service.dart';
 import '../../theme/app_colors.dart';
+import '../../widgets/load_error_state.dart';
 import 'farmer_page_common.dart';
 
 class MyCropsPage extends StatefulWidget {
@@ -20,6 +21,7 @@ class MyCropsPage extends StatefulWidget {
 class _MyCropsPageState extends State<MyCropsPage> {
   bool _isLoading = true;
   List<Map<String, dynamic>> _crops = [];
+  String? _loadError;
 
   // NPK Calculator tab — web parity (/farmer/crops "NPK Calculator" tab,
   // "Fertiliser Recommendation (NPK)" form → POST /v1/advisory/npk)
@@ -31,6 +33,14 @@ class _MyCropsPageState extends State<MyCropsPage> {
   String _npkSoil = 'black';
   bool _npkBusy = false;
   Map<String, dynamic>? _npkResult;
+
+  // NPK "Other" crop (2026-12-15): the Crop dropdown lists the 5 web-standard
+  // crops, the farmer's own crop cycles, and "Other" — selecting it reveals a
+  // free-text field so any crop name can be typed (POST /v1/advisory/npk
+  // accepts any string, live-probed). `_npkOther` is the dropdown's sentinel
+  // value for that option.
+  static const String _npkOther = '__other__';
+  final _npkOtherCtrl = TextEditingController();
 
   static const Map<String, String> _npkCrops = {
     'wheat': 'Wheat',
@@ -52,12 +62,46 @@ class _MyCropsPageState extends State<MyCropsPage> {
     _loadCrops();
   }
 
+  @override
+  void dispose() {
+    _nCtrl.dispose();
+    _pCtrl.dispose();
+    _kCtrl.dispose();
+    _npkOtherCtrl.dispose();
+    super.dispose();
+  }
+
+  /// Distinct crop names from the farmer's own crop cycles (My Crops tab),
+  /// excluding the 5 web-standard NPK options — these become the "My Crops"
+  /// group of the NPK Crop dropdown.
+  List<String> get _userCropOptions {
+    final std = _npkCrops.values.map((v) => v.toLowerCase()).toSet();
+    final out = <String>[];
+    for (final c in _crops) {
+      final name = (c['crop'] ?? c['name'] ?? '').toString().trim();
+      if (name.isEmpty || std.contains(name.toLowerCase())) continue;
+      if (!out.contains(name)) out.add(name);
+    }
+    return out;
+  }
+
+  /// Display label for the currently selected NPK crop (used on the result
+  /// header) — standard label, the user's crop name, or the typed Other name.
+  String get _npkCropLabel {
+    if (_npkCrop == _npkOther) return _npkOtherCtrl.text.trim();
+    return _npkCrops[_npkCrop] ?? _npkCrop;
+  }
+
   Future<void> _loadCrops() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
     final list = await ApiService.getMyCropsData();
     if (mounted) {
       setState(() {
         _crops = list;
+        _loadError = ApiService.lastLoadError(ApiService.tagFarmerCrops);
         _isLoading = false;
       });
     }
@@ -155,9 +199,11 @@ class _MyCropsPageState extends State<MyCropsPage> {
   }
 
   void _showAddCropDialog() {
-    final nameCtrl = TextEditingController(text: 'Pomegranate (डाळिंब - भगवा)');
-    final acresCtrl = TextEditingController(text: '1.5');
-    final varietyCtrl = TextEditingController(text: 'Bhagwa Super');
+    // Empty fields with per-field hints (2026-12-15) — no pre-filled demo
+    // values; whatever the farmer types is what gets saved.
+    final nameCtrl = TextEditingController();
+    final acresCtrl = TextEditingController();
+    final varietyCtrl = TextEditingController();
     final districtCtrl = TextEditingController();
     StorageService.getUser().then((u) {
       if (u != null && (u.district ?? '').isNotEmpty && districtCtrl.text.isEmpty) {
@@ -182,7 +228,8 @@ class _MyCropsPageState extends State<MyCropsPage> {
             TextField(
               controller: nameCtrl,
               decoration: InputDecoration(
-                labelText: _t(en: 'Crop Name', hi: 'फसल का नाम', mr: 'पिकाचे नाव'),
+                labelText: _t(en: 'Crop Name *', hi: 'फसल का नाम *', mr: 'पिकाचे नाव *'),
+                hintText: _t(en: 'Enter crop name', hi: 'फसल का नाम लिखें', mr: 'पिकाचे नाव लिहा'),
               ),
             ),
             const SizedBox(height: 8),
@@ -190,6 +237,7 @@ class _MyCropsPageState extends State<MyCropsPage> {
               controller: varietyCtrl,
               decoration: InputDecoration(
                 labelText: _t(en: 'Variety', hi: 'किस्म / वाण', mr: 'वाण / व्हरायटी'),
+                hintText: _t(en: 'Enter variety (optional)', hi: 'किस्म लिखें (वैकल्पिक)', mr: 'वाण लिहा (ऐच्छिक)'),
               ),
             ),
             const SizedBox(height: 8),
@@ -198,6 +246,7 @@ class _MyCropsPageState extends State<MyCropsPage> {
               keyboardType: TextInputType.number,
               decoration: InputDecoration(
                 labelText: _t(en: 'Acres Area', hi: 'क्षेत्र (एकड़)', mr: 'क्षेत्र (एकर)'),
+                hintText: _t(en: 'Enter area in acres', hi: 'क्षेत्र एकड़ में लिखें', mr: 'क्षेत्र एकरमध्ये लिहा'),
               ),
             ),
             const SizedBox(height: 8),
@@ -205,6 +254,7 @@ class _MyCropsPageState extends State<MyCropsPage> {
               controller: districtCtrl,
               decoration: InputDecoration(
                 labelText: _t(en: 'District *', hi: 'जिला *', mr: 'जिल्हा *'),
+                hintText: _t(en: 'Enter district', hi: 'जिला लिखें', mr: 'जिल्हा लिहा'),
               ),
             ),
             const SizedBox(height: 8),
@@ -264,13 +314,27 @@ class _MyCropsPageState extends State<MyCropsPage> {
               foregroundColor: Colors.white,
             ),
             onPressed: () async {
+              // Required-field validation — never submit empty/junk defaults.
+              if (nameCtrl.text.trim().isEmpty || districtCtrl.text.trim().isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(_t(
+                      en: 'Crop Name and District are required.',
+                      hi: 'फसल का नाम और जिला आवश्यक हैं।',
+                      mr: 'पिकाचे नाव आणि जिल्हा आवश्यक आहे.',
+                    )),
+                    backgroundColor: Colors.red.shade700,
+                  ),
+                );
+                return;
+              }
               Navigator.pop(ctx);
               try {
                 await ApiService.addMyCropCycle({
-                  'name': nameCtrl.text,
-                  'variety': varietyCtrl.text,
-                  'acres': double.tryParse(acresCtrl.text) ?? 1.0,
-                  'district': districtCtrl.text,
+                  'name': nameCtrl.text.trim(),
+                  'variety': varietyCtrl.text.trim(),
+                  'acres': double.tryParse(acresCtrl.text.trim()),
+                  'district': districtCtrl.text.trim(),
                   // Always send an explicit lowercase season — "Auto-detect"
                   // resolves here (same calendar rule as the web: Kharif
                   // Jun–Oct, Zaid Mar–May, else Rabi). Omitting it makes the
@@ -400,7 +464,25 @@ class _MyCropsPageState extends State<MyCropsPage> {
                 ),
                 const SizedBox(height: 12),
 
-                ..._crops.map((c) {
+                if (_loadError != null && _crops.isEmpty)
+                  LoadErrorState(
+                    message: _loadError!,
+                    onRetry: _loadCrops,
+                    retryLabel: _t(en: 'Retry', hi: 'पुनः प्रयास', mr: 'पुन्हा प्रयत्न'),
+                  )
+                else if (_crops.isEmpty)
+                  farmerEmptyState(
+                    Icons.grass_rounded,
+                    _t(en: 'No crops yet', hi: 'अभी कोई फसल नहीं', mr: 'अजून पीक नाही'),
+                    _t(
+                      en: 'Tap "Add Crop" to record your first crop cycle.',
+                      hi: 'अपना पहला फसल चक्र जोड़ने के लिए "फसल जोड़ें" दबाएँ।',
+                      mr: 'तुमची पहिली पीक नोंदणी करण्यासाठी "पीक जोडा" दाबा.',
+                    ),
+                    const Color(0xFF2E7D32),
+                  )
+                else
+                  ..._crops.map((c) {
                   final progress = (c['progress'] as num?)?.toDouble() ?? 0.5;
                   final color = Color(c['colorHex'] ?? 0xFF2E7D32);
                   final cropName = widget.lang == 'mr'
@@ -633,11 +715,39 @@ class _MyCropsPageState extends State<MyCropsPage> {
               DropdownButtonFormField<String>(
                 initialValue: _npkCrop,
                 decoration: farmerInputDeco(_t(en: 'Crop', hi: 'फसल', mr: 'पीक')),
-                items: _npkCrops.entries
-                    .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
-                    .toList(),
+                items: [
+                  // Web-standard NPK crops (MyCropsView parity).
+                  ..._npkCrops.entries
+                      .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value))),
+                  // Crops the farmer added in My Crops (2026-12-15).
+                  if (_userCropOptions.isNotEmpty) ...[
+                    DropdownMenuItem(
+                      enabled: false,
+                      child: Text(
+                        _t(en: '— My Crops —', hi: '— मेरी फसलें —', mr: '— माझी पिके —'),
+                        style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: const Color(0xFF94A3B8)),
+                      ),
+                    ),
+                    ..._userCropOptions.map((c) => DropdownMenuItem(value: c, child: Text(c))),
+                  ],
+                  DropdownMenuItem(
+                    value: _npkOther,
+                    child: Text(_t(en: 'Other…', hi: 'अन्य…', mr: 'इतर…')),
+                  ),
+                ],
                 onChanged: (v) => setState(() => _npkCrop = v ?? 'onion'),
               ),
+              // Free-text crop name, shown only for the "Other" option.
+              if (_npkCrop == _npkOther) ...[
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _npkOtherCtrl,
+                  decoration: farmerInputDeco(
+                    _t(en: 'Crop Name *', hi: 'फसल का नाम *', mr: 'पिकाचे नाव *'),
+                    hint: _t(en: 'Enter crop name', hi: 'फसल का नाम लिखें', mr: 'पिकाचे नाव लिहा'),
+                  ),
+                ),
+              ],
               const SizedBox(height: 10),
               DropdownButtonFormField<String>(
                 initialValue: _npkSoil,
@@ -652,6 +762,23 @@ class _MyCropsPageState extends State<MyCropsPage> {
                 onPressed: _npkBusy
                     ? null
                     : () async {
+                        // Resolve the crop: "Other" sends the typed name (any
+                        // string the server accepts — validated non-empty).
+                        final crop = _npkCrop == _npkOther
+                            ? _npkOtherCtrl.text.trim()
+                            : _npkCrop;
+                        if (crop.isEmpty) {
+                          farmerToast(
+                            context,
+                            _t(
+                              en: 'Enter a crop name for "Other".',
+                              hi: '"अन्य" के लिए फसल का नाम लिखें।',
+                              mr: '"इतर"साठी पिकाचे नाव लिहा.',
+                            ),
+                            Colors.red.shade700,
+                          );
+                          return;
+                        }
                         setState(() {
                           _npkBusy = true;
                           _npkResult = null;
@@ -661,7 +788,7 @@ class _MyCropsPageState extends State<MyCropsPage> {
                             n: double.tryParse(_nCtrl.text) ?? 0,
                             p: double.tryParse(_pCtrl.text) ?? 0,
                             k: double.tryParse(_kCtrl.text) ?? 0,
-                            crop: _npkCrop,
+                            crop: crop,
                             soilType: _npkSoil,
                           );
                           setState(() => _npkResult = result);
@@ -695,9 +822,9 @@ class _MyCropsPageState extends State<MyCropsPage> {
               children: [
                 Text(
                   _t(
-                    en: 'Dosage per Acre (${_npkCrops[_npkCrop]} • ${_npkSoils[_npkSoil]})',
-                    hi: 'प्रति एकड़ मात्रा (${_npkCrops[_npkCrop]} • ${_npkSoils[_npkSoil]})',
-                    mr: 'प्रति एकर प्रमाण (${_npkCrops[_npkCrop]} • ${_npkSoils[_npkSoil]})',
+                    en: 'Dosage per Acre ($_npkCropLabel • ${_npkSoils[_npkSoil]})',
+                    hi: 'प्रति एकड़ मात्रा ($_npkCropLabel • ${_npkSoils[_npkSoil]})',
+                    mr: 'प्रति एकर प्रमाण ($_npkCropLabel • ${_npkSoils[_npkSoil]})',
                   ),
                   style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
                 ),

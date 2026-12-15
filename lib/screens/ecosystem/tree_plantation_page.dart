@@ -517,7 +517,8 @@ class _TreePlantationPageState extends State<TreePlantationPage> {
 
   void _openSaplingRequest(Map<String, dynamic> ngo) {
     final speciesCtrl = TextEditingController();
-    final qtyCtrl = TextEditingController(text: '25');
+    // Empty by default (2026-12-15) — the farmer types the quantity.
+    final qtyCtrl = TextEditingController();
     String purpose = 'boundary-plantation';
     var busy = false;
     final purposes = <(String, String)>[
@@ -562,7 +563,7 @@ class _TreePlantationPageState extends State<TreePlantationPage> {
                 TextField(
                   controller: qtyCtrl,
                   keyboardType: TextInputType.number,
-                  decoration: farmerInputDeco(trLang(widget.lang, 'Quantity', 'मात्रा', 'संख्या')),
+                  decoration: farmerInputDeco(trLang(widget.lang, 'Quantity', 'मात्रा', 'संख्या'), hint: trLang(widget.lang, 'e.g. 25', 'जैसे 25', 'उदा. 25')),
                 ),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
@@ -586,12 +587,22 @@ class _TreePlantationPageState extends State<TreePlantationPage> {
               onPressed: busy
                   ? null
                   : () async {
+                      if (speciesCtrl.text.trim().isEmpty ||
+                          (int.tryParse(qtyCtrl.text) ?? 0) <= 0) {
+                        farmerToast(
+                          ctx,
+                          trLang(widget.lang, 'Enter the species and a quantity above zero.',
+                              'प्रजाति और शून्य से अधिक मात्रा लिखें।', 'प्रजाती व शून्याहून जास्त संख्या लिहा.'),
+                          Colors.red.shade700,
+                        );
+                        return;
+                      }
                       setDlg(() => busy = true);
                       try {
                         await ApiService.requestTreeSaplings(
                           strOf(ngo, ['id', 'ngoId']),
                           species: speciesCtrl.text.trim(),
-                          quantity: int.tryParse(qtyCtrl.text) ?? 1,
+                          quantity: int.parse(qtyCtrl.text.trim()),
                           purpose: purpose,
                         );
                         if (ctx.mounted) Navigator.pop(ctx);

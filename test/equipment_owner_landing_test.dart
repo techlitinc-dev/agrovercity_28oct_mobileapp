@@ -33,6 +33,11 @@ void main() {
         if (req.url.path == '/v1/equipment/owner/dashboard') {
           return jsonResp(dashboardPayload(), 200);
         }
+        // 2026-12-15: list loads surface failures as an error + Retry state,
+        // so the mocks must answer list endpoints with an honest empty list.
+        if (req.url.path == '/v1/equipment/owner/fleet' || req.url.path == '/v1/equipment') {
+          return jsonResp({'data': []}, 200);
+        }
         return jsonResp({'error': {'code': 'X'}}, 500);
       });
 

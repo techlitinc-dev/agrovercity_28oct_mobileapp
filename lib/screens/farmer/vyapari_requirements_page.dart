@@ -117,18 +117,35 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
     });
   }
 
-  /// Apply-to-demand sheet — web parity (`/farmer/demands` Apply → POST /v1/leads).
+  /// Apply-to-demand sheet — web BuyerDemandsView parity (POST /v1/leads).
+  /// Server contract (live-verified 2026-12-15): `supplyBasis` must be one of
+  /// farmGate | buyerCollection | deliveryToBuyer (422 otherwise) and
+  /// `availableDate` (yyyy-mm-dd) is required. The recurring toggle is sent
+  /// as `canRecur`, NOT as supplyBasis.
   void _showApplySheet(Map<String, dynamic> demand) {
     final id = strOf(demand, ['id', '_id']);
     final isDemo = id.startsWith('demo_');
     final commodity = strOf(demand, ['commodity', 'crop', 'title'], 'Produce');
-    final priceCtrl = TextEditingController(text: '${demand['targetRate'] ?? ''}');
-    final qtyCtrl = TextEditingController(text: '${demand['quantityQuintals'] ?? demand['quantity'] ?? ''}');
+    final priceCtrl = TextEditingController(
+        text: '${demand['targetRate'] ?? demand['targetPrice'] ?? ''}');
+    final qtyCtrl = TextEditingController(
+        text: '${demand['quantityQuintals'] ?? demand['quantity'] ?? ''}');
     final locationCtrl = TextEditingController();
     final msgCtrl = TextEditingController();
     final mpinCtrl = TextEditingController();
+    var supplyBasis = 'farmGate';
+    // Prefill from the demand's neededBy when it is a real date; otherwise
+    // the farmer must pick one (the server rejects applications without it).
+    final neededBy = strOf(demand, ['neededBy', 'supplyDate']);
+    DateTime? availableDate = DateTime.tryParse(neededBy);
+    if (availableDate != null &&
+        (availableDate.isBefore(DateTime.now().subtract(const Duration(days: 1))) ||
+            availableDate.isAfter(DateTime.now().add(const Duration(days: 366))))) {
+      availableDate = null;
+    }
     var recurring = false;
     var sending = false;
+    String? sheetError;
 
     showModalBottomSheet(
       context: context,
@@ -182,12 +199,64 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
                   ],
                 ),
                 const SizedBox(height: 10),
+                // Supply basis — server-enum dropdown (web "Supply basis").
+                DropdownButtonFormField<String>(
+                  initialValue: supplyBasis,
+                  isDense: true,
+                  isExpanded: true,
+                  decoration: farmerInputDeco(
+                      trLang(widget.lang, 'Supply basis', 'आपूर्ति आधार', 'पुरवठा आधार')),
+                  items: [
+                    DropdownMenuItem(
+                        value: 'farmGate',
+                        child: Text(trLang(widget.lang, 'Farm gate (buyer picks up from farm)', 'फार्म गेट (खरीदार खेत से ले जाए)', 'फार्म गेट (खरेदीदार शेतातून घेऊन जाईल)'),
+                            style: GoogleFonts.inter(fontSize: 10.5))),
+                    DropdownMenuItem(
+                        value: 'buyerCollection',
+                        child: Text(trLang(widget.lang, 'Buyer collects from me', 'खरीदार मुझसे ले जाए', 'खरेदीदार माझ्याकडून घेऊन जाईल'),
+                            style: GoogleFonts.inter(fontSize: 10.5))),
+                    DropdownMenuItem(
+                        value: 'deliveryToBuyer',
+                        child: Text(trLang(widget.lang, 'I deliver to buyer', 'मैं खरीदार तक पहुंचाऊंगा', 'मी खरेदीदाराकडे पोहोचवेन'),
+                            style: GoogleFonts.inter(fontSize: 10.5))),
+                  ],
+                  onChanged: (v) => setSheet(() => supplyBasis = v ?? 'farmGate'),
+                ),
+                const SizedBox(height: 10),
+                // Available / supply date — REQUIRED by POST /v1/leads.
+                InkWell(
+                  onTap: () async {
+                    final now = DateTime.now();
+                    final picked = await showDatePicker(
+                      context: ctx,
+                      initialDate: availableDate ?? now,
+                      firstDate: now.subtract(const Duration(days: 1)),
+                      lastDate: now.add(const Duration(days: 365)),
+                    );
+                    if (picked != null) setSheet(() => availableDate = picked);
+                  },
+                  borderRadius: BorderRadius.circular(10),
+                  child: InputDecorator(
+                    decoration: farmerInputDeco(
+                        trLang(widget.lang, 'Supply date *', 'आपूर्ति तिथि *', 'पुरवठा तारीख *')),
+                    child: Text(
+                      availableDate == null
+                          ? 'mm/dd/yyyy'
+                          : '${availableDate!.month.toString().padLeft(2, '0')}/${availableDate!.day.toString().padLeft(2, '0')}/${availableDate!.year}',
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        color: availableDate == null ? const Color(0xFF94A3B8) : const Color(0xFF0F172A),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
                 TextField(
                   controller: locationCtrl,
                   decoration: farmerInputDeco(trLang(widget.lang, 'Supply Location', 'आपूर्ति स्थान', 'पुरवठा ठिकाण')),
                 ),
                 const SizedBox(height: 10),
-                // Supply basis toggle — web: "One-time only" / "I can supply regularly"
+                // Recurring capability — sent as canRecur (web parity).
                 Row(
                   children: [
                     Expanded(
@@ -252,11 +321,62 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
                   decoration: farmerInputDeco(trLang(widget.lang, 'MPIN (deal security)', 'एमपिन (सौदा सुरक्षा)', 'एमपिन (दिल सुरक्षा)')),
                 ),
                 const SizedBox(height: 8),
+                if (sheetError != null) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF2F2),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: const Color(0xFFFECACA)),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(Icons.error_outline_rounded, size: 14, color: Color(0xFFDC2626)),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(sheetError!,
+                              style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF991B1B))),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 ElevatedButton.icon(
                   onPressed: sending
                       ? null
                       : () async {
-                          setSheet(() => sending = true);
+                          final rate = double.tryParse(priceCtrl.text.trim()) ?? 0;
+                          final qty = double.tryParse(qtyCtrl.text.trim()) ?? 0;
+                          if (rate <= 0) {
+                            setSheet(() => sheetError = trLang(
+                                widget.lang,
+                                'Enter your rate above zero (₹/quintal).',
+                                'भाव शून्य से अधिक दर्ज करें (₹/क्विंटल)।',
+                                'भाव शून्याहून जास्त नोंदवा (₹/क्विंटल).'));
+                            return;
+                          }
+                          if (qty <= 0) {
+                            setSheet(() => sheetError = trLang(
+                                widget.lang,
+                                'Enter your supply quantity above zero (quintals).',
+                                'मात्रा शून्य से अधिक दर्ज करें (क्विंटल)।',
+                                'प्रमाण शून्याहून जास्त नोंदवा (क्विंटल).'));
+                            return;
+                          }
+                          if (availableDate == null) {
+                            setSheet(() => sheetError = trLang(
+                                widget.lang,
+                                'Pick the date you can supply from — the buyer needs it.',
+                                'आपूर्ति की तिथि चुनें — खरीदार को इसकी ज़रूरत है।',
+                                'पुरवठ्याची तारीख निवडा — खरेदीदाराला ती गरजेची आहे.'));
+                            return;
+                          }
+                          setSheet(() {
+                            sending = true;
+                            sheetError = null;
+                          });
                           if (isDemo) {
                             Navigator.pop(ctx);
                             farmerToast(
@@ -269,10 +389,11 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
                           try {
                             await ApiService.applyToDemand(
                               demandId: id,
-                              pricePerUnit: double.tryParse(priceCtrl.text),
-                              quantity: double.tryParse(qtyCtrl.text),
+                              pricePerUnit: rate,
+                              quantity: qty,
                               message: msgCtrl.text.trim(),
-                              supplyBasis: recurring ? 'recurring' : 'one_time',
+                              supplyBasis: supplyBasis,
+                              availableDate: availableDate!.toIso8601String().substring(0, 10),
                               supplyLocation: locationCtrl.text.trim(),
                               canRecur: recurring,
                               mpin: mpinCtrl.text.trim().isEmpty ? null : mpinCtrl.text.trim(),
@@ -405,7 +526,7 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
             final buyer = d['buyer'] is Map ? Map<String, dynamic>.from(d['buyer'] as Map) : <String, dynamic>{};
             final verified = buyer['verified'] == true || d['buyerVerified'] == true;
             final qty = d['quantityQuintals'] ?? d['quantity'];
-            final rate = d['targetRate'] ?? d['rate'];
+            final rate = d['targetRate'] ?? d['targetPrice'] ?? d['rate'];
             return farmerCard(
               borderColor: const Color(0xFF99F6E4),
               child: Column(
@@ -452,7 +573,9 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
                               style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF94A3B8)),
                             ),
                             Text(
-                              '$qty Quintals',
+                              qty == null
+                                  ? '—'
+                                  : '${qty is num && qty % 1 == 0 ? qty.toInt() : qty} Quintals',
                               style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.bold, color: const Color(0xFF334155)),
                             ),
                           ],
@@ -467,7 +590,7 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
                               style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF94A3B8)),
                             ),
                             Text(
-                              '₹$rate / Qtl',
+                              rate == null ? '—' : '₹$rate / Qtl',
                               style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w800, color: _accent),
                             ),
                           ],

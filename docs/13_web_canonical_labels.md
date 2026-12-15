@@ -54,7 +54,7 @@
 
 - Overview cards: **Active Lots** (value "My Lots" · "Post & manage produce listings") · **Mandi Rates** (value "N Commodities" or "Mandi" · "Vyapari buying rates · tap for government prices") · **Booked Transport** (value "Book a Vehicle" · "Post demand & compare transporter offers") · **Coins & Rewards** (coin balance · "Redeemable on Agri Market")
 - Quick actions: **AI Crop Doctor** ("Scan leaf & disease") · **Post Crop Lot** ("Sell direct to buyer") · **Book a Vehicle** ("Demand & transporter applications") · **Rent Yantra** ("Tractor & rotavator") · **Farm Diary** ("P&L & cashbook")
-- Sections: **Buyers Are Looking For Your Crops** · **Nearby Mandi Live Rates** ("Full Analytics →", "Fetching live rates…", "Live rates unavailable right now. Try again in a few minutes.") · **Today's Farm Action** ("N/M Done", "No pending tasks. You are all caught up!") · **Agronomist Advisory** ("No advisory available right now.")
+- Sections: **Buyers Are Looking For Your Crops** · **Nearby Mandi Live Rates** ("Full Analytics →", "Fetching live rates…", "Live rates unavailable right now. Try again in a few minutes.") · **Today's Farm Action** ("N/M Done", "No pending tasks. You are all caught up!") · ~~**Agronomist Advisory**~~ (web still ships this section; **removed from the app dashboard 2026-12-15** by product decision, together with the bottom "Refresh Cockpit Telemetry" button — page refresh remains via the app-bar refresh icon)
 
 ### 2b. Farmer page tab/section labels (in-page, verbatim)
 

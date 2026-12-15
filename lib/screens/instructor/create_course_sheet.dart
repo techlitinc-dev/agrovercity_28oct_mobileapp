@@ -36,7 +36,9 @@ class _CreateCourseSheetState extends State<_CreateCourseSheet> {
   static const Color _accent = Color(0xFF0097A7);
 
   final _titleCtrl = TextEditingController();
-  final _categoryCtrl = TextEditingController(text: 'General');
+  // Empty by default (2026-12-15) — _create() falls back to "General" only
+  // when the teacher leaves it blank.
+  final _categoryCtrl = TextEditingController();
   final _priceCtrl = TextEditingController();
   String _language = 'hi';
   String _accessType = 'free';
@@ -131,7 +133,8 @@ class _CreateCourseSheetState extends State<_CreateCourseSheet> {
                     child: TextField(
                       controller: _categoryCtrl,
                       decoration: farmerInputDeco(
-                          trLang(widget.lang, 'Crop / topic', 'फसल / विषय', 'पीक / विषय')),
+                          trLang(widget.lang, 'Crop / topic', 'फसल / विषय', 'पीक / विषय'),
+                          hint: trLang(widget.lang, 'e.g. General', 'जैसे General', 'उदा. General')),
                     ),
                   ),
                   const SizedBox(width: 10),

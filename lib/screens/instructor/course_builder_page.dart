@@ -12,6 +12,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
+import '../../widgets/load_error_state.dart';
 import '../ecosystem/courses_page.dart';
 import '../farmer/farmer_page_common.dart';
 import 'create_course_sheet.dart';
@@ -30,6 +31,7 @@ class _CourseBuilderPageState extends State<CourseBuilderPage> {
   bool _loading = true;
   List<Map<String, dynamic>> _courses = [];
   String? _busyId;
+  String? _loadError;
 
   @override
   void initState() {
@@ -38,11 +40,15 @@ class _CourseBuilderPageState extends State<CourseBuilderPage> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
     final courses = await ApiService.getTeacherCourses();
     if (!mounted) return;
     setState(() {
       _courses = courses;
+      _loadError = ApiService.lastLoadError(ApiService.tagInstructorCourses);
       _loading = false;
     });
   }
@@ -117,7 +123,13 @@ class _CourseBuilderPageState extends State<CourseBuilderPage> {
                             ],
                           ),
                           const SizedBox(height: 12),
-                          if (_courses.isEmpty)
+                          if (_loadError != null && _courses.isEmpty)
+                            LoadErrorState(
+                              message: _loadError!,
+                              onRetry: _load,
+                              retryLabel: trLang(widget.lang, 'Retry', 'पुनः प्रयास', 'पुन्हा प्रयत्न'),
+                            )
+                          else if (_courses.isEmpty)
                             farmerEmptyState(
                               Icons.construction_rounded,
                               trLang(widget.lang, 'No courses yet', 'अभी कोई कोर्स नहीं', 'अजून कोणता कोर्स नाही'),

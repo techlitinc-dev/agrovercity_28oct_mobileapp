@@ -161,6 +161,29 @@ class ApiService {
     return v;
   }
 
+  // --- List-load failure signalling (2026-12-15) ---
+  // List getters historically swallowed every failure (timeout / network /
+  // 5xx / auth) into an empty list, so a failed load rendered an empty page
+  // indistinguishable from "no data" — the reported "my saved data never
+  // shows" symptom across personas on slow connections. Getters now record
+  // the failure under a stable tag via [_loadFailed] and clear it via
+  // [_loadOk]; pages read lastLoadError(tag) after a load and render an
+  // error + Retry state instead of a silent empty list.
+  static final Map<String, String> _loadErrors = <String, String>{};
+
+  static String? lastLoadError(String tag) => _loadErrors[tag];
+
+  static void _loadOk(String tag) => _loadErrors.remove(tag);
+
+  static void _loadFailed(String tag, Object error) {
+    _loadErrors[tag] =
+        error is ApiException ? error.message : 'Network error — please try again.';
+  }
+
+  /// Standard timeout for list GETs — long enough for slow mobile networks
+  /// (the old 2.5–4 s values timed out silently on real devices).
+  static const Duration listTimeout = Duration(seconds: 8);
+
   static Future<String> ensureAuth() async {
     final stored = await StorageService.getAccessToken();
     if (stored != null &&
@@ -2737,22 +2760,38 @@ class ApiService {
   }
 
   /// 2. My Crops (/v1/farmer/crops, /v1/pnl/crops)
+  /// Tag for the load-failure signal — pages read
+  /// `ApiService.lastLoadError('farmer.crops')` after a load.
+  static const String tagFarmerCrops = 'farmer.crops';
+
   static Future<List<Map<String, dynamic>>> getMyCropsData() async {
-    final token = await ensureAuth();
+    String token;
+    try {
+      token = await ensureAuth().timeout(listTimeout);
+    } catch (e) {
+      _loadFailed(tagFarmerCrops, e);
+      return [];
+    }
     List<Map<String, dynamic>> serverCrops = [];
 
     try {
       final res = await http.get(
         Uri.parse('$baseUrl/v1/farmer/crops'),
         headers: {..._headers, 'Authorization': 'Bearer $token'},
-      ).timeout(const Duration(milliseconds: 3000));
+      ).timeout(listTimeout);
       if (res.statusCode == 200) {
+        _loadOk(tagFarmerCrops);
         final data = jsonDecode(res.body);
         if (data is Map && data['data'] is List && (data['data'] as List).isNotEmpty) {
           serverCrops = List<Map<String, dynamic>>.from(data['data']);
         }
+      } else {
+        _loadFailed(
+            tagFarmerCrops, ApiException('Server error (${res.statusCode}) — please try again.'));
       }
-    } catch (_) {}
+    } catch (e) {
+      _loadFailed(tagFarmerCrops, e);
+    }
 
     // Server crops only — no fabricated local crops (a failed add must
     // surface as an error, not pretend success). Soft-deleted cycles
@@ -2769,6 +2808,19 @@ class ApiService {
     // normalized crop+season, keeping the newest row (docs/02).
     final byKey = <String, Map<String, dynamic>>{};
     for (final c in visible) {
+      // Normalize nested planner fields (2026-12-15): the confirm endpoint
+      // stores variety/acres inside planDetails, but widgets read top level —
+      // without this the crop card rendered "— • — Acres" for details the
+      // farmer actually entered. Surface them as top-level fallbacks and
+      // derive elapsed days from createdAt when the server omits them.
+      final pd = c['planDetails'];
+      if (pd is Map) {
+        c['variety'] ??= pd['variety'];
+        c['acres'] ??= pd['acres'];
+        c['plannedDate'] ??= pd['plannedDate'];
+        c['rationale'] ??= pd['rationale'];
+      }
+      c['daysElapsed'] ??= _daysSince(c['createdAt']);
       final key =
           '${(c['crop'] ?? c['name'] ?? '').toString().trim().toLowerCase()}|'
           '${(c['season'] ?? '').toString().trim().toLowerCase()}';
@@ -2786,6 +2838,12 @@ class ApiService {
       }
     }
     return byKey.values.toList();
+  }
+
+  static int? _daysSince(dynamic iso) {
+    final dt = DateTime.tryParse((iso ?? '').toString());
+    if (dt == null) return null;
+    return DateTime.now().toUtc().difference(dt.toUtc()).inDays;
   }
 
   /// Add a new crop to My Crops
@@ -2986,24 +3044,44 @@ class ApiService {
     }
   }
 
-  /// 6. Sell Produce Lots (/v1/market/lots/browse, /v1/market/lots)
+  /// 6. Sell Produce Lots — "My Produce" lists the farmer's OWN lots via
+  /// GET /v1/market/lots (web ProduceLotsView `lots.list()` parity).
+  /// The buyer-discovery feed GET /v1/market/lots/browse is NOT used here —
+  /// it returns other people's lots, so the farmer's own new lot never
+  /// showed and strangers' lots rendered instead (2026-12-15 report).
+  static const String tagFarmerProduce = 'farmer.produce';
+
   static Future<List<Map<String, dynamic>>> getSellProduceLots() async {
-    final token = await ensureAuth();
+    String token;
+    try {
+      token = await ensureAuth().timeout(listTimeout);
+    } catch (e) {
+      _loadFailed(tagFarmerProduce, e);
+      return [];
+    }
     List<Map<String, dynamic>> serverLots = [];
 
     try {
       final res = await http.get(
-        Uri.parse('$baseUrl/v1/market/lots/browse'),
+        Uri.parse('$baseUrl/v1/market/lots'),
         headers: {..._headers, 'Authorization': 'Bearer $token'},
-      ).timeout(const Duration(milliseconds: 2000));
+      ).timeout(listTimeout);
       if (res.statusCode == 200) {
+        _loadOk(tagFarmerProduce);
         final data = jsonDecode(res.body);
         if (data is Map && data['data'] is List && (data['data'] as List).isNotEmpty) {
           serverLots = List<Map<String, dynamic>>.from(data['data']);
         }
+      } else {
+        _loadFailed(tagFarmerProduce,
+            ApiException('Server error (${res.statusCode}) — please try again.'));
       }
-    } catch (_) {}
+    } catch (e) {
+      _loadFailed(tagFarmerProduce, e);
+    }
 
+    // Web parity: withdrawn lots are hidden from My Produce.
+    serverLots.removeWhere((l) => l['status'] == 'withdrawn');
     return serverLots;
   }
 
@@ -3052,6 +3130,8 @@ class ApiService {
   // ==========================================
 
   /// 7a. Browse rentable machinery — GET /v1/equipment (public discovery)
+  static const String tagEquipmentList = 'equipment.list';
+
   static Future<List<Map<String, dynamic>>> getEquipmentList({
     String? type,
     String? query,
@@ -3071,7 +3151,7 @@ class ApiService {
                 .replace(queryParameters: params.isEmpty ? null : params),
             headers: {..._headers, 'Authorization': 'Bearer $token'},
           )
-          .timeout(const Duration(milliseconds: 2500));
+          .timeout(listTimeout);
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         if (data is Map && data['data'] is List) {
@@ -5408,12 +5488,17 @@ class ApiService {
   }
 
   /// WH2. My businesses — GET /v1/women/businesses (?q= search)
+  static const String tagWomenBusinesses = 'women.businesses';
+
   static Future<List<Map<String, dynamic>>> getWomenBusinesses({String q = ''}) async {
     try {
       final d = await _sendJson('GET',
           '/v1/women/businesses${q.isNotEmpty ? '?q=${Uri.encodeQueryComponent(q)}' : ''}');
-      return _listOf(d, ['items', 'data', 'businesses']);
-    } catch (_) {
+      final rows = _listOf(d, ['items', 'data', 'businesses']);
+      _loadOk(tagWomenBusinesses);
+      return rows;
+    } catch (e) {
+      _loadFailed(tagWomenBusinesses, e);
       return [];
     }
   }
@@ -5670,14 +5755,22 @@ class ApiService {
     }
   }
 
+  /// Tag for the load-failure signal (docs/02 2026-12-15).
+  static const String tagLandlordListings = 'landlord.listings';
+
   /// L5. My listings — GET /v1/land/listings/mine
   /// Role-gated (403 "insufficient role" without the landlord persona) —
-  /// degrades to [] so the page renders its empty state.
+  /// degrades to [] so the page renders its empty state; failures are
+  /// recorded under [tagLandlordListings] for the error + Retry state.
   static Future<List<Map<String, dynamic>>> getMyLandListings() async {
     try {
-      return _listOf(await _sendJson('GET', '/v1/land/listings/mine'),
-          ['data', 'items', 'listings']);
-    } catch (_) {
+      final rows =
+          _listOf(await _sendJson('GET', '/v1/land/listings/mine'),
+              ['data', 'items', 'listings']);
+      _loadOk(tagLandlordListings);
+      return rows;
+    } catch (e) {
+      _loadFailed(tagLandlordListings, e);
       return [];
     }
   }
@@ -5947,10 +6040,15 @@ class ApiService {
   /// T16. Vehicles — GET /v1/transport/vehicles/my, POST/PUT/DELETE
   /// /v1/transport/vehicles[/{id}], PUT .../availability {availableDates[]},
   /// GET .../calendar, POST .../location {lat, lng, availableNow?}.
+  static const String tagTransporterVehicles = 'transporter.vehicles';
+
   static Future<List<Map<String, dynamic>>> getMyTransportVehicles() async {
     try {
-      return _listOf(await _sendJson('GET', '$_transport/vehicles/my'), ['data', 'items', 'vehicles']);
-    } catch (_) {
+      final rows = _listOf(await _sendJson('GET', '$_transport/vehicles/my'), ['data', 'items', 'vehicles']);
+      _loadOk(tagTransporterVehicles);
+      return rows;
+    } catch (e) {
+      _loadFailed(tagTransporterVehicles, e);
       return [];
     }
   }
@@ -6135,10 +6233,16 @@ class ApiService {
   /// (web SellerHome/SellerDemandsManager `demands.list({status:"all"})`;
   /// rows: {id, crop, variety, quantity, unit, qualityGrade, maxPrice,
   /// deliveryLocation, neededBy, notes, status(open|closed|...), audience}).
+  static const String tagVyapariDemands = 'vyapari.demands';
+
   static Future<List<Map<String, dynamic>>> listMyDemands({String status = 'all'}) async {
     try {
-      return _listOf(await _sendJson('GET', '/v1/demands?status=$status'), ['data', 'items', 'demands']);
-    } catch (_) {
+      final rows =
+          _listOf(await _sendJson('GET', '/v1/demands?status=$status'), ['data', 'items', 'demands']);
+      _loadOk(tagVyapariDemands);
+      return rows;
+    } catch (e) {
+      _loadFailed(tagVyapariDemands, e);
       return [];
     }
   }
@@ -6342,8 +6446,12 @@ class ApiService {
   /// pricing rules PUT /v1/equipment/{id}/pricing-rules.
   static Future<List<Map<String, dynamic>>> getEquipmentFleet() async {
     try {
-      return _listOf(await _sendJson('GET', '$_equipment/owner/fleet'), ['data', 'items', 'machines']);
-    } catch (_) {
+      final rows =
+          _listOf(await _sendJson('GET', '$_equipment/owner/fleet'), ['data', 'items', 'machines']);
+      _loadOk(tagEquipmentList);
+      return rows;
+    } catch (e) {
+      _loadFailed(tagEquipmentList, e);
       return [];
     }
   }
@@ -6520,10 +6628,16 @@ class ApiService {
 
   /// MV4-MV6. Clients — GET|POST /clients; GET|PATCH /clients/{id};
   /// pause / resume / deactivate; calendar GET .../calendar.
+  static const String tagMilkClients = 'milk.clients';
+
   static Future<List<Map<String, dynamic>>> getMilkClients() async {
     try {
-      return _listOf(await _sendJson('GET', '$_milk/clients'), ['data', 'items', 'clients']);
-    } catch (_) {
+      final rows =
+          _listOf(await _sendJson('GET', '$_milk/clients'), ['data', 'items', 'clients']);
+      _loadOk(tagMilkClients);
+      return rows;
+    } catch (e) {
+      _loadFailed(tagMilkClients, e);
       return [];
     }
   }
@@ -6680,10 +6794,16 @@ class ApiService {
   }
 
   /// I2. My courses — GET /v1/teachers/courses/mine ({data,total}).
+  static const String tagInstructorCourses = 'instructor.courses';
+
   static Future<List<Map<String, dynamic>>> getTeacherCourses() async {
     try {
-      return _listOf(await _sendJson('GET', '$_teachers/courses/mine'), ['data', 'items', 'courses']);
-    } catch (_) {
+      final rows =
+          _listOf(await _sendJson('GET', '$_teachers/courses/mine'), ['data', 'items', 'courses']);
+      _loadOk(tagInstructorCourses);
+      return rows;
+    } catch (e) {
+      _loadFailed(tagInstructorCourses, e);
       return [];
     }
   }
@@ -6914,10 +7034,17 @@ class ApiService {
   /// AMS3. Products — GET /v1/agri-market-seller/products;
   /// create via POST /v1/my-products, delete via DELETE /v1/my-products/{id}
   /// (web ProductsView parity), pricing via PUT …/products/{id}/pricing.
+  static const String tagAmsProducts = 'ams.products';
+
   static Future<List<Map<String, dynamic>>> getAmsProducts() async {
     try {
-      return _listOf(await _sendJson('GET', '$_ams/products', null, ensureAmsAuth), ['items', 'data', 'products']);
-    } catch (_) {
+      final rows = _listOf(
+          await _sendJson('GET', '$_ams/products', null, ensureAmsAuth),
+          ['items', 'data', 'products']);
+      _loadOk(tagAmsProducts);
+      return rows;
+    } catch (e) {
+      _loadFailed(tagAmsProducts, e);
       return [];
     }
   }
@@ -7023,12 +7150,15 @@ class ApiService {
 
   /// 12a. Apply to a buyer demand — POST /v1/leads (creates a lead/application).
   /// Server may answer KYC_REQUIRED or MPIN errors; the page surfaces them.
+  /// `supplyBasis` MUST be a server enum value — the server 422s anything
+  /// else (e.g. the old 'one_time'/'recurring'): farmGate | buyerCollection |
+  /// deliveryToBuyer. `availableDate` (yyyy-mm-dd) is required by the server.
   static Future<Map<String, dynamic>> applyToDemand({
     required String demandId,
     double? pricePerUnit,
     double? quantity,
     String message = '',
-    String supplyBasis = 'one_time',
+    String supplyBasis = 'farmGate',
     String availableDate = '',
     String supplyLocation = '',
     bool canRecur = false,
@@ -7544,26 +7674,7 @@ class ApiService {
     return [];
   }
 
-  /// 12h. Intelligence feed — GET /v1/intelligence
-  /// Fallback source for the cockpit "Agronomist Advisory" text.
-  static Future<Map<String, dynamic>> getIntelligenceFeed() async {
-    final token = await ensureAuth();
-    try {
-      final res = await http
-          .get(
-            Uri.parse('$baseUrl/v1/intelligence'),
-            headers: {..._headers, 'Authorization': 'Bearer $token'},
-          )
-          .timeout(const Duration(milliseconds: 4000));
-      final data = jsonDecode(res.body);
-      if (res.statusCode == 200 && data is Map) {
-        return Map<String, dynamic>.from(data);
-      }
-    } catch (_) {}
-    return {};
-  }
-
-  /// 12i. Today's tasks — GET /v1/tasks/today ({items: [...]})
+  /// 12h. Today's tasks — GET /v1/tasks/today ({items: [...]})
   static Future<List<Map<String, dynamic>>> getTasksToday() async {
     final token = await ensureAuth();
     try {

@@ -1061,7 +1061,8 @@ class _FareEstimateCard extends StatefulWidget {
 }
 
 class _FareEstimateCardState extends State<_FareEstimateCard> {
-  final _distanceCtrl = TextEditingController(text: '100');
+  // Empty by default (2026-12-15) — the web shows 100 as a placeholder hint.
+  final _distanceCtrl = TextEditingController();
   String? _vehicleType;
   bool _busy = false;
   Map<String, dynamic>? _result;
@@ -1145,6 +1146,7 @@ class _FareEstimateCardState extends State<_FareEstimateCard> {
               decoration: farmerInputDeco(
                 _t('Distance (km)', 'दूरी (किमी)', 'अंतर (किमी)'),
                 icon: Icons.route_rounded,
+                hint: _t('e.g. 100', 'जैसे 100', 'उदा. 100'),
               ),
             ),
             const SizedBox(height: 10),

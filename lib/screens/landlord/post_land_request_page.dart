@@ -19,6 +19,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../services/api_service.dart';
+import '../../widgets/load_error_state.dart';
 import '../farmer/farmer_page_common.dart';
 
 class PostLandRequestPage extends StatefulWidget {
@@ -37,6 +38,7 @@ class _PostLandRequestPageState extends State<PostLandRequestPage> {
   final _searchCtrl = TextEditingController();
   Timer? _debounce;
   String? _busyId;
+  String? _loadError;
 
   @override
   void initState() {
@@ -52,11 +54,15 @@ class _PostLandRequestPageState extends State<PostLandRequestPage> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
     final rows = await ApiService.getMyLandListings();
     if (!mounted) return;
     setState(() {
       _listings = rows;
+      _loadError = ApiService.lastLoadError(ApiService.tagLandlordListings);
       _loading = false;
     });
   }
@@ -194,6 +200,12 @@ class _PostLandRequestPageState extends State<PostLandRequestPage> {
                   style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: const Color(0xFF94A3B8)),
                 ),
               ),
+            )
+          else if (_loadError != null && _listings.isEmpty)
+            LoadErrorState(
+              message: _loadError!,
+              onRetry: _load,
+              retryLabel: trLang(widget.lang, 'Retry', 'पुनः प्रयास', 'पुन्हा प्रयत्न'),
             )
           else if (visible.isEmpty)
             farmerEmptyState(

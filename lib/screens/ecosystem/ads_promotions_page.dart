@@ -356,7 +356,8 @@ class _AdsPromotionsPageState extends State<AdsPromotionsPage> {
     final bannerCtrl = TextEditingController();
     String targetType = _myLots.isNotEmpty ? 'lot' : 'external';
     String targetId = _myLots.isNotEmpty ? strOf(_myLots.first, ['id', '_id']) : '';
-    final budgetCtrl = TextEditingController(text: '500');
+    // Empty by default (2026-12-15) — validation below enforces the ₹500 min.
+    final budgetCtrl = TextEditingController();
     var saving = false;
 
     showDialog(
@@ -462,7 +463,7 @@ class _AdsPromotionsPageState extends State<AdsPromotionsPage> {
                     controller: budgetCtrl,
                     keyboardType: TextInputType.number,
                     onChanged: (_) => setDlg(() {}),
-                    decoration: farmerInputDeco(trLang(widget.lang, 'Budget (₹) * (min 500)', 'बजट (₹) * (न्यूनतम 500)', 'बजेट (₹) * (किमान 500)')),
+                    decoration: farmerInputDeco(trLang(widget.lang, 'Budget (₹) * (min 500)', 'बजट (₹) * (न्यूनतम 500)', 'बजेट (₹) * (किमान 500)'), hint: trLang(widget.lang, 'e.g. 500', 'जैसे 500', 'उदा. 500')),
                   ),
                 ],
               ),

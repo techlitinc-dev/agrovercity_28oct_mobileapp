@@ -9,6 +9,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
+import '../../widgets/load_error_state.dart';
 import '../farmer/farmer_page_common.dart';
 
 class AmsProductsPage extends StatefulWidget {
@@ -25,6 +26,7 @@ class _AmsProductsPageState extends State<AmsProductsPage> {
   bool _loading = true;
   List<Map<String, dynamic>> _products = [];
   String? _busyId;
+  String? _loadError;
 
   @override
   void initState() {
@@ -33,11 +35,15 @@ class _AmsProductsPageState extends State<AmsProductsPage> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
     final rows = await ApiService.getAmsProducts();
     if (!mounted) return;
     setState(() {
       _products = rows;
+      _loadError = ApiService.lastLoadError(ApiService.tagAmsProducts);
       _loading = false;
     });
   }
@@ -83,6 +89,12 @@ class _AmsProductsPageState extends State<AmsProductsPage> {
                 child: Text(trLang(widget.lang, 'Loading products…', 'प्रोडक्ट लोड हो रहे हैं…', 'प्रोडक्ट लोड होत आहेत…'),
                     style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: const Color(0xFF94A3B8))),
               ),
+            )
+          else if (_loadError != null && _products.isEmpty)
+            LoadErrorState(
+              message: _loadError!,
+              onRetry: _load,
+              retryLabel: trLang(widget.lang, 'Retry', 'पुनः प्रयास', 'पुन्हा प्रयत्न'),
             )
           else if (_products.isEmpty)
             farmerEmptyState(

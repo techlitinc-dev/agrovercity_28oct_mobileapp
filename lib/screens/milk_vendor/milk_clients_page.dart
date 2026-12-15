@@ -8,6 +8,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
+import '../../widgets/load_error_state.dart';
 import '../farmer/farmer_page_common.dart';
 import 'client_form_sheet.dart';
 
@@ -29,6 +30,7 @@ class _MilkClientsPageState extends State<MilkClientsPage> {
   bool _loading = true;
   List<Map<String, dynamic>> _clients = [];
   String? _busyId;
+  String? _loadError;
 
   @override
   void initState() {
@@ -37,11 +39,15 @@ class _MilkClientsPageState extends State<MilkClientsPage> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
     final clients = await ApiService.getMilkClients();
     if (!mounted) return;
     setState(() {
       _clients = clients;
+      _loadError = ApiService.lastLoadError(ApiService.tagMilkClients);
       _loading = false;
     });
   }
@@ -72,19 +78,25 @@ class _MilkClientsPageState extends State<MilkClientsPage> {
                 padding: EdgeInsets.only(top: 60),
                 child: Center(child: CircularProgressIndicator(color: _accent)),
               )
-            : _clients.isEmpty
-                ? farmerEmptyState(
-                    Icons.people_alt_outlined,
-                    trLang(widget.lang, 'No clients yet', 'अभी कोई ग्राहक नहीं', 'अजून कोणतेही ग्राहक नाही'),
-                    trLang(widget.lang, 'Add the households you deliver milk to.',
-                        'अपने दूध के ग्राहक जोड़ें।', 'तुमच्या दुधाचे ग्राहक जोडा.'),
-                    _accent,
+            : _loadError != null && _clients.isEmpty
+                ? LoadErrorState(
+                    message: _loadError!,
+                    onRetry: _load,
+                    retryLabel: trLang(widget.lang, 'Retry', 'पुनः प्रयास', 'पुन्हा प्रयत्न'),
                   )
-                : Column(
-                    children: [
-                      for (final c in _clients) _buildClientCard(c),
-                    ],
-                  ),
+                : _clients.isEmpty
+                    ? farmerEmptyState(
+                        Icons.people_alt_outlined,
+                        trLang(widget.lang, 'No clients yet', 'अभी कोई ग्राहक नहीं', 'अजून कोणतेही ग्राहक नाही'),
+                        trLang(widget.lang, 'Add the households you deliver milk to.',
+                            'अपने दूध के ग्राहक जोड़ें।', 'तुमच्या दुधाचे ग्राहक जोडा.'),
+                        _accent,
+                      )
+                    : Column(
+                        children: [
+                          for (final c in _clients) _buildClientCard(c),
+                        ],
+                      ),
       ),
     );
     if (widget.embedded) {

@@ -14,6 +14,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
+import '../../widgets/load_error_state.dart';
 import '../farmer/farmer_page_common.dart';
 
 class PostRequirementPage extends StatefulWidget {
@@ -42,6 +43,7 @@ class _PostRequirementPageState extends State<PostRequirementPage> {
   bool _loading = true;
   List<Map<String, dynamic>> _mine = [];
   String? _busyId;
+  String? _loadError;
 
   @override
   void initState() {
@@ -50,11 +52,15 @@ class _PostRequirementPageState extends State<PostRequirementPage> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
     final mine = await ApiService.listMyDemands(status: 'all');
     if (!mounted) return;
     setState(() {
       _mine = mine;
+      _loadError = ApiService.lastLoadError(ApiService.tagVyapariDemands);
       _loading = false;
     });
   }
@@ -81,19 +87,25 @@ class _PostRequirementPageState extends State<PostRequirementPage> {
                         padding: EdgeInsets.only(top: 60),
                         child: Center(child: CircularProgressIndicator(color: _accent)),
                       )
-                    : _mine.isEmpty
-                        ? farmerEmptyState(
-                            Icons.post_add_rounded,
-                            trLang(widget.lang, 'No requirements posted', 'कोई मांग पोस्ट नहीं',
-                                'कोणतीही मागणी पोस्ट नाही'),
-                            trLang(
-                              widget.lang,
-                              'Post what you want to buy — farmers near your delivery area apply with their quantity and price.',
-                              'अपनी खरीद मांग पोस्ट करें — आपके क्षे के किसान मात्रा और भाव के साथ आवेदन करेंगे।',
-                              'तुमची खरेदी मागणी पोस्ट करा — तुमच्या भागातील शेतकरी प्रमाण व भावासह अर्ज करतील.',
-                            ),
-                            _accent,
+                    : _loadError != null && _mine.isEmpty
+                        ? LoadErrorState(
+                            message: _loadError!,
+                            onRetry: _load,
+                            retryLabel: trLang(widget.lang, 'Retry', 'पुनः प्रयास', 'पुन्हा प्रयत्न'),
                           )
+                        : _mine.isEmpty
+                            ? farmerEmptyState(
+                                Icons.post_add_rounded,
+                                trLang(widget.lang, 'No requirements posted', 'कोई मांग पोस्ट नहीं',
+                                    'कोणतीही मागणी पोस्ट नाही'),
+                                trLang(
+                                  widget.lang,
+                                  'Post what you want to buy — farmers near your delivery area apply with their quantity and price.',
+                                  'अपनी खरीद मांग पोस्ट करें — आपके क्षे के किसान मात्रा और भाव के साथ आवेदन करेंगे।',
+                                  'तुमची खरेदी मागणी पोस्ट करा — तुमच्या भागातील शेतकरी प्रमाण व भावासह अर्ज करतील.',
+                                ),
+                                _accent,
+                              )
                         : Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [

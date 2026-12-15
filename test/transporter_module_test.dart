@@ -182,6 +182,9 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
         await tester.tap(find.text('Tata Ace').last);
         await tester.pump(const Duration(milliseconds: 200));
+        // 2026-12-15: distance starts empty — type it (web shows 100 as a hint).
+        await tester.enterText(find.byType(TextField).first, '100');
+        await tester.pump(const Duration(milliseconds: 200));
         await tester.tap(find.text('Estimate Fare'));
         await tester.pump(const Duration(milliseconds: 500));
         expect(estBody, isNotNull);

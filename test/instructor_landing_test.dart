@@ -34,6 +34,10 @@ void main() {
               'grossPaisa': 500000, 'commissionPaisa': 75000, 'netPaisa': 425000,
               'commissionPct': 15, 'nextPayoutDate': '2026-12-14', 'onHold': true,
             }, 200);
+          // 2026-12-15: list loads surface failures as an error + Retry state,
+          // so the mock must answer the courses list with an honest empty list.
+          case '/v1/teachers/courses/mine':
+            return jsonResp({'data': []}, 200);
           default:
             return jsonResp({'error': {'code': 'X'}}, 500);
         }

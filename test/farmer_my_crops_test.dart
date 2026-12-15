@@ -62,7 +62,13 @@ void main() {
     await pumpPage(tester, mock: mock, act: () async {
       await tester.tap(find.widgetWithText(ElevatedButton, 'Add Crop'));
       await tester.pump(const Duration(milliseconds: 300));
-      // District pre-filled from the profile → leave it; pick Rabi.
+      // 2026-12-15: fields start EMPTY with hints — the farmer types values.
+      await tester.enterText(find.byType(TextField).at(0), 'Onion');
+      await tester.enterText(find.byType(TextField).at(1), 'Nashik Red');
+      await tester.enterText(find.byType(TextField).at(2), '2');
+      await tester.enterText(find.byType(TextField).at(3), 'Nashik');
+      await tester.pump(const Duration(milliseconds: 200));
+      // Pick Rabi.
       await tester.tap(find.text('Season (optional)'));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('Rabi').last);
@@ -73,10 +79,10 @@ void main() {
 
     expect(confirmBody, isNotNull);
     expect(jsonDecode(confirmBody!), {
-      'crop': 'Pomegranate (डाळिंब - भगवा)',
+      'crop': 'Onion',
       'district': 'Nashik',
       'season': 'rabi',
-      'planDetails': {'variety': 'Bhagwa Super', 'acres': 1.5},
+      'planDetails': {'variety': 'Nashik Red', 'acres': 2.0},
     });
     expect(find.text('Crop cycle added successfully!'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
@@ -101,6 +107,9 @@ void main() {
     await pumpPage(tester, mock: mock, act: () async {
       await tester.tap(find.widgetWithText(ElevatedButton, 'Add Crop'));
       await tester.pump(const Duration(milliseconds: 300));
+      await tester.enterText(find.byType(TextField).at(0), 'Onion');
+      await tester.enterText(find.byType(TextField).at(3), 'Nashik');
+      await tester.pump(const Duration(milliseconds: 200));
       await tester.tap(find.widgetWithText(ElevatedButton, 'Save Crop'));
       await tester.pump(const Duration(milliseconds: 500));
     });
@@ -122,6 +131,84 @@ void main() {
         'progress': 0.4,
         'healthScore': 90,
       };
+
+  testWidgets('NPK crop dropdown lists user crops + Other; Other posts the typed name',
+      (tester) async {
+    String? npkBody;
+    final mock = MockClient((req) async {
+      if (req.url.path == '/v1/farmer/crops') {
+        return jsonResp({
+          'data': [cycle('c-user', 'Pomegranate (डाळिंब - भगवा)')],
+        }, 200);
+      }
+      if (req.url.path == '/v1/advisory/npk') {
+        npkBody = req.body;
+        return jsonResp({
+          'ureaKgPerAcre': 52.2,
+          'dapKgPerAcre': 26.1,
+          'mopKgPerAcre': 26.7,
+          'recommendations': [],
+        }, 200);
+      }
+      return jsonResp({'error': {'code': 'X'}}, 500);
+    });
+
+    await pumpPage(tester, mock: mock, act: () async {
+      // NPK Calculator tab
+      await tester.tap(find.text('NPK Calculator'));
+      await tester.pump(const Duration(milliseconds: 300));
+      // Open the Crop dropdown — must contain the user's own crop + Other
+      await tester.tap(find.text('Crop'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Pomegranate (डाळिंब - भगवा)'), findsOneWidget);
+      expect(find.text('— My Crops —'), findsOneWidget);
+      expect(find.text('Other…'), findsOneWidget);
+
+      await tester.tap(find.text('Other…').last);
+      await tester.pump(const Duration(milliseconds: 300));
+      // The free-text field appears
+      expect(find.text('Crop Name *'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).at(3), 'Dragon Fruit');
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.text('Get Recommendation'));
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(npkBody, isNotNull);
+      expect(jsonDecode(npkBody!)['crop'], 'Dragon Fruit');
+    });
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('crop card shows variety/acres saved inside planDetails (2026-12-15 fix)',
+      (tester) async {
+    // The confirm endpoint stores variety/acres nested in planDetails; the
+    // card previously read only top-level fields and rendered "— • — Acres".
+    final mock = MockClient((req) async {
+      if (req.url.path == '/v1/farmer/crops') {
+        return jsonResp({
+          'data': [
+            {
+              'id': 'dev-farmer_Onion_rabi',
+              'crop': 'Onion',
+              'status': 'growing',
+              'stage': 'growing',
+              'season': 'rabi',
+              'createdAt': '2026-12-14T00:00:00Z',
+              'planDetails': {'variety': 'Nashik Red', 'acres': 2},
+            },
+          ],
+        }, 200);
+      }
+      return jsonResp({'error': {'code': 'X'}}, 500);
+    });
+
+    await pumpPage(tester, mock: mock);
+
+    expect(find.text('Onion'), findsOneWidget);
+    expect(find.textContaining('Nashik Red'), findsOneWidget);
+    expect(find.textContaining('2'), findsWidgets);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('deleted/removed cycles are hidden from the list', (tester) async {
     final mock = MockClient((req) async {
@@ -231,6 +318,9 @@ void main() {
     await pumpPage(tester, mock: mock, act: () async {
       await tester.tap(find.widgetWithText(ElevatedButton, 'Add Crop'));
       await tester.pump(const Duration(milliseconds: 300));
+      await tester.enterText(find.byType(TextField).at(0), 'Onion');
+      await tester.enterText(find.byType(TextField).at(3), 'Nashik');
+      await tester.pump(const Duration(milliseconds: 200));
       await tester.tap(find.widgetWithText(ElevatedButton, 'Save Crop'));
       await tester.pump(const Duration(milliseconds: 500));
     });

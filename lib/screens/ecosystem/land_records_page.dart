@@ -21,7 +21,8 @@ class LandRecordsPage extends StatefulWidget {
 class _LandRecordsPageState extends State<LandRecordsPage> {
   static const Color _accent = Color(0xFF00897B);
 
-  final _surveyCtrl = TextEditingController(text: '312');
+  // Empty by default (2026-12-15) — type the survey/gat number to search.
+  final _surveyCtrl = TextEditingController();
   final _districtCtrl = TextEditingController();
   bool _loading = true;
   bool _searching = false;

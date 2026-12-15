@@ -78,12 +78,12 @@ These are the personas a user can select at registration and switch between in t
 ## 3. Persona-Specific Features (active on the frontend)
 
 ### 3.1 Farmer / Kisan 🌾
-- **Dashboard** (farmer cockpit)
-- **My Crops** — crop records
+- **Dashboard** (farmer cockpit — overview cards, quick actions, buyers-looking, mandi rates, today's farm action; tappable Persona Profile card → profile screen; "Agronomist Advisory" + "Refresh Cockpit Telemetry" button removed 2026-12-15)
+- **My Crops** — crop records + NPK calculator (crop dropdown = your own added crops under "My Crops" + "Other" free-text crop name)
 - **AI Crop Plan** — AI-based crop planning
 - **AI Doctor** — AI crop doctor
 - **Rent Machinery** — equipment rental browsing/booking
-- **My Produce** — produce lots management
+- **My Produce** — produce lots management (cards show the stored photo + full details; no duplicate entries)
 - **Vyapari Requirements** — buyer demands board (incl. industrial applications tab)
 - **Rent Land** — farmland leasing browse
 - **My Connections** — trade connections

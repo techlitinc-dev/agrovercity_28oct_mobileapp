@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../services/api_service.dart';
+import '../../widgets/load_error_state.dart';
 import '../farmer/farmer_page_common.dart';
 import 'equipment_schedule_page.dart';
 
@@ -32,6 +33,7 @@ class _MyEquipmentPageState extends State<MyEquipmentPage> {
   List<Map<String, dynamic>> _fleet = [];
   List<String> _typeSuggestions = [];
   String? _busyId;
+  String? _loadError;
 
   static const _types = [
     'Tractor', 'Rotavator', 'Harvester', 'Thresher', 'Sprayer',
@@ -45,7 +47,10 @@ class _MyEquipmentPageState extends State<MyEquipmentPage> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
     final results = await Future.wait([
       ApiService.getEquipmentFleet(),
       ApiService.getEquipmentList(),
@@ -62,6 +67,7 @@ class _MyEquipmentPageState extends State<MyEquipmentPage> {
       _fleet = results[0];
       // Web derives the Type suggestions from the public browse list.
       _typeSuggestions = {..._types, ...derived}.toList()..sort();
+      _loadError = ApiService.lastLoadError(ApiService.tagEquipmentList);
       _loading = false;
     });
   }
@@ -85,24 +91,30 @@ class _MyEquipmentPageState extends State<MyEquipmentPage> {
                         padding: EdgeInsets.only(top: 60),
                         child: Center(child: CircularProgressIndicator(color: _accent)),
                       )
-                    : _fleet.isEmpty
-                        ? farmerEmptyState(
-                            Icons.agriculture_outlined,
-                            trLang(widget.lang, 'No machines yet', 'अभी कोई मशीन नहीं',
-                                'अजून कोणतेही यंत्र नाही'),
-                            trLang(
-                              widget.lang,
-                              'Add a machine with its hourly rate — farmers book it from Rent Yantra.',
-                              'अपनी मशीन जोड़ें — किसान इसे Rent Yantra से बुक करेंगे।',
-                              'तुमचे यंत्र जोडा — शेतकरी ते Rent Yantra मधून बुक करतील.',
-                            ),
-                            _accent,
+                    : _loadError != null && _fleet.isEmpty
+                        ? LoadErrorState(
+                            message: _loadError!,
+                            onRetry: _load,
+                            retryLabel: trLang(widget.lang, 'Retry', 'पुनः प्रयास', 'पुन्हा प्रयत्न'),
                           )
-                        : Column(
-                            children: [
-                              for (final m in _fleet) _buildMachineCard(m),
-                            ],
-                          ),
+                        : _fleet.isEmpty
+                            ? farmerEmptyState(
+                                Icons.agriculture_outlined,
+                                trLang(widget.lang, 'No machines yet', 'अभी कोई मशीन नहीं',
+                                    'अजून कोणतेही यंत्र नाही'),
+                                trLang(
+                                  widget.lang,
+                                  'Add a machine with its hourly rate — farmers book it from Rent Yantra.',
+                                  'अपनी मशीन जोड़ें — किसान इसे Rent Yantra से बुक करेंगे।',
+                                  'तुमचे यंत्र जोडा — शेतकरी ते Rent Yantra मधून बुक करतील.',
+                                ),
+                                _accent,
+                              )
+                            : Column(
+                                children: [
+                                  for (final m in _fleet) _buildMachineCard(m),
+                                ],
+                              ),
               ),
             ),
           ),

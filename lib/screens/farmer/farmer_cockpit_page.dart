@@ -3,9 +3,10 @@
 // Web parity: FarmerHome (`/farmer`) — overview cards (Active Lots / Mandi
 // Rates / Booked Transport / Coins & Rewards), quick actions (AI Crop Doctor,
 // Post Crop Lot, Book a Vehicle, Rent Yantra, Farm Diary), Buyers Are Looking
-// For Your Crops, Nearby Mandi Live Rates, Today's Farm Action, Agronomist
-// Advisory. Data: GET /v1/dashboard/home (+ /v1/mandi/vyapari-rates,
-// /v1/intelligence, /v1/tasks/today fallbacks), tasks done/dismiss wired to
+// For Your Crops, Nearby Mandi Live Rates, Today's Farm Action. The identity
+// badge is a tappable Persona Profile card (opens UserProfileScreen, same as
+// the landing-screen avatar). Data: GET /v1/dashboard/home (+ /v1/mandi/
+// vyapari-rates, /v1/tasks/today fallbacks), tasks done/dismiss wired to
 // POST /v1/tasks/{id}/done|dismiss.
 // ==========================================================================
 
@@ -15,6 +16,7 @@ import '../../models/user_model.dart';
 import '../../services/api_service.dart';
 import '../../services/storage_service.dart';
 import '../../theme/app_colors.dart';
+import '../user_profile_screen.dart';
 import 'farmer_page_common.dart';
 import 'ai_crop_doctor_page.dart';
 import 'book_vehicle_page.dart';
@@ -41,7 +43,6 @@ class _FarmerCockpitPageState extends State<FarmerCockpitPage> {
   List<Map<String, dynamic>> _rates = [];
   List<Map<String, dynamic>> _tasks = [];
   List<Map<String, dynamic>> _buyerDemands = [];
-  String _advisoryText = '';
   int _coins = 0;
 
   @override
@@ -66,13 +67,6 @@ class _FarmerCockpitPageState extends State<FarmerCockpitPage> {
     var rates = _listOf(home['vyapariRates'] ?? home['rates'] ?? home['mandiRates']);
     if (rates.isEmpty) rates = await ApiService.getVyapariRates();
 
-    // Advisory: dashboard.home intelligence first, /v1/intelligence fallback
-    var intel = home['intelligence'] is Map
-        ? Map<String, dynamic>.from(home['intelligence'] as Map)
-        : <String, dynamic>{};
-    if (intel.isEmpty) intel = await ApiService.getIntelligenceFeed();
-    final advisory = strOf(intel, ['advice', 'tip', 'summary', 'headline']);
-
     // Tasks: five newest open actions, newest first (web FarmerHome parity)
     final rawTasks = _listOf(home['tasks']);
     if (rawTasks.isEmpty) {
@@ -95,7 +89,6 @@ class _FarmerCockpitPageState extends State<FarmerCockpitPage> {
         _rates = rates;
         _tasks = tasks;
         _buyerDemands = demands;
-        _advisoryText = advisory;
         _coins = (coinsData['agriCoins'] as num?)?.toInt() ?? 0;
         _isLoading = false;
       });
@@ -199,24 +192,7 @@ class _FarmerCockpitPageState extends State<FarmerCockpitPage> {
                 const SizedBox(height: 6),
                 _buildTodaysFarmAction(),
                 const SizedBox(height: 6),
-                _buildAgronomistAdvisory(),
-                const SizedBox(height: 10),
                 _buildLiveActivity(),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: _loadData,
-                  icon: const Icon(Icons.refresh_rounded, size: 16),
-                  label: Text(_t(
-                    en: 'Refresh Cockpit Telemetry',
-                    hi: 'कॉकपिट टेलीमेट्री रीफ्रेश करें',
-                    mr: 'कॉकपिट टेलीमेट्री ताजी करा',
-                  )),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.primaryGreen,
-                    side: const BorderSide(color: AppColors.primaryGreen),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                ),
               ],
             ),
     );
@@ -224,64 +200,83 @@ class _FarmerCockpitPageState extends State<FarmerCockpitPage> {
 
   // ============================ IDENTITY + TELEMETRY (existing) ============================
 
+  // Persona Profile entry — same destination as the landing-screen avatar.
+  void _openPersonaProfile() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => UserProfileScreen(user: _user)),
+    );
+  }
+
   Widget _buildIdentityBadge() {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF1E7B44), Color(0xFF14532D)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+    return InkWell(
+      onTap: _openPersonaProfile,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFF1E7B44), Color(0xFF14532D)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(16),
         ),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.2),
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white.withValues(alpha: 0.5)),
+        child: Row(
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.2),
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white.withValues(alpha: 0.5)),
+              ),
+              child: const Icon(Icons.person, color: Colors.white, size: 28),
             ),
-            child: const Icon(Icons.person, color: Colors.white, size: 28),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _user?.name ?? '',
-                  style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${_user?.village ?? ''}, ${_user?.district ?? ''}',
-                  style: GoogleFonts.inter(fontSize: 11.5, color: Colors.white.withValues(alpha: 0.85)),
-                ),
-              ],
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _user?.name ?? '',
+                    style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${_user?.village ?? ''}, ${_user?.district ?? ''}',
+                    style: GoogleFonts.inter(fontSize: 11.5, color: Colors.white.withValues(alpha: 0.85)),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    _t(en: 'Persona Profile', hi: 'पर्सोना प्रोफाइल', mr: 'पर्सोना प्रोफाइल'),
+                    style: GoogleFonts.inter(fontSize: 9.5, fontWeight: FontWeight.w700, color: const Color(0xFFFFF59D)),
+                  ),
+                ],
+              ),
             ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-            decoration: BoxDecoration(
-              color: Colors.amber,
-              borderRadius: BorderRadius.circular(12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration: BoxDecoration(
+                color: Colors.amber,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.stars_rounded, color: Color(0xFF5D4037), size: 14),
+                  const SizedBox(width: 4),
+                  Text(
+                    '${_user?.agriCoins ?? 0} Coins',
+                    style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: const Color(0xFF5D4037)),
+                  ),
+                ],
+              ),
             ),
-            child: Row(
-              children: [
-                const Icon(Icons.stars_rounded, color: Color(0xFF5D4037), size: 14),
-                const SizedBox(width: 4),
-                Text(
-                  '${_user?.agriCoins ?? 0} Coins',
-                  style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: const Color(0xFF5D4037)),
-                ),
-              ],
-            ),
-          ),
-        ],
+            const SizedBox(width: 4),
+            const Icon(Icons.chevron_right_rounded, color: Colors.white, size: 20),
+          ],
+        ),
       ),
     );
   }
@@ -757,48 +752,6 @@ class _FarmerCockpitPageState extends State<FarmerCockpitPage> {
                 ),
               );
             }),
-        ],
-      ),
-    );
-  }
-
-  // ============================ 6. AGRONOMIST ADVISORY (web FarmerHome) ============================
-
-  Widget _buildAgronomistAdvisory() {
-    return Container(
-      padding: const EdgeInsets.all(13),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF0FDFA),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFF99F6E4)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(Icons.smart_toy_rounded, size: 19, color: Color(0xFF0F766E)),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _t(en: 'Agronomist Advisory', hi: 'कृषि विशेषज्ञ सलाह', mr: 'कृषी तज्ज्ञ सल्ला'),
-                  style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w800, color: const Color(0xFF134E4A)),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  _advisoryText.isNotEmpty
-                      ? _advisoryText
-                      : _t(
-                          en: 'No advisory available right now.',
-                          hi: 'अभी कोई सलाह उपलब्ध नहीं है।',
-                          mr: 'सध्या कोणतीही सल्ला उपलब्ध नाही.',
-                        ),
-                  style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF115E59), height: 1.35),
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );

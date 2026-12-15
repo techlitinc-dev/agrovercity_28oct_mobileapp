@@ -50,10 +50,16 @@ class _LotDetailPageState extends State<LotDetailPage> {
   @override
   Widget build(BuildContext context) {
     final crop = strOf(_lot, ['crop', 'commodity', 'title'], '—');
-    final qty = numOf(_lot, ['quantityQuintals', 'quantity']);
-    final reserve = numOf(_lot, ['reservePricePerUnit', 'reservePrice', 'pricePerUnit']);
+    final qty = numOf(_lot, ['quantityQuintals', 'quantityQuintal', 'quantity']);
+    final reserve = numOf(_lot, ['reservePricePerUnit', 'reservePrice', 'pricePerUnit',
+        'expectedPricePerQuintal', 'expectedRate']);
     final farmer = strOf(_lot, ['farmerName', 'farmer', 'ownerName']);
     final village = strOf(_lot, ['village', 'pickupVillage', 'location']);
+    // Farmer lot photos (2026-12-15) — buyers see the produce image(s).
+    final photos = _lot['photos'];
+    final photoUrls = photos is List
+        ? photos.map((e) => ApiService.absoluteMediaUrl(e.toString())).toList()
+        : <String>[];
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -68,6 +74,34 @@ class _LotDetailPageState extends State<LotDetailPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        if (photoUrls.isNotEmpty)
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(16),
+                            child: Image.network(
+                              photoUrls.first,
+                              height: 180,
+                              width: double.infinity,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => Container(
+                                height: 180,
+                                color: const Color(0xFFFFF3E0),
+                                child: const Center(
+                                  child: Icon(Icons.image_not_supported_outlined,
+                                      color: _accent, size: 32),
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (photoUrls.length > 1)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Text(
+                              trLang(widget.lang, '+${photoUrls.length - 1} more photo(s)',
+                                  '+${photoUrls.length - 1} और फोटो', '+${photoUrls.length - 1} आणखी फोटो'),
+                              style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF64748B)),
+                            ),
+                          ),
+                        if (photoUrls.isNotEmpty) const SizedBox(height: 10),
                         farmerCard(
                           borderColor: _accent.withValues(alpha: 0.25),
                           child: Column(

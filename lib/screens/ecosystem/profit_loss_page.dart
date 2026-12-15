@@ -27,9 +27,9 @@ class _ProfitLossPageState extends State<ProfitLossPage> {
   List<Map<String, dynamic>> _crops = [];
   Map<String, dynamic> _diarySummary = {};
 
-  // Break-even
-  final _beCostsCtrl = TextEditingController(text: '60000');
-  final _beYieldCtrl = TextEditingController(text: '20');
+  // Break-even (2026-12-15: empty by default — type your own figures)
+  final _beCostsCtrl = TextEditingController();
+  final _beYieldCtrl = TextEditingController();
   Map<String, dynamic>? _beResult;
   bool _beBusy = false;
 
@@ -77,6 +77,12 @@ class _ProfitLossPageState extends State<ProfitLossPage> {
   }
 
   Future<void> _runBreakEven() async {
+    if ((double.tryParse(_beCostsCtrl.text) ?? 0) <= 0 ||
+        (double.tryParse(_beYieldCtrl.text) ?? 0) <= 0) {
+      farmerToast(context,
+          trLang(widget.lang, 'Enter cost and yield above zero.', 'लागत और उपज शून्य से अधिक लिखें।', 'खर्च व उत्पादन शून्याहून जास्त लिहा.'), Colors.red.shade700);
+      return;
+    }
     setState(() => _beBusy = true);
     try {
       final res = await ApiService.computeBreakEven(
@@ -305,7 +311,7 @@ class _ProfitLossPageState extends State<ProfitLossPage> {
                             child: TextField(
                               controller: _beCostsCtrl,
                               keyboardType: TextInputType.number,
-                              decoration: farmerInputDeco(trLang(widget.lang, 'Total Cost (₹)', 'कुल लागत (₹)', 'एकूण खर्च (₹)')),
+                              decoration: farmerInputDeco(trLang(widget.lang, 'Total Cost (₹)', 'कुल लागत (₹)', 'एकूण खर्च (₹)'), hint: trLang(widget.lang, 'e.g. 60000', 'जैसे 60000', 'उदा. 60000')),
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -313,7 +319,7 @@ class _ProfitLossPageState extends State<ProfitLossPage> {
                             child: TextField(
                               controller: _beYieldCtrl,
                               keyboardType: TextInputType.number,
-                              decoration: farmerInputDeco(trLang(widget.lang, 'Expected Yield (q)', 'अपेक्षित उपज (q)', 'अपेक्षित उत्पादन (q)')),
+                              decoration: farmerInputDeco(trLang(widget.lang, 'Expected Yield (q)', 'अपेक्षित उपज (q)', 'अपेक्षित उत्पादन (q)'), hint: trLang(widget.lang, 'e.g. 20', 'जैसे 20', 'उदा. 20')),
                             ),
                           ),
                         ],
@@ -446,7 +452,8 @@ class _ProfitLossPageState extends State<ProfitLossPage> {
   void _openAddExpense() {
     String crop = '';
     String category = 'Fertilizers';
-    final amountCtrl = TextEditingController(text: '2000');
+    // Empty by default (2026-12-15) — no demo amount gets submitted.
+    final amountCtrl = TextEditingController();
     final noteCtrl = TextEditingController();
     var busy = false;
     final categories = ['Seeds', 'Fertilizers', 'Pesticides', 'Labor', 'Diesel/Machinery', 'Other'];
@@ -502,7 +509,7 @@ class _ProfitLossPageState extends State<ProfitLossPage> {
                 TextField(
                   controller: amountCtrl,
                   keyboardType: TextInputType.number,
-                  decoration: farmerInputDeco(trLang(widget.lang, 'Amount (₹)', 'राशि (₹)', 'रक्कम (₹)')),
+                  decoration: farmerInputDeco(trLang(widget.lang, 'Amount (₹)', 'राशि (₹)', 'रक्कम (₹)'), hint: trLang(widget.lang, 'e.g. 2000', 'जैसे 2000', 'उदा. 2000')),
                 ),
                 const SizedBox(height: 10),
                 TextField(
@@ -529,6 +536,14 @@ class _ProfitLossPageState extends State<ProfitLossPage> {
                           ctx,
                           trLang(widget.lang, 'Pick a crop to attach the expense to.',
                               'खर्च जोड़ने के लिए एक फसल चुनें।', 'खर्च जोडण्यासाठी एक पीक निवडा.'),
+                          Colors.red.shade700,
+                        );
+                        return;
+                      }
+                      if ((double.tryParse(amountCtrl.text) ?? 0) <= 0) {
+                        farmerToast(
+                          ctx,
+                          trLang(widget.lang, 'Enter an amount above zero.', 'शून्य से अधिक राशि लिखें।', 'शून्याहून जास्त रक्कम लिहा.'),
                           Colors.red.shade700,
                         );
                         return;

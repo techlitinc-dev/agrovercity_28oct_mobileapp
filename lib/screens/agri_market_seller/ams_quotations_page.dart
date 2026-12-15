@@ -225,9 +225,12 @@ class _AmsQuotationsPageState extends State<AmsQuotationsPage> {
   void _openCreate() {
     final titleCtrl = TextEditingController();
     final priceCtrl = TextEditingController();
-    final qtyCtrl = TextEditingController(text: '1');
-    final discountCtrl = TextEditingController(text: '0');
-    final taxesCtrl = TextEditingController(text: '0');
+    // Empty by default (2026-12-15) — the seller types the line values;
+    // validation below requires quantity > 0 (discount/tax default to 0
+    // server-side when left blank).
+    final qtyCtrl = TextEditingController();
+    final discountCtrl = TextEditingController();
+    final taxesCtrl = TextEditingController();
     String validUntil = '';
     final buyerCtrl = TextEditingController();
     var busy = false;
@@ -260,7 +263,8 @@ class _AmsQuotationsPageState extends State<AmsQuotationsPage> {
                         controller: priceCtrl,
                         keyboardType: TextInputType.number,
                         onChanged: (_) => setDlg(() {}),
-                        decoration: farmerInputDeco(trLang(widget.lang, 'Unit price (₹) *', 'इकाई मूल्य (₹) *', 'एकक किंमत (₹) *')),
+                        decoration: farmerInputDeco(trLang(widget.lang, 'Unit price (₹) *', 'इकाई मूल्य (₹) *', 'एकक किंमत (₹) *'),
+                            hint: trLang(widget.lang, 'e.g. 450', 'जैसे 450', 'उदा. 450')),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -269,7 +273,8 @@ class _AmsQuotationsPageState extends State<AmsQuotationsPage> {
                         controller: qtyCtrl,
                         keyboardType: TextInputType.number,
                         onChanged: (_) => setDlg(() {}),
-                        decoration: farmerInputDeco(trLang(widget.lang, 'Quantity *', 'मात्रा *', 'प्रमाण *')),
+                        decoration: farmerInputDeco(trLang(widget.lang, 'Quantity *', 'मात्रा *', 'प्रमाण *'),
+                            hint: trLang(widget.lang, 'e.g. 1', 'जैसे 1', 'उदा. 1')),
                       ),
                     ),
                   ]),
