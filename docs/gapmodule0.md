@@ -164,3 +164,38 @@ Live-verified 2026-12-16: `POST /v1/market/lots/{id}/relist` flips a **`pending_
 **App decision (product, 2026-12-16):** the farmer posting flow deliberately uses this as the **owner-publish** step (create → submit-for-review → relist) because the requirement is "a farmer-posted lot is visible to buyers immediately; admin only monitors/edits/deletes afterwards". The app restricts itself: auto-relist only fires on the lot it just submitted, and the manual **Publish** action renders only on `pending_review` cards — never on `rejected` (moderation decisions must stand).
 **Action (backend team):** either bless this (document relist as the publish transition) or guard it (only `taken_down` → `open`) and add a first-class owner-publish transition; also note the public browse feed **hides lots owned by dev/demo accounts** (verified with two probes — useful QA hygiene, but document it).
 
+
+## F. Tier-2 Persona Removal Spec (backend team — 2026-12-16 decision)
+
+**Decision (user):** permanently remove the backend-only personas below. The 9 finalized v1 personas (farmer, landlord, transporter, seller, equipmentOwner, milkSeller, womenHub, agriMarketSeller, instructor) are **not to be touched**. `superadmin` stays an admin-login path (phone + MPIN), not a quick-login persona.
+
+### F.1 Remove these 11 persona keys + their dev accounts
+Live-verified via `POST /v1/auth/quick-login` (each currently mints a `dev-persona-<key>` JWT):
+
+| Key | Dev account | API family |
+|---|---|---|
+| `broker` | dev-persona-broker | `/v1/broker/*` — **KEEP THE API** (see F.2) |
+| `dairyManager` | dev-persona-dairyManager | `/v1/dairy-manager/*`, `/v1/dairy/*` |
+| `vet` | dev-persona-vet | `/v1/vets/*`, `/v1/livestock/vet/*` |
+| `fpoManager` | dev-persona-fpoManager | `/v1/fpo/*` |
+| `exporter` | dev-persona-exporter | `/v1/exporter/*` |
+| `directBuyer` | dev-persona-directBuyer | (alias-level key) |
+| `bankManager` | dev-persona-bankManager | `/v1/bank-accounts/*` |
+| `insuranceProvider` | dev-persona-insuranceProvider | `/v1/insurance/*` |
+| `coldStorageProvider` | dev-persona-coldStorageProvider | `/v1/post-harvest/cold-storage/*` |
+| `gaushalaManager` | dev-persona-gaushalaManager | `/v1/gaushalas/*`, `/v1/livestock/gaushala/*` |
+| `nursery` | dev-persona-nursery | `/v1/nursery/*` |
+
+**Where to remove:** the quick-login persona allowlist, the persona/role normalizer, any registration persona list, and the dev-account seed data. Website repo: drop the same keys from `src/lib/personas.ts` `PERSONA_ALIASES` (broker, dairyManager, vet, fpoManager, exporter, directBuyer, bankManager, insuranceProvider, coldStorageProvider, gaushalaManager, nursery + their alias spellings).
+
+### F.2 DO NOT DELETE — Tier-1 load-bearing
+- **All 9 Tier-1 API families** (`/v1/farmer`, `/v1/advisory`, `/v1/market`, `/v1/land`, `/v1/transport`, `/v1/demands`, `/v1/offers`, `/v1/equipment`, `/v1/milk-seller`, `/v1/women`, `/v1/marketplace`, `/v1/courses`, `/v1/teachers`).
+- **`/v1/broker/*` (23 paths)** — it is the **live API family of the Tier-1 Agri Vyapari module** (dashboard, trust-tier, commissions, settlements, leads, deals, chat-room). Verified in this app at `lib/services/api_service.dart:6231-6384`. The backend role/profile-type name `broker` for vyapari users also stays: the admin gateway maps `agriVyapari → "broker"` (`superadmin_gateway/backend/app/routers/users.py:25` and siblings). Only the standalone `broker` login persona is removed.
+- Note (pre-existing, observed during this analysis): `/v1/broker/*` is role-gated to the `broker` role while `seller` quick-login tokens get 403 FORBIDDEN_ROLE — the app degrades those reads to empty by design (documented in docs/07). Untangling that is a separate backend question, out of scope here.
+
+### F.3 Phase 2 — retire the 10 unused API families (only after website check)
+The app references **none** of these (grep-verified 2026-12-16). Before deleting any family, the website repo must be checked per family — these paths look like user-facing services the web may still expose (dairy console, exporter RFQs, vet booking, FPO directory, insurance purchase, cold-storage booking, gaushala, nursery, bank accounts): `dairy-manager`, `dairy`, `vets`, `livestock/vet`, `fpo`, `exporter`, `bank-accounts`, `insurance`, `post-harvest`, `gaushalas`, `livestock/gaushala`, `nursery`. Delete only families confirmed unused by both frontends; the app needs no changes either way.
+
+### F.4 Local repos — verified, no changes needed
+- **Mobile app:** ships none of the 11 personas; keeps the defensive `broker → seller` alias for legacy profile data (unchanged).
+- **superadmin gateway:** every `broker` string is the vyapari profile-type mapping (Tier-1) — do not "clean" them; no Tier-2 persona surfaces exist here. Deployment note: the deployed gateway still has the unpushed drift flagged as BUG-06.

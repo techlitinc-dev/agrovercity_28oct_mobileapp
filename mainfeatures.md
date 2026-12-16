@@ -24,6 +24,8 @@ These are the personas a user can select at registration and switch between in t
 | 8 | Agri Market Seller | `agriMarketSeller` | 🛍️ |
 | 9 | Gurukul Instructor | `instructor` | 🎓 |
 
+> **Backend roster note (2026-12-16):** the backend additionally recognizes 11 more persona keys (`broker`, `dairyManager`, `vet`, `fpoManager`, `exporter`, `directBuyer`, `bankManager`, `insuranceProvider`, `coldStorageProvider`, `gaushalaManager`, `nursery` — all live-proven via quick-login). These are **not product personas** and are slated for permanent removal per the spec in [`docs/gapmodule0.md`](docs/gapmodule0.md) §F (Tier-1 untouched; `/v1/broker/*` stays — it is the Agri Vyapari module's API family).
+
 ---
 
 ## 2. Common Features (active on the frontend for all personas)
