@@ -135,3 +135,32 @@ The Profile Switcher table still documents the **old 8-persona roster** (incl. C
 ### 16. 🟡 Backend: `/v1/farmer/crops` is read-only (no farmer-side create/delete)
 `POST /v1/farmer/crops` → **405 Method Not Allowed** and `DELETE /v1/farmer/crops/{cycle_id}` → **405** (curl-verified on `65.20.92.22:8000`, 2026-12-14); the path supports GET + PATCH only. The app used to POST there and silently swallow the 405 while fabricating a session-only local crop — the user's "add crop" never reached the database or the superadmin panel. **App fixed 2026-12-14:** `addMyCropCycle` now creates cycles via `POST /v1/advisory/crop-plan/confirm` (`{crop, district}` required — the same endpoint the website's Add flow and the app's AI Crop Plan use), which lands in `GET /v1/farmer/crops` and `GET /v1/admin/crop-cycles`; failures throw the server's verbatim message. **Farmer-side delete shipped the same day as a soft delete** (user request): `PATCH /v1/farmer/crops/{cycle_id}` with `status:"deleted"` — verified live that the backend accepts and stores the status but never filters it, so the app filters `deleted`/`removed` in `getMyCropsData`; the superadmin panel keeps the audit row with the deleted status. Hard delete remains admin-only.
 **Action (backend team):** either implement `POST/DELETE /v1/farmer/crops` or document the confirm endpoint as the canonical create.
+
+### 17. 🟡 Backend/Ops: market lots + demands datasets wiped between 2026-12-16 and 2026-12-16/17
+Live-verified: `GET /v1/admin/lots` total **0**, `GET /v1/market/lots/browse` (all statuses) **0**, `GET /v1/demands/browse` **0** — on 2026-12-15/16 the same endpoints returned 6+ real-user lots and an open demand (`dem_5cfb552fc314`). All lot/demand data disappeared server-side within ~a day.
+**User impact:** "my stored data is not shown when I refresh/reopen" reports can be caused by the DB itself losing the data — no frontend can render rows the server no longer returns.
+**Action (backend/ops):** confirm whether a redeploy/reset wiped the collections; if lots are meant to expire, document the TTL; audit the wipe path (no user-visible audit trail was found).
+
+### 18. 🟡 Backend: market-lot KYC gate inconsistent with the admin KYC override
+`PUT /v1/admin/users/{user_id}/kyc {"status":"VERIFIED"}` succeeds and `GET /v1/users/me` then reports `kycStatus: "VERIFIED"` — yet `POST /v1/market/lots` still returns **403 KYC_REQUIRED** (probe on the demo farmer, 2026-12-16; KYC reverted to PENDING afterward). The JWT carries no kyc claim, so the gate reads the DB but checks a different field than the override sets (likely `kycVerifiedAt` / `signatureVerified`, both left null).
+**User impact:** QA/demo accounts can never exercise the gated create flows (lots, equipment, demands, land listings, vehicles); only production KYC flow accounts can.
+**Root cause found 2026-12-16:** the gate reads **KYC case documents**, not the admin users.kycStatus override. A verified KYC **case** unlocks it — reproducible demo path (live-proven): `POST /v1/kyc/cases {persona, docs:[{type:"aadhaar", documentId:"any"}]}` → `POST /v1/admin/kyc/{case_doc_id}/verify` → market creates succeed immediately.
+**Action (backend team):** still align the admin user-override with the gate (operators expect `PUT .../kyc {status:VERIFIED}` to be enough), and document the gate field.
+
+### 19. 🟡 Backend: uploaded files have no delete endpoint
+`POST /v1/uploads` (anonymous or authed) persists files permanently — no `DELETE` exists in the swagger surface (recorded 2026-12-15 when an anonymous probe upload could not be cleaned).
+**Action (backend team):** add an upload delete/replace endpoint (or TTL for anonymous uploads); until then QA avoids binary uploads and uses placeholder paths.
+
+### 20. 🟡 Backend: lot moderation `taken_down` is terminal
+Live-verified 2026-12-16: after `POST /v1/admin/market/lots/{id}/moderate {action:"takedown"}`, further moderate actions on the lot (approve/takedown) return **409 `LOT_NOT_MODERATABLE` ("cannot approve a lot in status 'taken_down'")** — there is no admin path back. The only possible recovery is the owner-only `POST /v1/market/lots/{id}/relist` (untested — requires the farmer's token).
+**App mitigation 2026-12-16:** the My Produce card now maps `taken_down` to a proper chip and exposes a **Relist** action (owner-only `POST /v1/market/lots/{id}/relist`) — the web UI exposes no relist either, so this is an app-extra (widget-tested; live call is owner-token-only). **Action (backend team):** still allow `approve`/`restore` from `taken_down` (or document relist as the required recovery) and surface the moderation state in the superadmin panel.
+
+### 21. 🔴 Backend: admin hard-delete of a produce lot returns 404
+Live-verified 2026-12-16: `DELETE /v1/admin/farmers/{user_id}/lots/{lot_id}` **and** the `/api/v1/...` variant both return **404 "Produce lot not found"** for a lot that `GET /v1/admin/lots` lists moments later (probe `lot_d327db7c7768`). QA cleanup is forced to use `moderate {action:takedown}` (row remains) instead of deletion.
+**Action (backend team):** fix the lookup inside the admin delete handler (wrong key/collection).
+
+### 22. 🟡 Backend: lot `relist` has no status guard — it publishes anything
+Live-verified 2026-12-16: `POST /v1/market/lots/{id}/relist` flips a **`pending_review`** lot straight to **`open`** (no admin). Presumably it also un-rejects `rejected` lots (untested). Relist was presumably meant for `taken_down` only.
+**App decision (product, 2026-12-16):** the farmer posting flow deliberately uses this as the **owner-publish** step (create → submit-for-review → relist) because the requirement is "a farmer-posted lot is visible to buyers immediately; admin only monitors/edits/deletes afterwards". The app restricts itself: auto-relist only fires on the lot it just submitted, and the manual **Publish** action renders only on `pending_review` cards — never on `rejected` (moderation decisions must stand).
+**Action (backend team):** either bless this (document relist as the publish transition) or guard it (only `taken_down` → `open`) and add a first-class owner-publish transition; also note the public browse feed **hides lots owned by dev/demo accounts** (verified with two probes — useful QA hygiene, but document it).
+

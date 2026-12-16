@@ -81,6 +81,24 @@ class _MyProducePageState extends State<MyProducePage> {
       builder: (_) => const PostLotDialog(),
     );
     if (lot != null && mounted) {
+      // No pending-review gate (product decision 2026-12-16): publish the
+      // lot immediately — create → submit-for-review → relist. The backend
+      // relist endpoint has no status guard, so a freshly submitted lot
+      // flips straight to `open` (owner-only call; verified live). Admin
+      // still monitors/edits/deletes via moderation after the fact.
+      // Each step is best-effort; the server decides the final status.
+      final newId = strOf(lot, ['id', 'lotId']);
+      var published = false;
+      if (newId.isNotEmpty) {
+        try {
+          await ApiService.submitSellProduceLotForReview(newId);
+          final updated = await ApiService.relistSellProduceLot(newId);
+          published = strOf(updated, ['status']).toLowerCase() == 'open';
+        } catch (_) {
+          // Non-fatal: the lot is saved; the farmer can publish it from
+          // the card's Publish action.
+        }
+      }
       // Server is the single source of truth — reload instead of inserting
       // locally, so a later refresh can't show the same lot twice
       // (2026-12-15 "stored twice" report; the loader also dedupes by id).
@@ -88,11 +106,17 @@ class _MyProducePageState extends State<MyProducePage> {
       if (!mounted) return;
       farmerToast(
         context,
-        _t(
-          en: 'Produce lot posted — buyers can contact you now.',
-          hi: 'फसल लॉट पोस्ट हुआ — खरीदार अब आपसे संपर्क कर सकते हैं।',
-          mr: 'शेतमाल लॉट पोस्ट झाला — खरेदीदार आता तुमच्याशी संपर्क करू शकतात.',
-        ),
+        published
+            ? _t(
+                en: 'Produce lot published — it is now visible to buyers in Find Produce.',
+                hi: 'फसल लॉट प्रकाशित — अब यह खरीदारों को Find Produce में दिखेगा।',
+                mr: 'शेतमाल लॉट प्रकाशित — आता तो खरेदीदारांना Find Produce मध्ये दिसेल.',
+              )
+            : _t(
+                en: 'Produce lot saved — tap "Publish" on the card to make it visible to buyers.',
+                hi: 'फसल लॉट सहेजा गया — खरीदारों को दिखाने के लिए कार्ड पर "Publish" दबाएँ।',
+                mr: 'शेतमाल लॉट जतन झाला — खरेदीदारांना दाखवण्यासाठी कार्डवरील "Publish" दाबा.',
+              ),
         const Color(0xFFC2410C),
       );
     }
@@ -292,24 +316,69 @@ class _MyProducePageState extends State<MyProducePage> {
                             ],
                           ),
                         ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFDCFCE7),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            strOf(lot, ['status'], 'Active'),
-                            style: GoogleFonts.inter(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: const Color(0xFF15803D),
+                        Builder(builder: (_) {
+                          final badge = _lotStatusBadge(strOf(lot, ['status'], 'draft'));
+                          return Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: badge.$2,
+                              borderRadius: BorderRadius.circular(8),
                             ),
-                          ),
-                        ),
+                            child: Text(
+                              badge.$1,
+                              style: GoogleFonts.inter(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: badge.$3,
+                              ),
+                            ),
+                          );
+                        }),
                       ],
                     ),
                     const Divider(height: 16, color: Color(0xFFF1F5F9)),
+                    if (strOf(lot, ['status'], '').toLowerCase() == 'pending_review')
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(Icons.hourglass_top_rounded, size: 13, color: Color(0xFFB45309)),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                _t(
+                                  en: 'Under review — tap Publish below to make it visible to buyers.',
+                                  hi: 'समीक्षाधीन — खरीदारों को दिखाने के लिए नीचे Publish दबाएँ।',
+                                  mr: 'तपासणी सुरू आहे — खरेदीदारांना दाखवण्यासाठी खालील Publish दाबा.',
+                                ),
+                                style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFFB45309)),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (strOf(lot, ['status'], '').toLowerCase() == 'pending_review')
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: OutlinedButton.icon(
+                            onPressed: _busyId == strOf(lot, ['id', 'lotId'])
+                                ? null
+                                : () => _publishLot(lot),
+                            icon: const Icon(Icons.public_rounded, size: 14),
+                            label: Text(_t(en: 'Publish', hi: 'प्रकाशित करें', mr: 'प्रकाशित करा')),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: const Color(0xFF15803D),
+                              side: const BorderSide(color: Color(0xFFA7F3D0)),
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                              textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                            ),
+                          ),
+                        ),
+                      ),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -396,6 +465,46 @@ class _MyProducePageState extends State<MyProducePage> {
                       ),
                     ],
                     const SizedBox(height: 8),
+                    if (['draft', 'rejected'].contains(strOf(lot, ['status'], 'draft').toLowerCase()))
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton.icon(
+                          onPressed: _busyId == strOf(lot, ['id', 'lotId'])
+                              ? null
+                              : () => _submitLotForReview(lot),
+                          icon: const Icon(Icons.verified_rounded, size: 14),
+                          label: Text(_t(en: 'Submit Review', hi: 'समीक्षा हेतु भेजें', mr: 'तपासणीस पाठवा')),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFFB45309),
+                            side: const BorderSide(color: Color(0xFFFCD34D)),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                            textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                          ),
+                        ),
+                      ),
+                    if (['draft', 'rejected'].contains(strOf(lot, ['status'], 'draft').toLowerCase()))
+                      const SizedBox(height: 6),
+                    if (strOf(lot, ['status'], '').toLowerCase() == 'taken_down')
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton.icon(
+                          onPressed: _busyId == strOf(lot, ['id', 'lotId'])
+                              ? null
+                              : () => _relistLot(lot),
+                          icon: const Icon(Icons.replay_rounded, size: 14),
+                          label: Text(_t(en: 'Relist', hi: 'पुनः सूचीबद्ध करें', mr: 'पुन्हा सूचीबद्ध करा')),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFFC2410C),
+                            side: const BorderSide(color: Color(0xFFFDBA74)),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                            textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                          ),
+                        ),
+                      ),
+                    if (strOf(lot, ['status'], '').toLowerCase() == 'taken_down')
+                      const SizedBox(height: 6),
                     Align(
                       alignment: Alignment.centerLeft,
                       child: widget.pickForTransport
@@ -453,6 +562,164 @@ class _MyProducePageState extends State<MyProducePage> {
         ),
       ),
     );
+  }
+
+  /// Lot lifecycle badge (web ProduceLotsView parity) — buyers only see
+  /// "open" lots; drafts must be submitted for review + approved.
+  (String, Color, Color) _lotStatusBadge(String raw) {
+    final s = raw.toLowerCase();
+    if (s == 'open' || s == 'active' || s == 'live') {
+      return (
+        _t(en: 'Open', hi: 'खुला', mr: 'खुले'),
+        const Color(0xFFDCFCE7),
+        const Color(0xFF15803D),
+      );
+    }
+    if (s == 'pending_review' || s == 'in_review' || s == 'pending') {
+      return (
+        _t(en: 'In review', hi: 'समीक्षा में', mr: 'तपासणीत'),
+        const Color(0xFFFEF3C7),
+        const Color(0xFFB45309),
+      );
+    }
+    if (s == 'rejected') {
+      return (
+        _t(en: 'Rejected', hi: 'अस्वीकृत', mr: 'नाकारले'),
+        const Color(0xFFFEE2E2),
+        const Color(0xFFB91C1C),
+      );
+    }
+    if (s == 'sold') {
+      return (
+        _t(en: 'Sold', hi: 'बिका', mr: 'विकले'),
+        const Color(0xFFE0F2FE),
+        const Color(0xFF0369A1),
+      );
+    }
+    if (s == 'taken_down' || s == 'taken down') {
+      return (
+        _t(en: 'Taken down', hi: 'हटाया गया', mr: 'काढून टाकले'),
+        const Color(0xFFFEE2E2),
+        const Color(0xFF991B1B),
+      );
+    }
+    if (s == 'draft' || s.isEmpty) {
+      return (
+        _t(en: 'Draft', hi: 'मसौदा', mr: 'मसुदा'),
+        const Color(0xFFF1F5F9),
+        const Color(0xFF64748B),
+      );
+    }
+    return (raw, const Color(0xFFF1F5F9), const Color(0xFF64748B));
+  }
+
+  Future<void> _submitLotForReview(Map<String, dynamic> lot) async {
+    final id = strOf(lot, ['id', 'lotId']);
+    if (id.isEmpty) return;
+    setState(() => _busyId = id);
+    try {
+      await ApiService.submitSellProduceLotForReview(id);
+      if (!mounted) return;
+      farmerToast(
+        context,
+        _t(
+          en: 'Lot sent for review — buyers see it once approved.',
+          hi: 'लॉट समीक्षा के लिए भेजा गया — अनुमोदन के बाद खरीदार देख सकेंगे।',
+          mr: 'लॉट तपासणीस पाठवला — मंजुरीनंतर खरेदीदार पाहू शकतील.',
+        ),
+        const Color(0xFFC2410C),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      farmerToast(context, e.message, Colors.red.shade700);
+    } catch (_) {
+      if (!mounted) return;
+      farmerToast(
+        context,
+        _t(en: 'Could not submit for review — please try again.', hi: 'समीक्षा के लिए नहीं भेजा जा सका — फिर प्रयास करें।', mr: 'तपासणीस पाठवता आले नाही — पुन्हा प्रयत्न करा.'),
+        Colors.red.shade700,
+      );
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
+    await _loadLots();
+  }
+
+  /// Publish a pending_review lot (owner-only relist — no admin step; the
+  /// product decision is that farmer posts go straight to buyers, with the
+  /// admin monitoring/editing/deleting afterwards).
+  Future<void> _publishLot(Map<String, dynamic> lot) async {
+    final id = strOf(lot, ['id', 'lotId']);
+    if (id.isEmpty) return;
+    setState(() => _busyId = id);
+    try {
+      final updated = await ApiService.relistSellProduceLot(id);
+      if (!mounted) return;
+      final ok = strOf(updated, ['status'], '').toLowerCase() == 'open';
+      farmerToast(
+        context,
+        ok
+            ? _t(
+                en: 'Lot published — visible to buyers in Find Produce now.',
+                hi: 'लॉट प्रकाशित — अब खरीदारों को Find Produce में दिख रहा है।',
+                mr: 'लॉट प्रकाशित — आता खरेदीदारांना Find Produce मध्ये दिसत आहे.',
+              )
+            : _t(
+                en: 'Lot updated — server status: ${strOf(updated, ['status'], 'unknown')}.',
+                hi: 'लॉट अपडेट हुआ — सर्वर स्थिति: ${strOf(updated, ['status'], 'unknown')}.',
+                mr: 'लॉट अपडेट झाला — सर्वर स्थिती: ${strOf(updated, ['status'], 'unknown')}.',
+              ),
+        ok ? const Color(0xFFC2410C) : Colors.red.shade700,
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      farmerToast(context, e.message, Colors.red.shade700);
+    } catch (_) {
+      if (!mounted) return;
+      farmerToast(
+        context,
+        _t(en: 'Could not publish — please try again.', hi: 'प्रकाशित नहीं हो सका — फिर प्रयास करें।', mr: 'प्रकाशित होऊ शकले नाही — पुन्हा प्रयत्न करा.'),
+        Colors.red.shade700,
+      );
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
+    await _loadLots();
+  }
+
+  /// Relist a taken-down lot (owner-only recovery — `taken_down` is
+  /// terminal for admin moderation; the server picks the new status).
+  Future<void> _relistLot(Map<String, dynamic> lot) async {
+    final id = strOf(lot, ['id', 'lotId']);
+    if (id.isEmpty) return;
+    setState(() => _busyId = id);
+    try {
+      final updated = await ApiService.relistSellProduceLot(id);
+      if (!mounted) return;
+      final newStatus = strOf(updated, ['status'], '');
+      farmerToast(
+        context,
+        _t(
+          en: 'Lot relisted${newStatus.isNotEmpty ? ' (now $newStatus)' : ''} — buyers see it once it is open.',
+          hi: 'लॉट पुनः सूचीबद्ध हुआ${newStatus.isNotEmpty ? ' (अब $newStatus)' : ''} — खुला होने पर खरीदार देख सकेंगे।',
+          mr: 'लॉट पुन्हा सूचीबद्ध झाला${newStatus.isNotEmpty ? ' (आता $newStatus)' : ''} — खुले की खरेदीदार पाहू शकतील.',
+        ),
+        const Color(0xFFC2410C),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      farmerToast(context, e.message, Colors.red.shade700);
+    } catch (_) {
+      if (!mounted) return;
+      farmerToast(
+        context,
+        _t(en: 'Could not relist — please try again.', hi: 'पुनः सूचीबद्ध नहीं हो सका — फिर प्रयास करें।', mr: 'पुन्हा सूचीबद्ध होऊ शकले नाही — पुन्हा प्रयत्न करा.'),
+        Colors.red.shade700,
+      );
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
+    await _loadLots();
   }
 
   // ------------------------------ Buyer Leads ------------------------------

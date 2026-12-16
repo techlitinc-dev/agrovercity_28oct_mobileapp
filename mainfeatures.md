@@ -83,8 +83,8 @@ These are the personas a user can select at registration and switch between in t
 - **AI Crop Plan** — AI-based crop planning
 - **AI Doctor** — AI crop doctor
 - **Rent Machinery** — equipment rental browsing/booking
-- **My Produce** — produce lots management (cards show the stored photo + full details; no duplicate entries)
-- **Vyapari Requirements** — buyer demands board (incl. industrial applications tab)
+- **My Produce** — produce lots management (cards show the stored photo + full details; no duplicate entries; the list reads the farmer's **own** lots from `GET /v1/market/lots` — not the buyer browse feed — 2026-12-16; **publish-on-post**: create → auto submit-for-review → auto relist, so a posted lot is `open` and visible to buyers immediately — no pending-review gate; the admin only monitors/edits/deletes afterwards; `pending_review` cards carry a one-tap **Publish** fallback (never on rejected), `taken_down` cards carry **Relist** — 2026-12-16)
+- **Vyapari Requirements** — buyer demands board (incl. industrial applications tab; Apply-to-Supply sends the server contract: supply-basis enum `farmGate|buyerCollection|deliveryToBuyer` + required supply date — fixes the 422 "request validation failed", 2026-12-16)
 - **Rent Land** — farmland leasing browse
 - **My Connections** — trade connections
 - **Mandi Prices** — market rates

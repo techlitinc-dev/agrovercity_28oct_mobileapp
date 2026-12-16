@@ -3125,6 +3125,58 @@ class ApiService {
     }
   }
 
+  /// Send a draft/rejected lot into the admin review queue — web
+  /// `lots.submitForReview` (POST /v1/market/lots/{id}/submit-for-review).
+  /// Lots only reach the buyer browse feed after moderation approves them
+  /// (status becomes "open"); a created lot stays a draft until submitted,
+  /// which is why buyers never saw app-posted lots (2026-12-16 lifecycle
+  /// fix — the app now submits automatically right after posting).
+  static Future<Map<String, dynamic>> submitSellProduceLotForReview(String lotId) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/v1/market/lots/$lotId/submit-for-review'),
+        headers: {..._headers, 'Authorization': 'Bearer $token'},
+      ).timeout(const Duration(seconds: 12));
+      final data = jsonDecode(res.body);
+      if ((res.statusCode == 200 || res.statusCode == 201) && data is Map) {
+        final lot = data['lot'] is Map ? data['lot'] : data;
+        return Map<String, dynamic>.from(lot as Map);
+      }
+      throw _parseError(data, res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException('Could not submit the lot for review — please try again');
+    }
+  }
+
+  /// Owner-only recovery for a taken-down lot — web `lots.relist`
+  /// (POST /v1/market/lots/{id}/relist). `taken_down` is terminal for admin
+  /// moderation (409 LOT_NOT_MODERATABLE), so relist is the only way back
+  /// to the market; the server decides the new status (draft/pending).
+  static Future<Map<String, dynamic>> relistSellProduceLot(String lotId) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/v1/market/lots/$lotId/relist'),
+        headers: {..._headers, 'Authorization': 'Bearer $token'},
+      ).timeout(const Duration(seconds: 12));
+      final data = jsonDecode(res.body);
+      if ((res.statusCode == 200 || res.statusCode == 201) && data is Map) {
+        final lot = data['lot'] is Map ? data['lot'] : data;
+        return Map<String, dynamic>.from(lot as Map);
+      }
+      throw _parseError(data, res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException('Could not relist the lot — please try again');
+    }
+  }
+
   // ==========================================
   // FARMER MODULE — RENT MACHINERY (docs/02)
   // ==========================================
