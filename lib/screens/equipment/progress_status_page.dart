@@ -11,6 +11,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
+import '../../utils/location_helper.dart';
 import '../chat/chat_thread_page.dart';
 import '../farmer/farmer_page_common.dart';
 
@@ -742,12 +743,31 @@ class _EquipmentProgressStatusPageState extends State<EquipmentProgressStatusPag
   }
 
   Future<void> _doCheckIn(String bookingId) async {
-    // The machine's location is taken from the device's last known position
-    // when available; the demo fallback pins Nashik APMC.
+    // Real device position is required — the server rejects a check-in
+    // without coordinates (422), and a hardcoded fallback used to write fake
+    // "Nashik APMC" rows into the database (removed 2026-12-17). When the
+    // position is unavailable the check-in is blocked with an actionable
+    // message instead of sending fabricated data.
     setState(() => _busyId = bookingId);
+    final pos = await getDevicePosition();
+    if (pos == null) {
+      setState(() => _busyId = null);
+      if (mounted) {
+        farmerToast(
+          context,
+          trLang(
+            widget.lang,
+            'Check-in needs your location: ${locationFailureReason ?? 'unavailable'}.',
+            'चेक-इन के लिए आपका स्थान चाहिए: ${locationFailureReason ?? 'उपलब्ध नहीं'}।',
+            'चेक-इनसाठी तुमचे स्थान आवश्यक आहे: ${locationFailureReason ?? 'उपलब्ध नाही'}.',
+          ),
+          Colors.red.shade700,
+        );
+      }
+      return;
+    }
     try {
-      await ApiService.equipmentCheckIn(bookingId, 19.9975, 73.7898,
-          label: 'Nashik APMC');
+      await ApiService.equipmentCheckIn(bookingId, pos.latitude, pos.longitude);
       if (mounted) {
         farmerToast(
           context,

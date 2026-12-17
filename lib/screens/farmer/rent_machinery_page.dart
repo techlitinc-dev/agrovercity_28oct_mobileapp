@@ -62,7 +62,6 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
   List<Map<String, dynamic>> _machines = [];
   List<Map<String, dynamic>> _bookings = [];
   List<Map<String, dynamic>> _demandPosts = [];
-  bool _usingSample = false;
   String _typeFilter = '';
   String _operatorFilter = '';
   final TextEditingController _searchCtrl = TextEditingController();
@@ -73,53 +72,6 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
   String _reqTab = 'all';
 
   static const _typeOptions = ['Tractor', 'Harvester', 'Rotavator', 'Sprayer', 'Seed Drill', 'Thresher'];
-
-  static final List<Map<String, dynamic>> _sampleMachines = [
-    {
-      'id': 'demo_eq_1',
-      'name': 'Mahindra 575 DI Tractor',
-      'type': 'Tractor',
-      'capacity': '45 HP • With Operator',
-      'district': 'Nashik',
-      'location': 'Dindori, Nashik',
-      'hourlyRate': 850,
-      'perAcreRate': 1400,
-      'ownerVerified': true,
-    },
-    {
-      'id': 'demo_eq_2',
-      'name': 'John Deere 5310 Harvester',
-      'type': 'Harvester',
-      'capacity': '50 HP • Combine',
-      'district': 'Nashik',
-      'location': 'Kalwan, Nashik',
-      'hourlyRate': 2200,
-      'perAcreRate': 3200,
-      'ownerVerified': true,
-    },
-    {
-      'id': 'demo_eq_3',
-      'name': 'Shaktiman Rotavator 6ft',
-      'type': 'Rotavator',
-      'capacity': '6 ft • 48 blades',
-      'district': 'Pune',
-      'location': 'Junnar, Pune',
-      'hourlyRate': 600,
-      'perAcreRate': 950,
-      'ownerVerified': false,
-    },
-    {
-      'id': 'demo_eq_4',
-      'name': 'Battery Sprayer 16L (Drone assist)',
-      'type': 'Sprayer',
-      'capacity': '16 L • 8 acres/day',
-      'district': 'Nashik',
-      'location': 'Ojhar, Nashik',
-      'hourlyRate': 350,
-      'perAcreRate': 420,
-      'ownerVerified': true,
-    },
-  ];
 
   @override
   void initState() {
@@ -155,8 +107,9 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
     if (!mounted) return;
     final machines = results[0];
     setState(() {
-      _usingSample = machines.isEmpty;
-      _machines = machines.isEmpty ? _sampleMachines : machines;
+      // No sample board (2026-12-17) — an empty live board renders the
+      // honest empty state below instead of fabricated demo machines.
+      _machines = machines;
       _bookings = [..._localEquipmentBookings, ...results[1]];
       _demandPosts = results[2];
       _loading = false;
@@ -200,7 +153,8 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
   }
 
   void _showPostRequestDialog() {
-    final typeCtrl = TextEditingController(text: 'Tractor');
+    // Empty by default (2026-12-17) — no demo machine type gets submitted.
+    final typeCtrl = TextEditingController();
     final acresCtrl = TextEditingController();
     final villageCtrl = TextEditingController();
     final budgetCtrl = TextEditingController();
@@ -230,7 +184,13 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
                   style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
                 ),
                 const SizedBox(height: 12),
-                TextField(controller: typeCtrl, decoration: farmerInputDeco(trLang(widget.lang, 'Machine Type', 'मशीन प्रकार', 'यंत्र प्रकार'))),
+                TextField(
+                  controller: typeCtrl,
+                  decoration: farmerInputDeco(
+                    trLang(widget.lang, 'Machine Type', 'मशीन प्रकार', 'यंत्र प्रकार'),
+                    hint: trLang(widget.lang, 'e.g. Tractor, Rotavator', 'जैसे ट्रैक्टर, रोटावेटर', 'उदा. ट्रॅक्टर, रोटाव्हेटर'),
+                  ),
+                ),
                 const SizedBox(height: 10),
                 Row(
                   children: [
@@ -328,30 +288,259 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
     );
   }
 
+  /// Owner quotes on one of my requests — the server embeds the quotes in
+  /// the /mine post row (live-verified 2026-12-17: {ownerName, rateRupees,
+  /// message, availableFrom/To, status}); the standalone
+  /// /v1/equipment/demand-posts/{id}/quotes route 405s, so this sheet reads
+  /// the embedded list. Fields absent from the payload render as "—".
+  void _showQuotesSheet(Map<String, dynamic> post) {
+    final raw = post['quotes'];
+    final quotes = raw is List
+        ? raw.map((e) => Map<String, dynamic>.from(e as Map)).toList()
+        : <Map<String, dynamic>>[];
+    final machine = strOf(post, ['machineType', 'type'], 'Equipment');
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 24),
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFD1FAE5),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(Icons.request_quote_rounded, color: Color(0xFF047857), size: 20),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          trLang(widget.lang, 'Owner Quotes', 'मालिक के कोटेशन', 'मालकांचे कोटेशन'),
+                          style: GoogleFonts.inter(fontSize: 14.5, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
+                        ),
+                        Text(
+                          '$machine · ${quotes.length} ${trLang(widget.lang, 'quotes', 'कोटेशन', 'कोटेशन')}',
+                          style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    icon: const Icon(Icons.close_rounded, size: 20, color: Color(0xFF64748B)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              if (quotes.isEmpty)
+                farmerEmptyState(
+                  Icons.request_quote_rounded,
+                  trLang(widget.lang, 'No quotes yet', 'अभी कोई कोटेशन नहीं', 'अजून कोटेशन नाही'),
+                  trLang(
+                    widget.lang,
+                    'Owners near you will quote your request soon.',
+                    'आपके आस-पास के मालिक जल्द ही कोटेशन भेजेंगे।',
+                    'तुमच्या जवळचे मालक लवकरच कोटेशन पाठवतील.',
+                  ),
+                  const Color(0xFF047857),
+                )
+              else
+                ...quotes.map((q) {
+                  final rate = q['rateRupees'];
+                  final owner = strOf(q, ['ownerName', 'owner', 'ownerId'], '—');
+                  final msg = strOf(q, ['message']);
+                  final from = strOf(q, ['availableFrom']);
+                  final to = strOf(q, ['availableTo']);
+                  final status = strOf(q, ['status'], 'open');
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF0FDF4),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFA7F3D0)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                owner,
+                                style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            farmerStatusChip(status.toUpperCase(), const Color(0xFF047857)),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            if (rate is num)
+                              Text(
+                                '₹${rate.round()}/${trLang(widget.lang, 'hr', 'घं.', 'तास')}',
+                                style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w900, color: const Color(0xFF047857)),
+                              ),
+                            if (rate is num && (from.isNotEmpty || to.isNotEmpty)) ...[
+                              const SizedBox(width: 8),
+                              Text('·', style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF94A3B8))),
+                              const SizedBox(width: 8),
+                            ],
+                            if (from.isNotEmpty || to.isNotEmpty)
+                              Expanded(
+                                child: Text(
+                                  '${from.isNotEmpty ? from : '—'} → ${to.isNotEmpty ? to : '—'}',
+                                  style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                          ],
+                        ),
+                        if (msg.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            msg,
+                            style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF334155)),
+                          ),
+                        ],
+                      ],
+                    ),
+                  );
+                }),
+              const SizedBox(height: 4),
+              Text(
+                trLang(
+                  widget.lang,
+                  'Contact the owner directly to accept a quote — phone numbers are shared once you connect.',
+                  'कोटेशन स्वीकारने के लिए मालिक से सीधे संपर्क करें — जुड़ने पर फोन नंबर साझा होते हैं।',
+                  'कोटेशन स्वीकारण्यासाठी मालकाशी थेट संपर्क करा — जोडल्यावर फोन नंबर शेअर होतात.',
+                ),
+                style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF94A3B8)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Web booking form parity — the website `Request <machine>` sheet
+  /// (live-verified 2026-12-17 against /v1/equipment/{id}/slots?date=):
+  /// indicative-rate note, Required Date picker driving the server's
+  /// time-window slots (slotName + ₹priceRupees + availability), Work Type,
+  /// Work Quantity + Unit, Farm Location, Notes and the verbatim disclaimer
+  /// terms → POST /v1/equipment/slots/{slotId}/book (the server persists
+  /// workQuantity/workUnit on the booking). The old hours/Get-Quote flow and
+  /// the waitlist fallback were removed — the waitlist was a write-only
+  /// black hole (no read endpoint; 404 when fed a machine id), which is why
+  /// "pending" requests vanished and owners never saw them.
   Future<void> _openMachineDetail(Map<String, dynamic> machine) async {
     final id = strOf(machine, ['id', '_id']);
-    final isDemo = id.startsWith('demo_');
-    final slots = isDemo ? <Map<String, dynamic>>[] : await ApiService.getEquipmentSlots(id);
-    if (!mounted) return;
+    final machineName = strOf(machine, ['name', 'title'], 'Equipment');
+
+    var requiredDate = DateTime.now();
+    var slots = <Map<String, dynamic>>[];
+    var slotsLoading = true;
+    String? slotsError;
+    String? selectedSlotId;
 
     final nameCtrl = TextEditingController();
     final locationCtrl = TextEditingController();
-    final hoursCtrl = TextEditingController(text: '2');
-    Map<String, dynamic>? quote;
-    String? selectedSlotId;
-    var booking = false;
+    final workTypeCtrl = TextEditingController();
+    final qtyCtrl = TextEditingController();
+    final notesCtrl = TextEditingController();
+    String unit = 'acres';
+    var terms = false;
+    var sending = false;
 
     final user = await StorageService.getUser();
     nameCtrl.text = user?.name ?? '';
     locationCtrl.text = [user?.village, user?.district].where((e) => (e ?? '').isNotEmpty).join(', ');
     if (!mounted) return;
 
+    Future<void> loadSlots(StateSetter setSheet) async {
+      setSheet(() {
+        slotsLoading = true;
+        slotsError = null;
+        selectedSlotId = null;
+      });
+      try {
+        final rows = await ApiService.getEquipmentSlots(
+          id,
+          date: requiredDate.toIso8601String().substring(0, 10),
+        );
+        if (!mounted) return;
+        setSheet(() {
+          slots = rows;
+          slotsLoading = false;
+        });
+      } catch (e) {
+        if (!mounted) return;
+        setSheet(() {
+          slotsLoading = false;
+          slotsError = e is ApiException ? e.message : 'Could not load time windows — please try again.';
+        });
+      }
+    }
+
+    try {
+      slots = await ApiService.getEquipmentSlots(
+        id,
+        date: requiredDate.toIso8601String().substring(0, 10),
+      );
+      slotsLoading = false;
+    } catch (_) {
+      slotsLoading = false;
+      slotsError = 'Could not load time windows — please try again.';
+    }
+    if (!mounted) return;
+
+    Future<void> pickDate(StateSetter setSheet) async {
+      final d = await showDatePicker(
+        context: context,
+        initialDate: requiredDate,
+        firstDate: DateTime.now(),
+        lastDate: DateTime.now().add(const Duration(days: 30)),
+      );
+      if (d != null) {
+        requiredDate = d;
+        await loadSlots(setSheet);
+      }
+    }
+
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) => Container(
+        builder: (ctx, setSheet) {
+          final qty = double.tryParse(qtyCtrl.text.trim()) ?? 0;
+          final valid = selectedSlotId != null &&
+              workTypeCtrl.text.trim().isNotEmpty &&
+              qty > 0 &&
+              locationCtrl.text.trim().isNotEmpty &&
+              terms;
+          return Container(
           decoration: const BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -379,11 +568,11 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            strOf(machine, ['name', 'title'], 'Farm Machinery'),
+                            '${trLang(widget.lang, 'Request', 'अनुरोध', 'विनंती')} $machineName',
                             style: GoogleFonts.inter(fontSize: 14.5, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
                           ),
                           Text(
-                            '${strOf(machine, ['type'], 'Machine')} • ${strOf(machine, ['location', 'district'], 'Maharashtra')}',
+                            '${strOf(machine, ['type'], 'Machine')} • ${strOf(machine, ['location', 'district'], '—')}',
                             style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
                           ),
                         ],
@@ -394,206 +583,327 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
                 ),
                 const Divider(height: 20),
 
-                // Slots
+                // Website verbatim — indicative rate disclaimer.
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFFBEB),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFFDE68A)),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.info_outline_rounded, size: 14, color: Color(0xFFB45309)),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          trLang(
+                            widget.lang,
+                            'The listed rate is indicative — fuel, travel, minimums and the actual quantity are agreed directly with the owner.',
+                            'सूचीबद्ध दर सांकेतिक है — ईंधन, यात्रा, न्यूनतम और वास्तविक मात्रा की सहमति सीधे मालिक से होती है।',
+                            'सूचीबद्ध दर सांकेतिक आहे — इंधन, प्रवास, किमान आणि वास्तविक प्रमाणाबाबत थेट मालकाशी समझती होते.',
+                          ),
+                          style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF92400E)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // Required Date — drives the server slot windows.
+                InkWell(
+                  onTap: () => pickDate(setSheet),
+                  borderRadius: BorderRadius.circular(10),
+                  child: InputDecorator(
+                    decoration: farmerInputDeco(
+                      trLang(widget.lang, 'Required Date *', 'आवश्यक तारीख *', 'आवश्यक तारीख *'),
+                      icon: Icons.calendar_month_rounded,
+                    ),
+                    child: Text(
+                      '${requiredDate.day.toString().padLeft(2, '0')}/${requiredDate.month.toString().padLeft(2, '0')}/${requiredDate.year}',
+                      style: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFF0F172A)),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+
                 Text(
-                  trLang(widget.lang, 'Available Slots', 'उपलब्ध स्लॉट', 'उपलब्ध स्लॉट'),
+                  trLang(widget.lang, 'Preferred Time Window *', 'पसंदीदा समय सीमा *', 'पसंदीदा वेळ खिडकी *'),
                   style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.bold, color: const Color(0xFF334155)),
                 ),
                 const SizedBox(height: 8),
-                if (slots.isEmpty)
+                if (slotsLoading)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Center(child: CircularProgressIndicator(color: _accent)),
+                  )
+                else if (slotsError != null)
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF2F2),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFFECACA)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(slotsError!, style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF991B1B))),
+                        TextButton(
+                          onPressed: () => loadSlots(setSheet),
+                          child: Text(trLang(widget.lang, 'Retry', 'पुनः प्रयास', 'पुन्हा प्रयत्न')),
+                        ),
+                      ],
+                    ),
+                  )
+                else if (slots.isEmpty)
                   Text(
                     trLang(
                       widget.lang,
-                      'No open slots published — owner confirms timing on booking.',
-                      'कोई स्लॉट उपलब्ध नहीं — बुकिंग पर मालिक समय तय करेगा।',
-                      'स्लॉट उपलब्ध नाहीत — बुकिंगवर मालक वेळ ठरवेल.',
+                      'No time windows for this date — try another date.',
+                      'इस तारीख के लिए कोई समय सीमा नहीं — दूरी तारीख आज़माएं।',
+                      'या तारखेसाठी वेळ खिडकी नाही — दुसरी तारीख वापरून पहा.',
                     ),
                     style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF94A3B8)),
                   )
                 else
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: slots.map((slot) {
-                      final slotId = strOf(slot, ['id', '_id']);
-                      final label = '${strOf(slot, ['date'], '')} ${strOf(slot, ['startTime', 'start'], '')}'.trim();
-                      final full = (strOf(slot, ['status'], 'open')).toLowerCase() != 'open';
-                      final selected = selectedSlotId == slotId;
-                      return GestureDetector(
-                        onTap: full
-                            ? null
-                            : () => setSheet(() => selectedSlotId = selected ? null : slotId),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                          decoration: BoxDecoration(
-                            color: selected ? _accent : (full ? const Color(0xFFF1F5F9) : Colors.white),
-                            borderRadius: BorderRadius.circular(9),
-                            border: Border.all(color: selected ? _accent : const Color(0xFFCBD5E1)),
-                          ),
-                          child: Text(
-                            full ? '$label • Full' : label,
-                            style: GoogleFonts.inter(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.bold,
-                              color: selected ? Colors.white : (full ? const Color(0xFF94A3B8) : const Color(0xFF334155)),
+                  ...slots.map((slot) {
+                    final slotId = strOf(slot, ['id', '_id']);
+                    final name = strOf(slot, ['slotName'], '—');
+                    final price = numOf(slot, ['priceRupees', 'price']);
+                    final task = strOf(slot, ['recommendedTask']);
+                    final status = strOf(slot, ['status'], 'available').toLowerCase();
+                    final open = status == 'available' || status == 'open';
+                    final selected = selectedSlotId == slotId;
+                    return GestureDetector(
+                      onTap: open
+                          ? () => setSheet(() => selectedSlotId = selected ? null : slotId)
+                          : null,
+                      child: Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? _accent.withValues(alpha: 0.12)
+                              : (open ? Colors.white : const Color(0xFFF1F5F9)),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: selected ? _accent : const Color(0xFFCBD5E1)),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              selected ? Icons.check_circle_rounded : Icons.schedule_rounded,
+                              size: 16,
+                              color: selected ? _accent : (open ? const Color(0xFF64748B) : const Color(0xFF94A3B8)),
                             ),
-                          ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    name,
+                                    style: GoogleFonts.inter(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                      color: open ? const Color(0xFF0F172A) : const Color(0xFF94A3B8),
+                                    ),
+                                  ),
+                                  if (task.isNotEmpty)
+                                    Text(
+                                      task,
+                                      style: GoogleFonts.inter(fontSize: 9.5, color: const Color(0xFF94A3B8)),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                ],
+                              ),
+                            ),
+                            if (price != null)
+                              Text(
+                                '₹${price.round()}',
+                                style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w900, color: open ? const Color(0xFF0F172A) : const Color(0xFF94A3B8)),
+                              ),
+                            const SizedBox(width: 8),
+                            farmerStatusChip(
+                              open
+                                  ? trLang(widget.lang, 'Available', 'उपलब्ध', 'उपलब्ध')
+                                  : trLang(widget.lang, 'Pending', 'लंबित', 'प्रलंबित'),
+                              open ? const Color(0xFF15803D) : const Color(0xFFB45309),
+                            ),
+                          ],
                         ),
-                      );
-                    }).toList(),
-                  ),
-                const SizedBox(height: 14),
+                      ),
+                    );
+                  }),
+                const SizedBox(height: 6),
 
-                TextField(controller: nameCtrl, decoration: farmerInputDeco(trLang(widget.lang, 'Your Name', 'आपका नाम', 'तुमचे नाव'))),
-                const SizedBox(height: 10),
-                TextField(controller: locationCtrl, decoration: farmerInputDeco(trLang(widget.lang, 'Work Location (Farm)', 'काम की जगह (खेत)', 'कामाची जागा (शेत)'))),
-                const SizedBox(height: 10),
                 TextField(
-                  controller: hoursCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: farmerInputDeco(trLang(widget.lang, 'Hours Needed', 'कितने घंटे', 'किती तास')),
-                ),
-                const SizedBox(height: 12),
-
-                if (quote != null)
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF5F3FF),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFFDDD6FE)),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          trLang(widget.lang, 'Estimated Quote', 'अनुमानित राशि', 'अंदाजे रक्कम'),
-                          style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.bold, color: const Color(0xFF5B21B6)),
-                        ),
-                        Text(
-                          _quoteText(quote!),
-                          style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w800, color: const Color(0xFF5B21B6)),
-                        ),
-                      ],
-                    ),
+                  controller: workTypeCtrl,
+                  onChanged: (_) => setSheet(() {}),
+                  decoration: farmerInputDeco(
+                    trLang(widget.lang, 'Work Type *', 'कार्य प्रकार *', 'कामाचा प्रकार *'),
+                    hint: trLang(widget.lang, 'e.g. Ploughing, spraying', 'जैसे जुताई, छिड़काव', 'उदा. नांगरणी, फवारणी'),
                   ),
-                const SizedBox(height: 12),
-
+                ),
+                const SizedBox(height: 10),
                 Row(
                   children: [
                     Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: booking
-                            ? null
-                            : () async {
-                                final hours = double.tryParse(hoursCtrl.text) ?? 2;
-                                if (isDemo) {
-                                  setSheet(() => quote = {
-                                        'totalRupees': (hours * (_num(machine, ['hourlyRate']) ?? 800)).round(),
-                                        'demo': true,
-                                      });
-                                  return;
-                                }
-                                try {
-                                  final q = await ApiService.getEquipmentQuote(id, hours: hours);
-                                  setSheet(() => quote = q);
-                                } on ApiException catch (e) {
-                                  if (ctx.mounted) farmerToast(ctx, e.message, Colors.red.shade700);
-                                }
-                              },
-                        icon: const Icon(Icons.request_quote_rounded, size: 16),
-                        label: Text(trLang(widget.lang, 'Get Quote', 'कोटेशन पाएं', 'कोटेशन मिळवा')),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: _accent,
-                          side: const BorderSide(color: _accent),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          textStyle: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.bold),
+                      child: TextField(
+                        controller: qtyCtrl,
+                        keyboardType: TextInputType.number,
+                        onChanged: (_) => setSheet(() {}),
+                        decoration: farmerInputDeco(
+                          trLang(widget.lang, 'Work Quantity *', 'कार्य मात्रा *', 'कामाचे प्रमाण *'),
+                          hint: trLang(widget.lang, 'e.g. 1', 'जैसे 1', 'उदा. 1'),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
                     Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: booking
-                            ? null
-                            : () async {
-                                setSheet(() => booking = true);
-                                final map = <String, dynamic>{
-                                  'id': 'eqb_${DateTime.now().millisecondsSinceEpoch}',
-                                  'equipmentName': strOf(machine, ['name', 'title'], 'Farm Machinery'),
-                                  'type': strOf(machine, ['type'], 'Machine'),
-                                  'workLocation': locationCtrl.text,
-                                  'hours': hoursCtrl.text,
-                                  'status': 'Requested',
-                                  'date': DateTime.now().toString().substring(0, 10),
-                                };
-                                if (!isDemo) {
-                                  try {
-                                    if (selectedSlotId != null) {
-                                      final res = await ApiService.bookEquipmentSlot(
-                                        selectedSlotId!,
-                                        farmerName: nameCtrl.text,
-                                        workLocation: locationCtrl.text,
-                                      );
-                                      map['id'] = strOf(res, ['id', '_id'], map['id'] as String);
-                                    } else {
-                                      await ApiService.joinEquipmentWaitlist(id);
-                                      map['status'] = 'Waitlisted';
-                                    }
-                                  } on ApiException catch (e) {
-                                    setSheet(() => booking = false);
-                                    if (ctx.mounted) farmerToast(ctx, e.message, Colors.red.shade700);
-                                    return;
-                                  }
-                                }
-                                _localEquipmentBookings.insert(0, map);
-                                await _load();
-                                if (ctx.mounted) Navigator.pop(ctx);
-                                if (mounted) {
-                                  farmerToast(
-                                    context,
-                                    trLang(widget.lang, 'Booking request sent to owner!', 'बुकिंग अनुरोध मालिक को भेजा गया!', 'बुकिंग विनंती मालकाकडे पाठवली!'),
-                                    _accent,
-                                  );
-                                }
-                              },
-                        icon: booking
-                            ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                            : const Icon(Icons.check_circle_rounded, size: 16),
-                        label: Text(trLang(widget.lang, 'Book Now', 'बुक करें', 'बुक करा')),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: _accent,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          textStyle: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.bold),
-                        ),
+                      child: DropdownButtonFormField<String>(
+                        initialValue: unit,
+                        isDense: true,
+                        isExpanded: true,
+                        decoration: farmerInputDeco(trLang(widget.lang, 'Unit *', 'इकाई *', 'एकक *')),
+                        items: const [
+                          DropdownMenuItem(value: 'acres', child: Text('Acres', style: TextStyle(fontSize: 11))),
+                          DropdownMenuItem(value: 'guntha', child: Text('Guntha', style: TextStyle(fontSize: 11))),
+                          DropdownMenuItem(value: 'bigha', child: Text('Bigha', style: TextStyle(fontSize: 11))),
+                          DropdownMenuItem(value: 'hours', child: Text('Hours', style: TextStyle(fontSize: 11))),
+                        ],
+                        onChanged: (v) => setSheet(() => unit = v ?? 'acres'),
                       ),
                     ),
                   ],
                 ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: locationCtrl,
+                  onChanged: (_) => setSheet(() {}),
+                  decoration: farmerInputDeco(
+                    trLang(widget.lang, 'Farm Location *', 'खेत का स्थान *', 'शेताचे ठिकाण *'),
+                    hint: trLang(widget.lang, 'Village, taluka', 'गांव, तालुका', 'गाव, तालुका'),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: notesCtrl,
+                  maxLines: 2,
+                  decoration: farmerInputDeco(
+                    trLang(widget.lang, 'Notes (optional)', 'टिप्पणी (वैकल्पिक)', 'टीप (ऐच्छिक)'),
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // Website verbatim disclaimer terms.
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: 24,
+                        child: Checkbox(
+                          value: terms,
+                          onChanged: (v) => setSheet(() => terms = v ?? false),
+                          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () => setSheet(() => terms = !terms),
+                          child: Text(
+                            trLang(
+                              widget.lang,
+                              'Agrovercity only connects farmers and equipment owners. Final price, payment, equipment condition, operator arrangements, fuel, equipment transportation, work quality, safety, damage, cancellation, security deposits, and disputes are handled directly between the parties. Agrovercity does not hold payments or guarantee the equipment, operator, work quality, payment, safety, or completion. After acceptance, my contact details will be shared with the other party and their contact details will be shared with me.',
+                              'Agrovercity केवल किसानों और उपकरण मालिकों को जोड़ता है। अंतिम मूल्य, भुगतान, उपकरण की स्थिति, ऑपरेटर व्यवस्था, ईंधन, उपकरण परिवहन, कार्य गुणवत्ता, सुरक्षा, नुकसान, रद्दीकरण, सुरक्षा जमा और विवाद सीधे पार्टियों के बीच तय होते हैं। Agrovercity भुगतान रोकता नहीं है और उपकरण, ऑपरेटर, कार्य गुणवत्ता, भुगतान, सुरक्षा या पूर्णता की गारंटी नहीं देता। स्वीकृति के बाद, मेरा संपर्क विवरण दूसरी पार्टी के साथ साझा किया जाएगा और उनका संपर्क विवरण मेरे साथ साझा किया जाएगा।',
+                              'Agrovercity फक्त शेतकऱ्यांना व यंत्र मालकांना जोडते. अंतिम किंमत, पेमेंट, यंत्राची स्थिती, ऑपरेटर व्यवस्था, इंधन, यंत्र वाहतूक, कामाची गुणवत्ता, सुरक्षा, नुकसान, रद्दीकरण, सुरक्षा ठेव आणि वाद थेट पक्षांमध्ये तयार होतात. Agrovercity पेमेंट ठेवत नाही आणि यंत्र, ऑपरेटर, कामाची गुणवत्ता, पेमेंट, सुरक्षा किंवा पूर्णतेची हमी देत नाही. स्वीकृतीनंतर, माझी संपर्क माहिती दुसऱ्या पक्षासोबत शेअर होईल आणि त्यांची संपर्क माहिती माझ्यासोबत शेअर होईल.',
+                            ),
+                            style: GoogleFonts.inter(fontSize: 9.5, color: const Color(0xFF64748B), height: 1.4),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                ElevatedButton.icon(
+                  onPressed: (!valid || sending)
+                      ? null
+                      : () async {
+                          setSheet(() => sending = true);
+                          try {
+                            await ApiService.bookEquipmentSlot(
+                              selectedSlotId!,
+                              farmerName: nameCtrl.text.trim().isEmpty ? (user?.name ?? '') : nameCtrl.text.trim(),
+                              workLocation: locationCtrl.text.trim(),
+                              workType: workTypeCtrl.text.trim(),
+                              notes: notesCtrl.text.trim(),
+                              workQuantity: qty,
+                              workUnit: unit,
+                            );
+                          } on ApiException catch (e) {
+                            setSheet(() => sending = false);
+                            if (ctx.mounted) farmerToast(ctx, e.message, Colors.red.shade700);
+                            return;
+                          } catch (_) {
+                            setSheet(() => sending = false);
+                            if (ctx.mounted) {
+                              farmerToast(
+                                ctx,
+                                trLang(widget.lang, 'Could not send the request — please try again.', 'अनुरोध नहीं भेजा जा सका — कृपया पुनः प्रयास करें।', 'विनंती पाठवता आली नाही — कृपया पुन्हा प्रयत्न करा.'),
+                                Colors.red.shade700,
+                              );
+                            }
+                            return;
+                          }
+                          await _load();
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          if (mounted) {
+                            farmerToast(
+                              context,
+                              trLang(
+                                widget.lang,
+                                'Request sent to the owner — track it under My Requests.',
+                                'अनुरोध मालिक को भेजा गया — इसे मेरे अनुरोध में देखें।',
+                                'विनंती मालकाकडे पाठवली — ती माझ्या विनंत्यांमध्ये पहा.',
+                              ),
+                              _accent,
+                            );
+                          }
+                        },
+                  icon: sending
+                      ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Icon(Icons.send_rounded, size: 16),
+                  label: Text(
+                    trLang(widget.lang, 'Send Request', 'अनुरोध भेजें', 'विनंती पाठवा'),
+                    style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.bold),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _accent,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                ),
               ],
             ),
           ),
-        ),
+          );
+        },
       ),
     );
-  }
-
-  String _quoteText(Map<String, dynamic> quote) {
-    final rupees = quote['totalRupees'] ?? quote['total'];
-    if (rupees != null) return '₹$rupees';
-    final paisa = quote['totalPaisa'] ?? quote['amountPaisa'];
-    if (paisa is num) return '₹${(paisa / 100).round()}';
-    return '₹—';
-  }
-
-  num? _num(Map<String, dynamic> m, List<String> keys) {
-    for (final k in keys) {
-      final v = m[k];
-      if (v is num) return v;
-      if (v != null) return num.tryParse(v.toString());
-    }
-    return null;
   }
 
   @override
@@ -776,7 +1086,6 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
         ),
         const SizedBox(height: 12),
 
-        if (_usingSample) farmerSampleBanner(widget.lang),
         if (machines.isEmpty)
           farmerEmptyState(
             Icons.agriculture_rounded,
@@ -1020,6 +1329,32 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
                               '${p['quotesCount'] ?? p['quoteCount']} ${trLang(widget.lang, 'quotes received', 'कोटेशन मिले', 'कोटेशन आले')}',
                               style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.bold, color: const Color(0xFF15803D)),
                             ),
+                          // Quotes the owners sent — the server embeds the
+                          // full quotes array in GET /mine (live-verified
+                          // 2026-12-17), so the farmer reads them here; the
+                          // standalone .../quotes route 405s (gapmodule0).
+                          if (p['quotes'] is List && (p['quotes'] as List).isNotEmpty)
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(
+                                onPressed: () => _showQuotesSheet(p),
+                                icon: const Icon(Icons.request_quote_rounded, size: 14, color: Color(0xFF047857)),
+                                label: Text(
+                                  trLang(
+                                    widget.lang,
+                                    'View quotes (${(p['quotes'] as List).length})',
+                                    'कोटेशन देखें (${(p['quotes'] as List).length})',
+                                    'कोटेशन पहा (${(p['quotes'] as List).length})',
+                                  ),
+                                  style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: const Color(0xFF047857)),
+                                ),
+                                style: TextButton.styleFrom(
+                                  padding: EdgeInsets.zero,
+                                  minimumSize: const Size(0, 30),
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -1097,10 +1432,26 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
                   ],
                 ),
                 const SizedBox(height: 6),
+                // Server booking rows (GET /my-bookings, live-verified
+                // 2026-12-17): slotName + price + machineType, then the
+                // work line the owner sees (workType • qty unit).
                 Text(
-                  '${strOf(b, ['type'], '')} • ${trLang(widget.lang, 'Hours', 'घंटे', 'तास')}: ${strOf(b, ['hours'], '—')}',
+                  [
+                    strOf(b, ['slotName']),
+                    if (numOf(b, ['priceRupees']) != null) '₹${numOf(b, ['priceRupees'])!.round()}',
+                    strOf(b, ['machineType', 'type']),
+                  ].where((e) => e.isNotEmpty).join(' • '),
                   style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
                 ),
+                if (strOf(b, ['workType']).isNotEmpty || numOf(b, ['workQuantity']) != null)
+                  Text(
+                    [
+                      strOf(b, ['workType']),
+                      if (numOf(b, ['workQuantity']) != null)
+                        '${numOf(b, ['workQuantity'])} ${strOf(b, ['workUnit'], '')}'.trim(),
+                    ].where((e) => e.isNotEmpty).join(' • '),
+                    style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
+                  ),
                 if (strOf(b, ['workLocation']).isNotEmpty)
                   Text(
                     strOf(b, ['workLocation']),
@@ -1112,13 +1463,26 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
                     alignment: Alignment.centerRight,
                     child: OutlinedButton.icon(
                       onPressed: () async {
-                        final ok = id.startsWith('eqb_') || await ApiService.cancelEquipmentBooking(id);
+                        // Real server bookings must be cancelled on the
+                        // server — the old `id.startsWith('eqb_') || …`
+                        // short-circuit cancelled locally only, so the
+                        // booking reappeared on every refresh (fixed
+                        // 2026-12-17). Only legacy locally-cached rows
+                        // skip the API.
+                        final isLocal = _localEquipmentBookings.any((e) => e['id'] == id);
+                        final ok = isLocal || await ApiService.cancelEquipmentBooking(id);
                         if (ok) {
                           setState(() => b['status'] = 'Cancelled');
                           _localEquipmentBookings.removeWhere((e) => e['id'] == id);
                           if (mounted) {
                             farmerToast(context, trLang(widget.lang, 'Booking cancelled', 'बुकिंग रद्द हुई', 'बुकिंग रद्द झाली'), const Color(0xFFB91C1C));
                           }
+                        } else if (mounted) {
+                          farmerToast(
+                            context,
+                            trLang(widget.lang, 'Could not cancel — please try again.', 'रद्द नहीं हो सका — पुनः प्रयास करें।', 'रद्द होऊ शकले नाही — पुन्हा प्रयत्न करा.'),
+                            Colors.red.shade700,
+                          );
                         }
                       },
                       icon: const Icon(Icons.cancel_outlined, size: 15),

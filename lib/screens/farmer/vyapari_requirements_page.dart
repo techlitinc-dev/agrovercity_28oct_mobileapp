@@ -25,7 +25,6 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
   List<Map<String, dynamic>> _demands = [];
   List<Map<String, dynamic>> _matches = [];
   List<Map<String, dynamic>> _applications = [];
-  bool _usingSample = false;
 
   // Filter toolbar (web BuyerDemandsView parity -> /v1/demands/browse params)
   final TextEditingController _cropCtrl = TextEditingController();
@@ -37,39 +36,6 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
 
   // My Applications status filter (web MyIndustrialApplicationsView parity)
   String _appFilter = 'all';
-
-  static final List<Map<String, dynamic>> _sampleDemands = [
-    {
-      'id': 'demo_d1',
-      'commodity': 'Nashik Red Onion',
-      'quantityQuintals': 120,
-      'targetRate': 2650,
-      'location': 'Nashik APMC, Maharashtra',
-      'supplyType': 'Farm Gate Pickup',
-      'buyer': {'name': 'Shree Ganesh Trading Co.', 'verified': true},
-      'neededBy': 'Within 5 days',
-    },
-    {
-      'id': 'demo_d2',
-      'commodity': 'Kharif Paddy (Basmati)',
-      'quantityQuintals': 200,
-      'targetRate': 3100,
-      'location': 'Malegaon, Nashik',
-      'supplyType': 'Mandi Delivery',
-      'buyer': {'name': 'Agro Foods FPO', 'verified': true},
-      'neededBy': 'This week',
-    },
-    {
-      'id': 'demo_d3',
-      'commodity': 'Tomato (Desi)',
-      'quantityQuintals': 60,
-      'targetRate': 1800,
-      'location': 'Pune Market Yard',
-      'supplyType': 'Cold Chain Preferred',
-      'buyer': {'name': 'FreshBasket Retail', 'verified': false},
-      'neededBy': '2 days',
-    },
-  ];
 
   @override
   void initState() {
@@ -102,15 +68,10 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
     ]);
     if (!mounted) return;
     final demandList = results[0];
-    final filtersActive = _cropCtrl.text.trim().isNotEmpty ||
-        _districtCtrl.text.trim().isNotEmpty ||
-        _supplyType != 'all' ||
-        _minQtyCtrl.text.trim().isNotEmpty ||
-        _maxQtyCtrl.text.trim().isNotEmpty ||
-        _supplyDate != null;
     setState(() {
-      _usingSample = demandList.isEmpty && !filtersActive;
-      _demands = _usingSample ? _sampleDemands : demandList;
+      // No sample board (2026-12-17) — an empty board renders the honest
+      // empty state instead of fabricated demo demands.
+      _demands = demandList;
       _matches = results[1];
       _applications = results[2];
       _loading = false;
@@ -124,7 +85,6 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
   /// as `canRecur`, NOT as supplyBasis.
   void _showApplySheet(Map<String, dynamic> demand) {
     final id = strOf(demand, ['id', '_id']);
-    final isDemo = id.startsWith('demo_');
     final commodity = strOf(demand, ['commodity', 'crop', 'title'], 'Produce');
     final priceCtrl = TextEditingController(
         text: '${demand['targetRate'] ?? demand['targetPrice'] ?? ''}');
@@ -377,15 +337,6 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
                             sending = true;
                             sheetError = null;
                           });
-                          if (isDemo) {
-                            Navigator.pop(ctx);
-                            farmerToast(
-                              context,
-                              trLang(widget.lang, 'Application sent to buyer!', 'आवेदन खरीदार को भेजा गया!', 'अर्ज खरेदीदाराकडे पाठवला!'),
-                              _accent,
-                            );
-                            return;
-                          }
                           try {
                             await ApiService.applyToDemand(
                               demandId: id,
@@ -464,9 +415,9 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
             child: _loading
                 ? const Center(child: CircularProgressIndicator(color: _accent))
                 : _tab == 0
-                    ? _buildDemands(_matches, showSample: false, isMatches: true)
+                    ? _buildDemands(_matches, isMatches: true)
                     : _tab == 1
-                        ? _buildDemands(_demands, showSample: _usingSample)
+                        ? _buildDemands(_demands)
                         : _buildApplications(),
           ),
         ],
@@ -474,7 +425,7 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
     );
   }
 
-  Widget _buildDemands(List<Map<String, dynamic>> items, {required bool showSample, bool isMatches = false}) {
+  Widget _buildDemands(List<Map<String, dynamic>> items, {bool isMatches = false}) {
     final visible = items;
     if (visible.isEmpty) {
       return ListView(
@@ -521,7 +472,6 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
           if (!isMatches) _filterToolbar(),
-          if (showSample) farmerSampleBanner(widget.lang),
           ...visible.map((d) {
             final buyer = d['buyer'] is Map ? Map<String, dynamic>.from(d['buyer'] as Map) : <String, dynamic>{};
             final verified = buyer['verified'] == true || d['buyerVerified'] == true;

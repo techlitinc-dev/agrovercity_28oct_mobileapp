@@ -2432,9 +2432,11 @@ class ApiService {
     return <String, dynamic>{};
   }
 
-  /// Fetch full live Mandi response with metadata from 65.20.92.22:8000/v1/mandi/live
+  /// Fetch full live Mandi response with metadata from 65.20.92.22:8000/v1/mandi/live.
+  /// Empty [district] (2026-12-17 default) omits the district filter entirely —
+  /// no hardcoded district is ever sent unless the caller passes one.
   static Future<Map<String, dynamic>> getLiveMandiDataWithMeta({
-    String district = 'Nashik',
+    String district = '',
     String? commodity,
   }) async {
     final token = await ensureMarketAuth();
@@ -2468,9 +2470,14 @@ class ApiService {
           commodity.isNotEmpty &&
           commodity.toLowerCase() != 'all' &&
           commodity.toLowerCase() != 'सर्व';
+      final hasDistrict = district.trim().isNotEmpty;
       final query = hasCommodity
-          ? '$baseUrl/v1/mandi/live?district=$district&commodity=$commodity&limit=200'
-          : '$baseUrl/v1/mandi/live?district=$district&limit=200';
+          ? hasDistrict
+              ? '$baseUrl/v1/mandi/live?district=$district&commodity=$commodity&limit=200'
+              : '$baseUrl/v1/mandi/live?commodity=$commodity&limit=200'
+          : hasDistrict
+              ? '$baseUrl/v1/mandi/live?district=$district&limit=200'
+              : '$baseUrl/v1/mandi/live?limit=200';
 
       final res = await http.get(
         Uri.parse(query),
@@ -2551,7 +2558,7 @@ class ApiService {
 
   /// Backward-compatible list getter for Mandi tickers
   static Future<List<Map<String, dynamic>>> getLiveMandiData({
-    String district = 'Nashik',
+    String district = '',
     String? commodity,
   }) async {
     final res = await getLiveMandiDataWithMeta(
@@ -3090,6 +3097,10 @@ class ApiService {
   /// Web parity: ProduceLotsView "Post New Produce Lot" form. Returns the
   /// server-created lot; throws [ApiException] with the server message
   /// (e.g. KYC_REQUIRED) on rejection — no local fake lots.
+  /// Live-verified 2026-12-17: on the current backend the created lot comes
+  /// back `open` immediately (no draft stage), so buyers can see it right
+  /// away; the submit-for-review + relist chain below is only the fallback
+  /// for backends that still create drafts.
   static Future<Map<String, dynamic>> createSellProduceLot(Map<String, dynamic> lotData) async {
     final token = await ensureAuth();
     try {
@@ -3127,10 +3138,11 @@ class ApiService {
 
   /// Send a draft/rejected lot into the admin review queue — web
   /// `lots.submitForReview` (POST /v1/market/lots/{id}/submit-for-review).
-  /// Lots only reach the buyer browse feed after moderation approves them
-  /// (status becomes "open"); a created lot stays a draft until submitted,
-  /// which is why buyers never saw app-posted lots (2026-12-16 lifecycle
-  /// fix — the app now submits automatically right after posting).
+  /// Lots only reach the buyer browse feed in "open" status. CAUTION
+  /// (live-verified 2026-12-17): this flips an `open` lot to
+  /// `pending_review` — i.e. it UN-publishes — so never call it on a lot
+  /// that is already open; the app only uses it as the publish fallback
+  /// when create did not return `open`.
   static Future<Map<String, dynamic>> submitSellProduceLotForReview(String lotId) async {
     final token = await ensureAuth();
     try {
@@ -3152,10 +3164,11 @@ class ApiService {
     }
   }
 
-  /// Owner-only recovery for a taken-down lot — web `lots.relist`
+  /// Owner-only recovery/publish — web `lots.relist`
   /// (POST /v1/market/lots/{id}/relist). `taken_down` is terminal for admin
-  /// moderation (409 LOT_NOT_MODERATABLE), so relist is the only way back
-  /// to the market; the server decides the new status (draft/pending).
+  /// moderation (409 LOT_NOT_MODERATABLE), and the endpoint has no status
+  /// guard: live-verified 2026-12-17 it flips `pending_review` → `open`
+  /// (owner-publish; see gap #22). The server returns the updated lot.
   static Future<Map<String, dynamic>> relistSellProduceLot(String lotId) async {
     final token = await ensureAuth();
     try {
@@ -3216,12 +3229,12 @@ class ApiService {
 
   /// 7b. Availability slots for a machine — GET /v1/equipment/{id}/slots
   static Future<List<Map<String, dynamic>>> getEquipmentSlots(
-      String equipmentId) async {
+      String equipmentId, {String? date}) async {
     final token = await ensureAuth();
     try {
       final res = await http
           .get(
-            Uri.parse('$baseUrl/v1/equipment/$equipmentId/slots'),
+            Uri.parse('$baseUrl/v1/equipment/$equipmentId/slots${date != null && date.isNotEmpty ? '?date=$date' : ''}'),
             headers: {..._headers, 'Authorization': 'Bearer $token'},
           )
           .timeout(const Duration(milliseconds: 2500));
@@ -3277,6 +3290,8 @@ class ApiService {
     String workLocation = '',
     String workType = '',
     String notes = '',
+    double? workQuantity,
+    String? workUnit,
   }) async {
     final token = await ensureAuth();
     try {
@@ -3289,6 +3304,10 @@ class ApiService {
               'workLocation': workLocation,
               'workType': workType,
               'notes': notes,
+              // Website "Request <machine>" form fields — the server
+              // persists them on the booking (live-verified 2026-12-17).
+              'workQuantity': ?workQuantity,
+              if (workUnit != null && workUnit.isNotEmpty) 'workUnit': workUnit,
               'termsAccepted': true,
             }),
           )
@@ -6312,6 +6331,8 @@ class ApiService {
   /// V5-V7. Find Produce — GET /v1/market/lots/browse (clean browse, no
   /// farmer-local merge), GET /v1/market/lots/{id}, GET .../offers.
   /// Web SellerLotDiscoveryView filters: ?crop=&state= (chips + district/state).
+  static const String tagMarketBrowse = 'market.browse';
+
   static Future<List<Map<String, dynamic>>> browseMarketLots({
     int page = 1,
     String? crop,
@@ -6321,9 +6342,40 @@ class ApiService {
       final qs = <String>['page=$page'];
       if (crop != null && crop.isNotEmpty && crop != 'All') qs.add('crop=$crop');
       if (state != null && state.isNotEmpty) qs.add('state=${Uri.encodeQueryComponent(state)}');
-      return _listOf(await _sendJson('GET', '/v1/market/lots/browse?${qs.join('&')}'),
+      final lots = _listOf(await _sendJson('GET', '/v1/market/lots/browse?${qs.join('&')}'),
           ['data', 'items', 'lots']);
-    } catch (_) {
+      _loadOk(tagMarketBrowse);
+      // The buyer feed hides the caller's OWN lots (server-side exclusion,
+      // live-verified 2026-12-17 with farmer vs seller tokens) — correct
+      // marketplace semantics, but it made "farmer posts → checks Find
+      // Produce on the same account" look like the lot vanished. Merge the
+      // owner's open lots in, flagged `isOwnLot` for the "Yours" badge, so
+      // one account wearing both personas still sees its live lots here.
+      // Best-effort: any failure degrades to the clean browse feed.
+      try {
+        final mine = _listOf(await _sendJson('GET', '/v1/market/lots'),
+            ['data', 'items', 'lots'])
+            .where((l) => l['status']?.toString().toLowerCase() == 'open')
+            .toList();
+        final byId = <String, int>{};
+        for (var i = 0; i < lots.length; i++) {
+          byId[lots[i]['id']?.toString() ?? ''] = i;
+        }
+        for (final l in mine) {
+          final id = l['id']?.toString() ?? '';
+          final idx = byId[id];
+          if (idx != null) {
+            lots[idx]['isOwnLot'] = true;
+          } else {
+            byId[id] = lots.length;
+            lots.add({...l, 'isOwnLot': true});
+          }
+        }
+      } catch (_) {}
+      return lots;
+    } catch (e) {
+      // Was a silent [] — the page now surfaces this via lastLoadError.
+      _loadFailed(tagMarketBrowse, e);
       return [];
     }
   }

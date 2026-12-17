@@ -30,11 +30,12 @@ class _AiCropPlanPageState extends State<AiCropPlanPage> {
   bool _loadingCycles = true;
   List<Map<String, dynamic>> _cycles = [];
 
-  // Plan My Season form — web defaults: soil black, irrigation drip, 2 acres
+  // Plan My Season form — soil/irrigation are dropdown selections; plot size
+  // and district are empty text fields (2026-12-17 — no web/demo defaults).
   String _soil = 'black';
   String _irrigation = 'drip';
-  final _plotCtrl = TextEditingController(text: '2');
-  final _districtCtrl = TextEditingController(text: 'Nashik');
+  final _plotCtrl = TextEditingController();
+  final _districtCtrl = TextEditingController();
   String _season = ''; // '' = auto-detect from calendar
   final _historyCtrl = TextEditingController();
   final List<String> _cropHistory = [];
@@ -210,6 +211,16 @@ class _AiCropPlanPageState extends State<AiCropPlanPage> {
       );
       return;
     }
+    // The server requires the district ({crop, district} contract) — ask for
+    // it instead of silently planning for a hardcoded one (2026-12-17).
+    if (_districtCtrl.text.trim().isEmpty) {
+      farmerToast(
+        context,
+        _t(en: 'Enter your district', hi: 'अपना जिला दर्ज करें', mr: 'तुमचा जिल्हा टाका'),
+        const Color(0xFFDC2626),
+      );
+      return;
+    }
     setState(() {
       _generating = true;
       _error = null;
@@ -222,7 +233,7 @@ class _AiCropPlanPageState extends State<AiCropPlanPage> {
         soil: _soil,
         irrigation: _irrigation,
         plotSizeAcres: acres,
-        district: _districtCtrl.text.trim().isEmpty ? 'Nashik' : _districtCtrl.text.trim(),
+        district: _districtCtrl.text.trim(),
         season: _season.isEmpty ? null : _season,
         cropHistory: _cropHistory,
       );
@@ -262,7 +273,7 @@ class _AiCropPlanPageState extends State<AiCropPlanPage> {
     try {
       await ApiService.confirmCropPlan(
         crop: crop,
-        district: _districtCtrl.text.trim().isEmpty ? 'Nashik' : _districtCtrl.text.trim(),
+        district: _districtCtrl.text.trim(),
         season: _result?['season']?.toString(),
         rationale: strOf(option, ['rationale']),
         planDetails: option,
@@ -468,6 +479,7 @@ class _AiCropPlanPageState extends State<AiCropPlanPage> {
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               decoration: farmerInputDeco(
                 _t(en: 'Plot Size (acres)', hi: 'खेत का आकार (एकड़)', mr: 'शेत क्षेत्र (एकर)'),
+                hint: _t(en: 'e.g. 2', hi: 'जैसे 2', mr: 'उदा. 2'),
                 icon: Icons.landscape_rounded,
               ),
               style: GoogleFonts.inter(fontSize: 13),
@@ -477,6 +489,7 @@ class _AiCropPlanPageState extends State<AiCropPlanPage> {
               controller: _districtCtrl,
               decoration: farmerInputDeco(
                 _t(en: 'District', hi: 'जिला', mr: 'जिल्हा'),
+                hint: _t(en: 'e.g. Nashik', hi: 'जैसे नाशिक', mr: 'उदा. नाशिक'),
                 icon: Icons.location_on_outlined,
               ),
               style: GoogleFonts.inter(fontSize: 13),

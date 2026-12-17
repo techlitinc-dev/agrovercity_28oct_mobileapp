@@ -33,6 +33,10 @@ void main() {
             return jsonResp(dashboardPayload(), 200);
           case '/v1/broker/trust-tier':
             return jsonResp({'caseStatus': 'missing', 'slaHours': 72, 'proven': false}, 200);
+          case '/v1/market/lots/browse':
+          case '/v1/market/lots':
+            // Find Produce feed (+ the own-open-lots merge) — empty board.
+            return jsonResp({'data': [], 'total': 0}, 200);
           default:
             return jsonResp({'error': {'code': 'X'}}, 500);
         }

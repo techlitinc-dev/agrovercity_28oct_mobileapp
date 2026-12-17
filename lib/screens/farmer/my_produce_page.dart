@@ -81,22 +81,29 @@ class _MyProducePageState extends State<MyProducePage> {
       builder: (_) => const PostLotDialog(),
     );
     if (lot != null && mounted) {
-      // No pending-review gate (product decision 2026-12-16): publish the
-      // lot immediately — create → submit-for-review → relist. The backend
-      // relist endpoint has no status guard, so a freshly submitted lot
-      // flips straight to `open` (owner-only call; verified live). Admin
-      // still monitors/edits/deletes via moderation after the fact.
-      // Each step is best-effort; the server decides the final status.
+      // Publish-on-post (product decision 2026-12-16). Live-verified
+      // 2026-12-17: the backend now creates lots `open` already — buyers
+      // can see them immediately, no extra calls needed. Only when create
+      // returns any other status do we run the owner-publish fallback
+      // (submit-for-review → relist; relist has no status guard — gap #22).
+      // Never submit an already-`open` lot for review — that call flips it
+      // back to `pending_review` and UN-publishes it (verified live).
       final newId = strOf(lot, ['id', 'lotId']);
-      var published = false;
-      if (newId.isNotEmpty) {
+      var published = strOf(lot, ['status']).toLowerCase() == 'open';
+      String? publishError;
+      if (!published && newId.isNotEmpty) {
         try {
           await ApiService.submitSellProduceLotForReview(newId);
           final updated = await ApiService.relistSellProduceLot(newId);
           published = strOf(updated, ['status']).toLowerCase() == 'open';
+        } on ApiException catch (e) {
+          publishError = e.message;
         } catch (_) {
-          // Non-fatal: the lot is saved; the farmer can publish it from
-          // the card's Publish action.
+          publishError = _t(
+            en: 'Network error — please try again.',
+            hi: 'नेटवर्क त्रुटि — कृपया पुनः प्रयास करें।',
+            mr: 'नेटवर्क त्रुटी — कृपया पुन्हा प्रयत्न करा.',
+          );
         }
       }
       // Server is the single source of truth — reload instead of inserting
@@ -112,12 +119,20 @@ class _MyProducePageState extends State<MyProducePage> {
                 hi: 'फसल लॉट प्रकाशित — अब यह खरीदारों को Find Produce में दिखेगा।',
                 mr: 'शेतमाल लॉट प्रकाशित — आता तो खरेदीदारांना Find Produce मध्ये दिसेल.',
               )
-            : _t(
-                en: 'Produce lot saved — tap "Publish" on the card to make it visible to buyers.',
-                hi: 'फसल लॉट सहेजा गया — खरीदारों को दिखाने के लिए कार्ड पर "Publish" दबाएँ।',
-                mr: 'शेतमाल लॉट जतन झाला — खरेदीदारांना दाखवण्यासाठी कार्डवरील "Publish" दाबा.',
-              ),
-        const Color(0xFFC2410C),
+            : publishError != null
+                ? _t(
+                    en: 'Could not publish the lot: $publishError — tap "Publish" on the card to retry.',
+                    hi: 'लॉट प्रकाशित नहीं हो सका: $publishError — पुनः प्रयास के लिए कार्ड पर "Publish" दबाएँ।',
+                    mr: 'लॉट प्रकाशित होऊ शकला नाही: $publishError — पुन्हा प्रयत्नासाठी कार्डवरील "Publish" दाबा.',
+                  )
+                : _t(
+                    en: 'Produce lot saved — tap "Publish" on the card to make it visible to buyers.',
+                    hi: 'फसल लॉट सहेजा गया — खरीदारों को दिखाने के लिए कार्ड पर "Publish" दबाएँ।',
+                    mr: 'शेतमाल लॉट जतन झाला — खरेदीदारांना दाखवण्यासाठी कार्डवरील "Publish" दाबा.',
+                  ),
+        (published || publishError == null)
+            ? const Color(0xFFC2410C)
+            : Colors.red.shade700,
       );
     }
   }

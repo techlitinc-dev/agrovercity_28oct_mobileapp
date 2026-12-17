@@ -44,9 +44,10 @@ class _MandiPricesPageState extends State<MandiPricesPage> {
   List<Map<String, dynamic>> _rows = [];
   Map<String, dynamic> _meta = {};
 
-  // Filter toolbar (client-side, web boardRows parity)
-  final _districtCtrl = TextEditingController(text: 'Nashik');
-  String _appliedDistrict = 'Nashik';
+  // Filter toolbar (client-side, web boardRows parity) — empty by default
+  // (2026-12-17); the live board loads unfiltered until a district is typed.
+  final _districtCtrl = TextEditingController();
+  String _appliedDistrict = '';
   final _searchCtrl = TextEditingController();
   String _query = '';
   String _mandiFilter = '';
@@ -578,6 +579,7 @@ class _MandiPricesPageState extends State<MandiPricesPage> {
                   onSubmitted: (_) => _applyDistrict(),
                   decoration: farmerInputDeco(
                     _t(en: 'District', hi: 'जिला', mr: 'जिल्हा'),
+                    hint: _t(en: 'e.g. Nashik', hi: 'जैसे नाशिक', mr: 'उदा. नाशिक'),
                     icon: Icons.location_on_outlined,
                   ),
                 ),

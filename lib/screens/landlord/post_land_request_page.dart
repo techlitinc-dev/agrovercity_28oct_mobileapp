@@ -2,7 +2,7 @@
 // LANDLORD PAGE (docs/05) — Post Land Request (land listings management)
 // Web parity: /landlord/listings (LandlordListingsView) — my listings cards
 // (acres · village · ₹/acre/year · availability · Verified badge) + the
-// "Add Land" sheet (Village*/District*/Taluka/State(Maharashtra)/Area(acres)*/
+// "Add Land" sheet (Village*/District*/Taluka/State*/Area(acres)*/
 // Water Type*(Irrigated|Rainfed)/Expected Rent(₹)*/Rent Unit*(Per acre|Total
 // per year)/Available From*/Survey-Gat No.(private)/Water Source/Soil/
 // Min-Max Duration/Permitted Crops/Farm Land Photo(optional)/Notes, submit
@@ -346,7 +346,9 @@ class _AddLandSheetState extends State<_AddLandSheet> {
   final _villageCtrl = TextEditingController();
   final _districtCtrl = TextEditingController();
   final _talukaCtrl = TextEditingController();
-  final _stateCtrl = TextEditingController(text: 'Maharashtra');
+  // Empty by default (2026-12-17) — the landlord types the state; no
+  // hardcoded "Maharashtra" is shown or submitted silently.
+  final _stateCtrl = TextEditingController();
   final _acresCtrl = TextEditingController();
   final _rentCtrl = TextEditingController();
   final _surveyCtrl = TextEditingController();
@@ -376,7 +378,7 @@ class _AddLandSheetState extends State<_AddLandSheet> {
       _villageCtrl.text = strOf(e, ['village']);
       _districtCtrl.text = strOf(e, ['district']);
       _talukaCtrl.text = strOf(e, ['taluka']);
-      _stateCtrl.text = strOf(e, ['state'], 'Maharashtra');
+      _stateCtrl.text = strOf(e, ['state']);
       _acresCtrl.text = '${e['areaAcres'] ?? e['acres'] ?? ''}';
       _rentCtrl.text = '${e['expectedRentRupees'] ?? e['rentRupees'] ?? ''}';
       _surveyCtrl.text = strOf(e, ['surveyNumber', 'gatNumber']);
@@ -393,10 +395,9 @@ class _AddLandSheetState extends State<_AddLandSheet> {
           : '';
       final af = strOf(e, ['availableFrom']);
       if (af.isNotEmpty) _availableFrom = DateTime.tryParse(af);
-    } else {
-      _districtCtrl.text = 'Nashik';
-      _waterCtrl.text = 'Borewell';
     }
+    // Create mode: every field starts empty (2026-12-17) — no hardcoded
+    // district or water source is shown or submitted.
   }
 
   @override
@@ -469,6 +470,10 @@ class _AddLandSheetState extends State<_AddLandSheet> {
       farmerToast(context, trLang(widget.lang, 'District is required.', 'ज़िला आवश्यक है।', 'जिल्हा आवश्यक आहे.'), Colors.red.shade700);
       return;
     }
+    if (_stateCtrl.text.trim().isEmpty) {
+      farmerToast(context, trLang(widget.lang, 'State is required.', 'राज्य आवश्यक है।', 'राज्य आवश्यक आहे.'), Colors.red.shade700);
+      return;
+    }
     if (acres == null || acres <= 0) {
       farmerToast(context, trLang(widget.lang, 'Enter a valid area in acres.', 'एकड़ में सही क्षेत्र दर्ज करें।', 'एकरमध्ये योग्य क्षेत्र टाका.'), Colors.red.shade700);
       return;
@@ -485,7 +490,7 @@ class _AddLandSheetState extends State<_AddLandSheet> {
         'village': village,
         'district': district,
         if (_talukaCtrl.text.trim().isNotEmpty) 'taluka': _talukaCtrl.text.trim(),
-        'state': _stateCtrl.text.trim().isEmpty ? 'Maharashtra' : _stateCtrl.text.trim(),
+        'state': _stateCtrl.text.trim(),
         'areaAcres': acres,
         'irrigated': _waterType == 'Irrigated',
         'expectedRentRupees': rent,
@@ -593,6 +598,7 @@ class _AddLandSheetState extends State<_AddLandSheet> {
                 controller: _stateCtrl,
                 decoration: farmerInputDeco(
                   trLang(widget.lang, 'State', 'राज्य', 'राज्य'),
+                  hint: trLang(widget.lang, 'e.g. Maharashtra', 'जैसे महाराष्ट्र', 'उदा. महाराष्ट्र'),
                   icon: Icons.flag_outlined,
                 ),
               ),

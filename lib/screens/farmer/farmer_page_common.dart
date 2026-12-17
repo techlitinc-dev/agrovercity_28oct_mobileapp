@@ -236,35 +236,6 @@ Widget farmerEmptyState(IconData icon, String title, String subtitle, Color colo
   );
 }
 
-Widget farmerSampleBanner(String lang) {
-  return Container(
-    margin: const EdgeInsets.only(bottom: 12),
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-    decoration: BoxDecoration(
-      color: const Color(0xFFFFFBEB),
-      borderRadius: BorderRadius.circular(10),
-      border: Border.all(color: const Color(0xFFFDE68A)),
-    ),
-    child: Row(
-      children: [
-        const Icon(Icons.info_outline_rounded, size: 15, color: Color(0xFFB45309)),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            trLang(
-              lang,
-              'Showing sample listings — live board is empty right now.',
-              'नमूना लिस्टिंग दिखाई जा रही है — लाइव बोर्ड अभी खाली है।',
-              'नमुना लिस्टिंग दाखवत आहोत — लाइव बोर्ड सध्या रिकामा आहे.',
-            ),
-            style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF92400E)),
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
 InputDecoration farmerInputDeco(String label, {IconData? icon, String? hint}) {
   return InputDecoration(
     labelText: label,

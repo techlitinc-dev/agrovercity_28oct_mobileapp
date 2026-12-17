@@ -24,11 +24,12 @@ class _MyCropsPageState extends State<MyCropsPage> {
   String? _loadError;
 
   // NPK Calculator tab — web parity (/farmer/crops "NPK Calculator" tab,
-  // "Fertiliser Recommendation (NPK)" form → POST /v1/advisory/npk)
+  // "Fertiliser Recommendation (NPK)" form → POST /v1/advisory/npk).
+  // N/P/K start empty (2026-12-17) — no demo 40/20/10 gets submitted.
   int _tab = 0;
-  final _nCtrl = TextEditingController(text: '40');
-  final _pCtrl = TextEditingController(text: '20');
-  final _kCtrl = TextEditingController(text: '10');
+  final _nCtrl = TextEditingController();
+  final _pCtrl = TextEditingController();
+  final _kCtrl = TextEditingController();
   String _npkCrop = 'onion';
   String _npkSoil = 'black';
   bool _npkBusy = false;
@@ -690,7 +691,10 @@ class _MyCropsPageState extends State<MyCropsPage> {
                     child: TextField(
                       controller: _nCtrl,
                       keyboardType: TextInputType.number,
-                      decoration: farmerInputDeco(_t(en: 'N (kg/ha)', hi: 'N (किग्रा/हेक्टेयर)', mr: 'N (किलो/हेक्टर)')),
+                      decoration: farmerInputDeco(
+                        _t(en: 'N (kg/ha)', hi: 'N (किग्रा/हेक्टेयर)', mr: 'N (किलो/हेक्टर)'),
+                        hint: _t(en: 'e.g. 40', hi: 'जैसे 40', mr: 'उदा. 40'),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -698,7 +702,10 @@ class _MyCropsPageState extends State<MyCropsPage> {
                     child: TextField(
                       controller: _pCtrl,
                       keyboardType: TextInputType.number,
-                      decoration: farmerInputDeco(_t(en: 'P (kg/ha)', hi: 'P (किग्रा/हेक्टेयर)', mr: 'P (किलो/हेक्टर)')),
+                      decoration: farmerInputDeco(
+                        _t(en: 'P (kg/ha)', hi: 'P (किग्रा/हेक्टेयर)', mr: 'P (किलो/हेक्टर)'),
+                        hint: _t(en: 'e.g. 20', hi: 'जैसे 20', mr: 'उदा. 20'),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -706,7 +713,10 @@ class _MyCropsPageState extends State<MyCropsPage> {
                     child: TextField(
                       controller: _kCtrl,
                       keyboardType: TextInputType.number,
-                      decoration: farmerInputDeco(_t(en: 'K (kg/ha)', hi: 'K (किग्रा/हेक्टेयर)', mr: 'K (किलो/हेक्टर)')),
+                      decoration: farmerInputDeco(
+                        _t(en: 'K (kg/ha)', hi: 'K (किग्रा/हेक्टेयर)', mr: 'K (किलो/हेक्टर)'),
+                        hint: _t(en: 'e.g. 10', hi: 'जैसे 10', mr: 'उदा. 10'),
+                      ),
                     ),
                   ),
                 ],

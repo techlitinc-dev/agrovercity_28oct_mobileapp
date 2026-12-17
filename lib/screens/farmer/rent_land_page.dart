@@ -932,8 +932,10 @@ class _RentLandPageState extends State<RentLandPage> {
     final id = strOf(l, ['id', '_id']);
     final village = strOf(l, ['village'], '—');
     final minD = l['minDurationMonths'];
+    // Prefill from the listing's own min duration; empty when unknown
+    // (2026-12-17) — no hardcoded 12-month fallback.
     final monthsCtrl =
-        TextEditingController(text: '${minD is num ? minD.toInt() : 12}');
+        TextEditingController(text: minD is num ? '${minD.toInt()}' : '');
     final availableFrom = strOf(l, ['availableFrom']);
     final todayIso = DateTime.now().toIso8601String().substring(0, 10);
     String startDate = availableFrom.compareTo(todayIso) > 0 ? availableFrom : '';
@@ -980,7 +982,8 @@ class _RentLandPageState extends State<RentLandPage> {
                     onChanged: (_) => setDlg(() {}),
                     decoration: farmerInputDeco(
                         trLang(widget.lang, 'Lease Duration (months) *', 'लीज़ अवधि (माह) *',
-                            'लीज कालावधी (महिने) *')),
+                            'लीज कालावधी (महिने) *'),
+                        hint: trLang(widget.lang, 'e.g. 12', 'जैसे 12', 'उदा. 12')),
                   ),
                   const SizedBox(height: 10),
                   InkWell(
@@ -1675,8 +1678,11 @@ class _RentLandPageState extends State<RentLandPage> {
   // ------------------------- Create Request dialog -------------------------
 
   void _showCreateRequestDialog() {
+    // Empty fields by default (2026-12-17) — the farmer types what he needs;
+    // the Send button stays disabled until area, months, district and terms
+    // are set.
     final areaCtrl = TextEditingController();
-    final monthsCtrl = TextEditingController(text: '12');
+    final monthsCtrl = TextEditingController();
     final districtCtrl = TextEditingController();
     final stateCtrl = TextEditingController();
     final cropCtrl = TextEditingController();
@@ -1725,8 +1731,10 @@ class _RentLandPageState extends State<RentLandPage> {
                     controller: monthsCtrl,
                     keyboardType: TextInputType.number,
                     onChanged: (_) => setDlg(() {}),
-                    decoration: farmerInputDeco(trLang(
-                        widget.lang, 'Lease Duration (months)', 'लीज़ अवधि (माह)', 'लीज कालावधी (महिने)')),
+                    decoration: farmerInputDeco(
+                      trLang(widget.lang, 'Lease Duration (months)', 'लीज़ अवधि (माह)', 'लीज कालावधी (महिने)'),
+                      hint: trLang(widget.lang, 'e.g. 12', 'जैसे 12', 'उदा. 12'),
+                    ),
                   ),
                   const SizedBox(height: 10),
                   TextField(
@@ -1848,14 +1856,14 @@ class _RentLandPageState extends State<RentLandPage> {
                         : () async {
                             setDlg(() => posting = true);
                             final area = double.tryParse(areaCtrl.text) ?? 0;
-                            final months = int.tryParse(monthsCtrl.text) ?? 12;
+                            final months = int.tryParse(monthsCtrl.text) ?? 0;
                             final maxRent = double.tryParse(maxRentCtrl.text);
                             final stateTxt = stateCtrl.text.trim();
                             try {
                               await ApiService.createLandRequirement(
                                 areaAcres: area,
                                 district: districtCtrl.text.trim(),
-                                state: stateTxt.isEmpty ? 'Maharashtra' : stateTxt,
+                                state: stateTxt,
                                 maxRentPerAcrePerYear:
                                     (maxRent != null && maxRent > 0) ? maxRent : null,
                                 durationMonths: months,

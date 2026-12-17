@@ -85,7 +85,7 @@ These are the personas a user can select at registration and switch between in t
 - **AI Crop Plan** — AI-based crop planning
 - **AI Doctor** — AI crop doctor
 - **Rent Machinery** — equipment rental browsing/booking
-- **My Produce** — produce lots management (cards show the stored photo + full details; no duplicate entries; the list reads the farmer's **own** lots from `GET /v1/market/lots` — not the buyer browse feed — 2026-12-16; **publish-on-post**: create → auto submit-for-review → auto relist, so a posted lot is `open` and visible to buyers immediately — no pending-review gate; the admin only monitors/edits/deletes afterwards; `pending_review` cards carry a one-tap **Publish** fallback (never on rejected), `taken_down` cards carry **Relist** — 2026-12-16)
+- **My Produce** — produce lots management (cards show the stored photo + full details; no duplicate entries; the list reads the farmer's **own** lots from `GET /v1/market/lots` — not the buyer browse feed — 2026-12-16; **publish-on-post**: the backend returns new lots `open` immediately (verified 2026-12-17), so a posted lot is visible to buyers at once — the submit-for-review → relist chain runs only as the fallback for non-open creates, and publish failures surface the verbatim server error instead of a silent "saved" — the admin only monitors/edits/deletes afterwards; `pending_review` cards carry a one-tap **Publish** fallback (never on rejected), `taken_down` cards carry **Relist** — 2026-12-16/17)
 - **Vyapari Requirements** — buyer demands board (incl. industrial applications tab; Apply-to-Supply sends the server contract: supply-basis enum `farmGate|buyerCollection|deliveryToBuyer` + required supply date — fixes the 422 "request validation failed", 2026-12-16)
 - **Rent Land** — farmland leasing browse
 - **My Connections** — trade connections
@@ -117,7 +117,7 @@ These are the personas a user can select at registration and switch between in t
 
 ### 3.4 Agri Vyapari (Seller) 🏪
 - **Dashboard** — New Applications · Active Requirements · Recent Connections (web `/seller` parity; broker widgets removed 2026-12-14)
-- **Find Produce** — crop chips (All, Soybean, Onion, Wheat, Cotton, Maize, Tomato, Turmeric, Chilli, Other) + District / state filter
+- **Find Produce** — dynamic produce-name filter chips derived from the live feed (**All + one chip per produce actually listed**, client-side — the old hardcoded Soybean/Onion/…/Chilli/Other row was removed 2026-12-17 by user decision) + District / state filter; the caller's own open lots are merged in with a **Yours** badge because the server feed hides them (2026-12-17)
 - **Post Requirement** — "Post a Requirement" web form (Crop*, Variety, Quantity (q)*, Max Price (₹/q), Grade A/B/C, Delivery / Pickup Area*, Needed By, Quality Notes / Message) + My Requirements list with Close
 - **My Connections**
 - **Mandi Prices** — rates board

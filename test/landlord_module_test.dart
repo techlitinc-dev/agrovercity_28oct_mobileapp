@@ -230,6 +230,18 @@ void main() {
             'Dindori');
         await tester.enterText(
             find.byWidgetPredicate((w) =>
+                w is TextField && w.decoration?.labelText == 'District *'),
+            'Nashik');
+        await tester.enterText(
+            find.byWidgetPredicate((w) =>
+                w is TextField && w.decoration?.labelText == 'State'),
+            'Maharashtra');
+        await tester.enterText(
+            find.byWidgetPredicate((w) =>
+                w is TextField && w.decoration?.labelText == 'Water Source'),
+            'Borewell');
+        await tester.enterText(
+            find.byWidgetPredicate((w) =>
                 w is TextField && w.decoration?.labelText == 'Area (acres) *'),
             '3');
         await tester.pump();
@@ -248,8 +260,9 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
         expect(log, contains('POST /v1/land/listings'));
-        // Web-parity payload (LandListingIn): defaults State=Maharashtra,
-        // Water Type=Irrigated, Rent Unit=perAcrePerYear.
+        // Web-parity payload (LandListingIn): defaults Water Type=Irrigated,
+        // Rent Unit=perAcrePerYear; district/state/waterSource come from the
+        // fields the landlord typed (no hardcoded values since 2026-12-17).
         expect(jsonDecode(createBody!), {
           'village': 'Dindori',
           'district': 'Nashik',
@@ -274,6 +287,10 @@ void main() {
             find.byWidgetPredicate((w) =>
                 w is TextField && w.decoration?.labelText == 'Village *'),
             'Nowhere');
+        await tester.enterText(
+            find.byWidgetPredicate((w) =>
+                w is TextField && w.decoration?.labelText == 'District *'),
+            'Nashik');
         await tester.enterText(
             find.byWidgetPredicate((w) =>
                 w is TextField && w.decoration?.labelText == 'Area (acres) *'),

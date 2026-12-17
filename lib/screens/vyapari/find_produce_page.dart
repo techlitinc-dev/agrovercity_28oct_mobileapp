@@ -1,10 +1,11 @@
 // ==========================================================================
 // AGRI VYAPARI PAGE (docs/07) — Find Produce
-// Web parity: /seller/lots (SellerLotDiscoveryView) — crop filter chips
-// (All, Soybean, Onion, Wheat, Cotton, Maize, Tomato, Turmeric, Chilli,
-// Other) + "District / state" filter → GET /v1/market/lots/browse?crop=&state=
-// (V5). Lot cards keep the app detail navigation (web opens the contact
-// sheet instead — documented in gapmodule0).
+// Dynamic produce filters (2026-12-17, user decision — no website parity):
+// the old hardcoded chip row (Soybean/Onion/…/Chilli/Other) is replaced by
+// "All" + one chip per produce name actually present in the feed
+// (`GET /v1/market/lots/browse`, own lots merged with a "Yours" badge),
+// filtering client-side; the District / state filter still goes to the
+// server (?state=). Lot cards keep the app detail navigation.
 // ==========================================================================
 
 import 'dart:async';
@@ -12,6 +13,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
+import '../../widgets/load_error_state.dart';
 import '../farmer/farmer_page_common.dart';
 import 'lot_detail_page.dart';
 
@@ -26,18 +28,19 @@ class FindProducePage extends StatefulWidget {
 class _FindProducePageState extends State<FindProducePage> {
   static const Color _accent = Color(0xFFF57C00);
 
-  /// Web SellerLotDiscoveryView CROP_CHIPS + the "Other" bucket the user
-  /// asked for (lots whose crop is not one of the 8 named crops).
-  static const List<String> _namedCrops = [
-    'Soybean', 'Onion', 'Wheat', 'Cotton', 'Maize', 'Tomato', 'Turmeric', 'Chilli',
-  ];
-  static const List<String> _chips = ['All', ..._namedCrops, 'Other'];
-
+  /// Filter chips are derived from the actual feed (2026-12-17, user
+  /// decision): "All" plus one chip per produce name farmers have really
+  /// listed. The old hardcoded Soybean/Onion/…/Chilli row (and its "Other"
+  /// bucket) was removed — a crop appears as a filter only when a live lot
+  /// exists for it, and filtering is client-side over the merged feed.
   String _crop = 'All';
+  List<String> _cropOptions = const ['All'];
+
   final TextEditingController _stateCtrl = TextEditingController();
   Timer? _stateDebounce;
   bool _loading = true;
   List<Map<String, dynamic>> _lots = [];
+  String? _loadError;
 
   @override
   void initState() {
@@ -53,25 +56,51 @@ class _FindProducePageState extends State<FindProducePage> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
     final state = _stateCtrl.text.trim();
-    var lots = await ApiService.browseMarketLots(
-      crop: _crop == 'All' || _crop == 'Other' ? null : _crop,
+    // No crop query param — the full feed is fetched once and the dynamic
+    // chips filter it client-side (a server ?crop= round-trip per chip is
+    // unnecessary and would re-hide the merged own lots).
+    final lots = await ApiService.browseMarketLots(
       state: state.isEmpty ? null : state,
     );
-    if (_crop == 'Other') {
-      lots = lots
-          .where((l) => !_namedCrops
-              .map((c) => c.toLowerCase())
-              .contains(strOf(l, ['crop', 'commodity', 'title']).toLowerCase()))
-          .toList();
-    }
     if (!mounted) return;
     setState(() {
       _lots = lots;
+      _cropOptions = _deriveCropOptions(lots);
+      // The selected produce may have disappeared (sold/withdrawn) —
+      // fall back to All instead of an empty filtered board.
+      if (_crop != 'All' && !_cropOptions.contains(_crop)) _crop = 'All';
+      // browseMarketLots records feed failures (they used to degrade to a
+      // bare empty state — indistinguishable from "no lots today").
+      _loadError = ApiService.lastLoadError(ApiService.tagMarketBrowse);
       _loading = false;
     });
   }
+
+  /// Distinct produce names in feed order — the dynamic filter row.
+  List<String> _deriveCropOptions(List<Map<String, dynamic>> lots) {
+    final seen = <String>{};
+    final names = <String>['All'];
+    for (final l in lots) {
+      final name = strOf(l, ['crop', 'commodity', 'title']).trim();
+      if (name.isEmpty) continue;
+      if (seen.add(name.toLowerCase())) names.add(name);
+    }
+    return names;
+  }
+
+  /// Client-side crop filter (case-insensitive exact name match).
+  List<Map<String, dynamic>> get _visibleLots => _crop == 'All'
+      ? _lots
+      : _lots
+          .where((l) =>
+              strOf(l, ['crop', 'commodity', 'title']).trim().toLowerCase() ==
+              _crop.toLowerCase())
+          .toList();
 
   void _onStateChanged(String _) {
     _stateDebounce?.cancel();
@@ -100,22 +129,35 @@ class _FindProducePageState extends State<FindProducePage> {
                         padding: EdgeInsets.only(top: 60),
                         child: Center(child: CircularProgressIndicator(color: _accent)),
                       )
-                    else if (_lots.isEmpty)
+                    else if (_loadError != null && _visibleLots.isEmpty)
+                      LoadErrorState(
+                        message: _loadError!,
+                        onRetry: _load,
+                        retryLabel: trLang(widget.lang, 'Retry', 'पुनः प्रयास', 'पुन्हा प्रयत्न'),
+                      )
+                    else if (_visibleLots.isEmpty)
                       farmerEmptyState(
                         Icons.search_rounded,
                         trLang(widget.lang, 'No Produce Lots Found', 'कोई उत्पाद लॉट नहीं मिला',
                             'कोणतेही उत्पादन लॉट सापडले नाही'),
-                        trLang(
-                          widget.lang,
-                          'Try a different crop or district.',
-                          'कोई अन्य फसल या जिला आज़माएँ।',
-                          'वेगळे पीक किंवा जिल्हा वापरून पहा.',
-                        ),
+                        _crop == 'All'
+                            ? trLang(
+                                widget.lang,
+                                'Try a different district.',
+                                'कोई अन्य जिला आज़माएँ।',
+                                'वेगळा जिल्हा वापरून पहा.',
+                              )
+                            : trLang(
+                                widget.lang,
+                                'No $_crop lots right now — try All.',
+                                'अभी कोई $_crop लॉट नहीं — सभी देखें।',
+                                'सध्या $_crop लॉट नाही — सर्व पहा.',
+                              ),
                         _accent,
                       )
                     else
                       ...[
-                        for (final lot in _lots) _buildLotCard(lot),
+                        for (final lot in _visibleLots) _buildLotCard(lot),
                       ],
                   ],
                 ),
@@ -135,16 +177,12 @@ class _FindProducePageState extends State<FindProducePage> {
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
-              for (final c in _chips)
+              for (final c in _cropOptions)
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: ChoiceChip(
                     label: Text(
-                      c == 'All'
-                          ? trLang(widget.lang, 'All', 'सभी', 'सर्व')
-                          : c == 'Other'
-                              ? trLang(widget.lang, 'Other', 'अन्य', 'इतर')
-                              : c,
+                      c == 'All' ? trLang(widget.lang, 'All', 'सभी', 'सर्व') : c,
                       style: GoogleFonts.inter(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,
@@ -152,10 +190,11 @@ class _FindProducePageState extends State<FindProducePage> {
                       ),
                     ),
                     selected: _crop == c,
+                    // Client-side filter over the already-loaded feed —
+                    // no server round-trip per chip (2026-12-17).
                     onSelected: (_) {
                       if (_crop == c) return;
                       setState(() => _crop = c);
-                      _load();
                     },
                     selectedColor: _accent,
                     backgroundColor: const Color(0xFFFFF3E0),
@@ -279,6 +318,10 @@ class _FindProducePageState extends State<FindProducePage> {
     final highest = numOf(lot, ['highestBid', 'highestBidPerUnit']);
     final village = strOf(lot, ['village', 'pickupVillage', 'location']);
     final escrow = lot['escrow'] == true || lot['escrowProtected'] == true;
+    // Owner's own lot merged into the feed by browseMarketLots (the server
+    // feed hides the caller's own lots — badge it so a farmer checking as
+    // vyapari recognizes his own live lot).
+    final isOwn = lot['isOwnLot'] == true;
     // Farmer lot photos — buyers see the produce image (2026-12-15; the
     // server returns photos[] with reachable absolute URLs).
     final photos = lot['photos'];
@@ -347,6 +390,11 @@ class _FindProducePageState extends State<FindProducePage> {
                     ],
                   ),
                 ),
+                if (isOwn)
+                  farmerStatusChip(
+                    trLang(widget.lang, 'Yours', 'आपका', 'तुमचा'),
+                    const Color(0xFF0369A1),
+                  ),
                 if (escrow) farmerStatusChip('Escrow', const Color(0xFF047857)),
               ],
             ),

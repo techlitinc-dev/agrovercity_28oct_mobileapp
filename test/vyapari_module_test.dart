@@ -150,13 +150,15 @@ void main() {
   });
 
   group('FindProducePage + LotDetailPage', () {
-    testWidgets('crop chips, District / state filter & lot card render', (tester) async {
+    testWidgets('dynamic produce chips from the feed, District / state filter & lot card render', (tester) async {
       await pumpPage(tester, const FindProducePage());
-      for (final c in [
-        'All', 'Soybean', 'Onion', 'Wheat', 'Cotton', 'Maize', 'Tomato', 'Turmeric', 'Chilli',
-        'Other',
-      ]) {
-        expect(find.text(c), findsOneWidget);
+      // Dynamic filter row (2026-12-17): All + one chip per produce name
+      // actually in the feed — the hardcoded Soybean/Onion/…/Chilli/Other
+      // row is gone. The base mock feed has a single Onion lot.
+      expect(find.text('All'), findsOneWidget);
+      expect(find.text('Onion'), findsWidgets); // chip + lot card title
+      for (final dead in ['Soybean', 'Wheat', 'Cotton', 'Maize', 'Tomato', 'Turmeric', 'Chilli', 'Other']) {
+        expect(find.text(dead), findsNothing);
       }
       expect(find.text('District / state'), findsOneWidget);
       expect(find.text('Onion · Nashik Red'), findsOneWidget);
@@ -166,39 +168,70 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('crop chip sends ?crop= and Other filters client-side', (tester) async {
-      final seen = <String>[];
+    testWidgets("caller\'s own open lots merge in with a Yours badge (server feed hides them)",
+        (tester) async {
       final mock = MockClient((req) async {
         if (req.url.path == '/v1/market/lots/browse') {
-          seen.add(req.url.query);
-          // Return a non-named crop so "Other" has something to show.
-          if (req.url.queryParameters['crop'] == 'Chilli') {
-            return jsonResp({
-              'data': [
-                {'id': 'lot-2', 'crop': 'Chilli', 'quantityQuintals': 40},
-              ],
-              'total': 1,
-            }, 200);
-          }
+          return jsonResp({'data': [lot()], 'total': 1}, 200);
+        }
+        if (req.url.path == '/v1/market/lots') {
+          // The owner\'s own open lot — browse would never return it.
+          return jsonResp({
+            'data': [
+              {
+                'id': 'lot-own',
+                'crop': 'Brinjal',
+                'quantityQuintals': 7,
+                'expectedRate': 1500,
+                'village': 'ProbeVillage',
+                'status': 'open',
+              },
+              // pending_review / taken_down own lots must NOT merge in.
+              {'id': 'lot-pending', 'crop': 'Hidden Pending', 'status': 'pending_review'},
+            ],
+            'total': 2,
+          }, 200);
         }
         return handleVyapari(req);
       });
       await pumpPage(tester, const FindProducePage(), mock: mock, act: () async {
-        final chilli = find.text('Chilli');
-        await tester.ensureVisible(chilli);
-        await tester.pump(const Duration(milliseconds: 100));
-        await tester.tap(chilli);
-        await tester.pump(const Duration(milliseconds: 400));
-        expect(seen.last, contains('crop=Chilli'));
-        expect(find.text('Chilli'), findsWidgets);
-        // "Other" keeps only lots whose crop is outside the 8 named chips;
-        // the base mock lot is Onion, so Other → empty state.
-        final other = find.text('Other');
-        await tester.ensureVisible(other);
-        await tester.pump(const Duration(milliseconds: 100));
-        await tester.tap(other);
-        await tester.pump(const Duration(milliseconds: 400));
-        expect(find.text('No Produce Lots Found'), findsOneWidget);
+        expect(find.text('Onion · Nashik Red'), findsOneWidget); // browse feed lot
+        expect(find.text('Brinjal'), findsWidgets); // own open lot merged: chip + card
+        expect(find.text('Yours'), findsOneWidget); // badge
+        expect(find.text('Hidden Pending'), findsNothing); // non-open not merged
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('produce chip filters client-side by the actual produce name (no ?crop= round-trip)', (tester) async {
+      final seen = <String>[];
+      final mock = MockClient((req) async {
+        if (req.url.path == '/v1/market/lots/browse') {
+          seen.add(req.url.query);
+          return jsonResp({
+            'data': [
+              lot(),
+              {'id': 'lot-2', 'crop': 'Brinjal', 'quantityQuintals': 40},
+            ],
+            'total': 2,
+          }, 200);
+        }
+        return handleVyapari(req);
+      });
+      await pumpPage(tester, const FindProducePage(), mock: mock, act: () async {
+        // Both produce names become chips.
+        expect(find.text('Brinjal'), findsWidgets); // chip + card
+        // Client-side filter: tap the Brinjal chip — the Onion card drops.
+        await tester.tap(find.widgetWithText(ChoiceChip, 'Brinjal'));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Onion · Nashik Red'), findsNothing);
+        expect(find.text('Brinjal'), findsWidgets);
+        // No server ?crop= round-trip for chip filtering (2026-12-17).
+        expect(seen.every((q) => !q.contains('crop=')), isTrue);
+        // Back to All restores both cards.
+        await tester.tap(find.widgetWithText(ChoiceChip, 'All'));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Onion · Nashik Red'), findsOneWidget);
       });
       await tester.pumpWidget(const SizedBox());
     });

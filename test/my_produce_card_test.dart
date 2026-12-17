@@ -188,6 +188,125 @@ void main() {
     });
   });
 
+  testWidgets('backend-created OPEN lot skips the publish chain (no un-publish)',
+      (tester) async {
+    // Live-verified 2026-12-17: the current backend returns create() lots
+    // OPEN. The app must NOT submit-for-review (that flips open →
+    // pending_review, UN-publishing) nor relist.
+    final board = <Map<String, dynamic>>[];
+    final calls = <String>[];
+    final mock = MockClient((req) async {
+      if (req.url.path == '/v1/market/lots' && req.method == 'POST') {
+        calls.add('create');
+        board
+          ..clear()
+          ..add({
+            'id': 'lot_new',
+            'crop': 'QA Cotton',
+            'quantityQuintals': 8.0,
+            'expectedRate': 1800,
+            'status': 'open',
+          });
+        return jsonResp({
+          'lot': {'id': 'lot_new', 'crop': 'QA Cotton', 'status': 'open'}
+        }, 201);
+      }
+      if (req.url.path == '/v1/market/lots' && req.method == 'GET') {
+        return jsonResp({'data': board}, 200);
+      }
+      if (req.url.path == '/v1/market/lots/lot_new/submit-for-review') {
+        calls.add('submit');
+        return jsonResp({'lot': {'id': 'lot_new', 'status': 'pending_review'}}, 200);
+      }
+      if (req.url.path == '/v1/market/lots/lot_new/relist') {
+        calls.add('relist');
+        return jsonResp({'lot': {'id': 'lot_new', 'status': 'open'}}, 200);
+      }
+      if (req.url.path == '/v1/leads/mine') {
+        return jsonResp({'data': []}, 200);
+      }
+      if (req.url.path == '/v1/reference/crops-suggest') {
+        return jsonResp({'items': []}, 200);
+      }
+      return jsonResp({'error': {'code': 'X'}}, 404);
+    });
+
+    await runInZone(tester, mock, () async {
+      await tester.tap(find.text('Sell New Lot'));
+      await tester.pumpAndSettle();
+      await tester.enterText(fieldByLabel('Crop'), 'QA Cotton');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.enterText(fieldByLabel('Quantity (q)'), '8');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Post Produce Lot'));
+      await tester.pumpAndSettle();
+
+      // create alone published the lot — the chain must not fire.
+      expect(calls, ['create']);
+      expect(find.text('Open'), findsOneWidget);
+      expect(find.textContaining('published'), findsOneWidget);
+      expect(find.textContaining('visible to buyers'), findsOneWidget);
+    });
+  });
+
+  testWidgets('publish failure surfaces the server error (no silent "saved")',
+      (tester) async {
+    final board = <Map<String, dynamic>>[];
+    final calls = <String>[];
+    final mock = MockClient((req) async {
+      if (req.url.path == '/v1/market/lots' && req.method == 'POST') {
+        calls.add('create');
+        board
+          ..clear()
+          ..add({
+            'id': 'lot_new',
+            'crop': 'QA Onion',
+            'quantityQuintals': 5.0,
+            'expectedRate': 1200,
+            'status': 'draft',
+          });
+        return jsonResp({
+          'lot': {'id': 'lot_new', 'crop': 'QA Onion', 'status': 'draft'}
+        }, 201);
+      }
+      if (req.url.path == '/v1/market/lots' && req.method == 'GET') {
+        return jsonResp({'data': board}, 200);
+      }
+      if (req.url.path == '/v1/market/lots/lot_new/submit-for-review') {
+        calls.add('submit');
+        return jsonResp({'error': {'code': 'SUBMIT_BOOM'}}, 500);
+      }
+      if (req.url.path == '/v1/market/lots/lot_new/relist') {
+        calls.add('relist');
+        return jsonResp({'lot': {'id': 'lot_new', 'status': 'open'}}, 200);
+      }
+      if (req.url.path == '/v1/leads/mine') {
+        return jsonResp({'data': []}, 200);
+      }
+      if (req.url.path == '/v1/reference/crops-suggest') {
+        return jsonResp({'items': []}, 200);
+      }
+      return jsonResp({'error': {'code': 'X'}}, 404);
+    });
+
+    await runInZone(tester, mock, () async {
+      await tester.tap(find.text('Sell New Lot'));
+      await tester.pumpAndSettle();
+      await tester.enterText(fieldByLabel('Crop'), 'QA Onion');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.enterText(fieldByLabel('Quantity (q)'), '5');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Post Produce Lot'));
+      await tester.pumpAndSettle();
+
+      // The chain stopped at the failing step and the toast names the
+      // failure — it must not claim "saved — tap Publish" silently.
+      expect(calls, ['create', 'submit']);
+      expect(find.textContaining('Could not publish the lot'), findsOneWidget);
+      expect(find.textContaining('Publish'), findsWidgets); // card retry action
+    });
+  });
+
   testWidgets('pending_review card offers Publish', (tester) async {
     final board = <Map<String, dynamic>>[
       serverLot()
