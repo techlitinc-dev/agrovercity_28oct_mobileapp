@@ -3,7 +3,6 @@
 Covers the five dedicated pages built in Batch B (dev routes render lang=mr):
   1. Coins & Rewards (/coins) — stat cards + tabs Wallet & Ledger /
      Rewards Store / Invite & Earn / Leaderboard
-  2. Tree Plantation (/tree-plantation) — 4 tabs, search, footer strip
   3. Ads & Promotions (/ads) — stats, My Campaigns, Launch New Campaign form
   4. Profit & Loss (/pnl) — summary cards, Crop-wise Economics,
      Break-even Calculator (live POST), Diary Analytics, Add Expense modal
@@ -104,41 +103,6 @@ def main():
         check('leaderboard section (rows or weekly note)',
               'जिल्हा किसान कॉइन्स लीडरबोर्ड' in t or 'Leaderboard' in t)
 
-        print('2. Tree Plantation ...')
-        txt, ok = goto(page, '/tree-plantation', 'वृक्षारोपण गोष्टी')
-        txt = body_text(page)
-        check('page title (Tree Plantation)', ok or 'वृक्षारोपण' in txt)
-        for label in ['वृक्षारोपण गोष्टी', 'एनजीओ व मोफत रोपे', 'बायोफ्युएल पिके', 'वृक्ष काळजी मार्गदर्शक']:
-            check(f'tab "{label}"', label in txt or {
-                'वृक्षारोपण गोष्टी': 'Plantation Stories',
-                'एनजीओ व मोफत रोपे': 'NGOs & Free Saplings',
-                'बायोफ्युएल पिके': 'Biofuel Crops',
-                'वृक्ष काळजी मार्गदर्शक': 'Tree Care Guides',
-            }[label] in txt)
-        check('search field', 'शोधा' in txt or 'Search' in txt)
-        check('footer carbon strip',
-              'कार्बन लेजर' in body_text(page) or 'carbon ledger' in body_text(page))
-        # NGOs tab → Request Free Saplings sheet
-        tap(page, 'एनजीओ व मोफत रोपे') or tap(page, 'NGOs & Free Saplings')
-        page.wait_for_timeout(1800)
-        enable_semantics(page)
-        t, _ = wait_text(page, 'रोपे', 8)
-        enable_semantics(page)
-        t = body_text(page)
-        if 'मोफत रोपे मागवा' in t or 'Request Free Saplings' in t:
-            tap(page, 'मोफत रोपे मागवा') or tap(page, 'Request Free Saplings')
-            page.wait_for_timeout(1200)
-            enable_semantics(page)
-            t2 = body_text(page)
-            check('sapling request sheet (species/qty/purpose)',
-                  ('प्रजाती' in t2 or 'Species' in t2) and ('संख्या' in t2 or 'Quantity' in t2)
-                  and ('उद्देश' in t2 or 'Purpose' in t2))
-            page.keyboard.press('Escape')
-            page.wait_for_timeout(600)
-        else:
-            check('sapling request sheet (species/qty/purpose)',
-                  'एनजीओ सूचीबद्ध नाहीत' in t or 'No NGO partners' in t or 'एनजीओ' in t)
-
         print('3. Ads & Promotions ...')
         txt, ok = goto(page, '/ads', 'मोहीम तयार करा')
         txt = body_text(page)
@@ -205,11 +169,13 @@ def main():
         txt, ok = goto(page, '/news', 'कृषी बातम्या')
         txt = body_text(page)
         check('page title (Agriculture News & Audio)', ok or 'कृषी बातम्या' in txt)
-        for label in ['कृषी बातम्या', 'व्हिडिओ', 'ब्लॉग', 'लाइव्ह चॅनेल', 'तज्ज्ञ संवाद', 'कार्यशाळा']:
+        for label in ['कृषी बातम्या', 'व्हिडिओ', 'ब्लॉग']:
             check(f'tab "{label}"', label in txt or {
-                'कृषी बातम्या': 'Agri News', 'व्हिडिओ': 'Videos', 'ब्लॉग': 'Blogs',
-                'लाइव्ह चॅनेल': 'Live Channels', 'तज्ज्ञ संवाद': 'Expert Talks',
-                'कार्यशाळा': 'Workshops'}[label] in txt)
+                'कृषी बातम्या': 'Agri News', 'व्हिडिओ': 'Videos', 'ब्लॉग': 'Blogs'}[label] in txt)
+        check('removed tabs absent (Live Channels / Expert Talks / Workshops)',
+              'लाइव्ह चॅनेल' not in txt and 'Live Channels' not in txt
+              and 'तज्ज्ञ संवाद' not in txt and 'Expert Talks' not in txt
+              and 'कार्यशाळा' not in txt and 'Workshops' not in txt)
         t = body_text(page)
         check('news feed (articles or empty note)',
               'Agri Update' in t.upper() or 'कृषी' in t or 'अपडेट' in t or 'उपलब्ध नाहीत' in t)

@@ -144,13 +144,21 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('create course sheet posts to /v1/courses with access fields',
+    testWidgets('create course sheet posts to /v1/courses then auto-publishes (PUT status)',
         (tester) async {
       String? createBody;
+      String? publishBody;
       final mock = MockClient((req) async {
         if (req.method == 'POST' && req.url.path == '/v1/courses') {
           createBody = req.body;
           return jsonResp({'id': 'crs-2', 'title': 'Tomato Protection Masterclass'}, 201);
+        }
+        // 2026-12-18: the sheet publishes right after create so the course
+        // reaches the student catalog (server creates `pendingReview`; the
+        // catalog only serves `published`).
+        if (req.method == 'PUT' && req.url.path == '/v1/courses/crs-2') {
+          publishBody = req.body;
+          return jsonResp({'id': 'crs-2', 'status': 'published'}, 200);
         }
         return handleInstructor(req);
       });
@@ -170,6 +178,9 @@ void main() {
           'priceRupees': 0,
           'language': 'hi',
         });
+        expect(publishBody, isNotNull, reason: 'create must auto-publish');
+        expect(jsonDecode(publishBody!), {'status': 'published'});
+        expect(find.textContaining('visible in the Courses catalog'), findsOneWidget);
       });
       await tester.pumpWidget(const SizedBox());
     });

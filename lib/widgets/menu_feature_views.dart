@@ -6,19 +6,27 @@ import '../theme/app_colors.dart';
 
 /// Shows an interactive bottom sheet for the selected Menu Tool
 /// fully integrated with live backend endpoints on `65.20.92.22:8000`.
-void showMenuFeatureModal(BuildContext context, MenuToolItem tool) {
+/// Fallback path only — every current tile has a dedicated web-parity page
+/// (openEcosystemFeature). [lang] drives the localized title.
+void showMenuFeatureModal(BuildContext context, MenuToolItem tool,
+    {String lang = 'en'}) {
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (ctx) => MenuFeatureDetailSheet(tool: tool),
+    builder: (ctx) => MenuFeatureDetailSheet(tool: tool, lang: lang),
   );
 }
 
 class MenuFeatureDetailSheet extends StatefulWidget {
   final MenuToolItem tool;
+  final String lang;
 
-  const MenuFeatureDetailSheet({super.key, required this.tool});
+  const MenuFeatureDetailSheet({
+    super.key,
+    required this.tool,
+    this.lang = 'en',
+  });
 
   @override
   State<MenuFeatureDetailSheet> createState() => _MenuFeatureDetailSheetState();
@@ -52,9 +60,6 @@ class _MenuFeatureDetailSheetState extends State<MenuFeatureDetailSheet> {
           break;
         case 'news_audio':
           result = await ApiService.getNewsList();
-          break;
-        case 'tree_plantation':
-          result = await ApiService.getTreeHubData();
           break;
         case 'kisan_coins':
           result = await ApiService.getKisanCoinsData();
@@ -165,7 +170,7 @@ class _MenuFeatureDetailSheetState extends State<MenuFeatureDetailSheet> {
                         children: [
                           Flexible(
                             child: Text(
-                              widget.tool.marathiTitle,
+                              widget.tool.titleFor(widget.lang),
                               style: GoogleFonts.inter(
                                 fontSize: 16,
                                 fontWeight: FontWeight.bold,
@@ -198,7 +203,7 @@ class _MenuFeatureDetailSheetState extends State<MenuFeatureDetailSheet> {
                         ],
                       ),
                       Text(
-                        '${widget.tool.englishTitle} • 65.20.92.22:8000',
+                        '${widget.tool.titleEn} • 65.20.92.22:8000',
                         style: GoogleFonts.inter(
                           fontSize: 11.5,
                           color: const Color(0xFF64748B),
@@ -265,8 +270,6 @@ class _MenuFeatureDetailSheetState extends State<MenuFeatureDetailSheet> {
         return _buildCoursesContent();
       case 'news_audio':
         return _buildNewsAudioContent();
-      case 'tree_plantation':
-        return _buildTreePlantationContent();
       case 'kisan_coins':
         return _buildKisanCoinsContent();
       case 'refer_earn':
@@ -677,91 +680,6 @@ class _MenuFeatureDetailSheetState extends State<MenuFeatureDetailSheet> {
   }
 
   // 5. TREE PLANTATION HUB
-  Widget _buildTreePlantationContent() {
-    final map = _data as Map<String, dynamic>? ?? {};
-    final species = map['species'] as List<dynamic>? ?? [];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFF2E7D32), Color(0xFF1B5E20)],
-            ),
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'तुमचे कार्बन क्रेडिट्स (Carbon Credits): 8.4 Tons',
-                style: GoogleFonts.inter(
-                  fontSize: 14,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'वृक्षारोपण करा, पर्यावरण सांभाळा आणि अतिरिक्त हमी उत्पन्न मिळवा.',
-                style: GoogleFonts.inter(
-                  fontSize: 11.5,
-                  color: Colors.white.withValues(alpha: 0.9),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
-        ...species.map((s) {
-          final m = s as Map<String, dynamic>;
-          return Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  m['name'] ?? '',
-                  style: GoogleFonts.inter(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: const Color(0xFF1B5E20),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text('कालावधी: ${m['gestationPeriod'] ?? ''}'),
-                Text('जमीन योग्यता: ${m['suitability'] ?? ''}'),
-                Text(
-                  'अपेक्षित नफा: ${m['expectedReturnPerAcre'] ?? ''}',
-                  style: GoogleFonts.inter(
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.primaryGreen,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'योजना: ${m['subsidyScheme'] ?? ''}',
-                  style: GoogleFonts.inter(
-                    fontSize: 11.5,
-                    color: const Color(0xFF0288D1),
-                  ),
-                ),
-              ],
-            ),
-          );
-        }),
-      ],
-    );
-  }
-
-  // 6. KISAN COINS
   Widget _buildKisanCoinsContent() {
     final map = _data as Map<String, dynamic>? ?? {};
     final coins = map['agriCoins'] ?? 0;

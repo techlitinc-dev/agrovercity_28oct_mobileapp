@@ -21,12 +21,9 @@ import 'screens/ecosystem/coins_rewards_page.dart';
 import 'screens/ecosystem/government_schemes_page.dart';
 import 'screens/ecosystem/invite_earn_page.dart';
 import 'screens/ecosystem/land_records_page.dart';
-import 'screens/ecosystem/mall_orders_page.dart';
-import 'screens/ecosystem/mall_wishlist_page.dart';
 import 'screens/ecosystem/profit_loss_page.dart';
 import 'screens/ecosystem/ratings_center_page.dart';
 import 'screens/ecosystem/saved_following_page.dart';
-import 'screens/ecosystem/tree_plantation_page.dart';
 import 'screens/agri_market_seller/ams_coupons_page.dart';
 import 'screens/agri_market_seller/ams_dashboard_page.dart';
 import 'screens/agri_market_seller/ams_enquiries_page.dart';
@@ -154,8 +151,6 @@ class AgrovercityApp extends StatelessWidget {
       case '/coins':
       case '/coins-rewards':
         return const CoinsRewardsPage(lang: 'mr');
-      case '/tree-plantation':
-        return const TreePlantationPage(lang: 'mr');
       case '/ads':
       case '/ads-promotions':
         return const AdsPromotionsPage(lang: 'mr');
@@ -173,10 +168,6 @@ class AgrovercityApp extends StatelessWidget {
       case '/agri-market':
       case '/mall':
         return const AgriMarketPage(lang: 'mr');
-      case '/mall-orders':
-        return const MallOrdersPage(lang: 'mr');
-      case '/mall-wishlist':
-        return const MallWishlistPage(lang: 'mr');
       case '/courses':
       case '/academy':
         return const CoursesPage(lang: 'mr');

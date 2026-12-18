@@ -2190,42 +2190,8 @@ class ApiService {
     return [];
   }
 
-  /// 5. Tree Plantation Hub (/v1/tree/biofuel, /v1/tree/schemes)
-  static Future<Map<String, dynamic>> getTreeHubData() async {
-    final token = await ensureAuth();
-    List<dynamic> species = [];
-    List<dynamic> schemes = [];
-
-    try {
-      final res1 = await http.get(
-        Uri.parse('$baseUrl/v1/tree/biofuel'),
-        headers: {..._headers, 'Authorization': 'Bearer $token'},
-      );
-      if (res1.statusCode == 200) {
-        final data = jsonDecode(res1.body);
-        if (data is Map && data['data'] is List) species = data['data'];
-      }
-    } catch (_) {}
-
-    try {
-      final res2 = await http.get(
-        Uri.parse('$baseUrl/v1/tree/schemes'),
-        headers: {..._headers, 'Authorization': 'Bearer $token'},
-      );
-      if (res2.statusCode == 200) {
-        final data = jsonDecode(res2.body);
-        if (data is Map && data['data'] is List) schemes = data['data'];
-      }
-    } catch (_) {}
-
-    return {
-      'species': species,
-      'schemes': schemes,
-      'totalCarbonCredits': 0.0,
-      'saplingRequestsAllowed': schemes.isNotEmpty,
-    };
-  }
-
+  // 5. getTreeHubData (Tree Plantation Hub) was removed with the Tree
+  // Plantation feature on 2026-12-18 (user decision — docs/01).
   /// 6. Kisan Coins (/v1/gamification/status, /v1/gamification/ledger)
   static Future<Map<String, dynamic>> getKisanCoinsData() async {
     final token = await ensureAuth();
@@ -3079,6 +3045,15 @@ class ApiService {
         if (data is Map && data['data'] is List && (data['data'] as List).isNotEmpty) {
           serverLots = List<Map<String, dynamic>>.from(data['data']);
         }
+        // Seed the Find Produce fallback cache (gap #28) with the open lots:
+        // on a combined farmer+vyapari account the server refuses
+        // GET /v1/market/lots while the seller/vyapari profile is active
+        // (403 FORBIDDEN_ROLE) and the browse feed hides the caller's own
+        // lots, so this cache is the only source the vyapari-side Find
+        // Produce can merge from.
+        unawaited(StorageService.saveOwnLotsCache(serverLots
+            .where((l) => l['status']?.toString().toLowerCase() == 'open')
+            .toList()));
       } else {
         _loadFailed(tagFarmerProduce,
             ApiException('Server error (${res.statusCode}) — please try again.'));
@@ -4810,55 +4785,9 @@ class ApiService {
     }
   }
 
-  /// E25. Tree Plantation tab feeds — GET /v1/tree/{articles|ngos|biofuel|care-guides}?q=
-  static Future<List<Map<String, dynamic>>> getTreeFeed(String kind, {String q = ''}) async {
-    final path = switch (kind) {
-      'ngos' => '/v1/tree/ngos',
-      'biofuel' => '/v1/tree/biofuel',
-      'care' => '/v1/tree/care-guides',
-      _ => '/v1/tree/articles',
-    };
-    final qs = q.isNotEmpty ? '?q=${Uri.encodeQueryComponent(q)}' : '';
-    return _listOf(await _getJson('$path$qs'),
-        ['data', 'items', 'articles', 'ngos', 'crops', 'guides']);
-  }
-
-  /// E26. My sapling requests — GET /v1/tree/sapling-requests/mine
-  static Future<List<Map<String, dynamic>>> getMySaplingRequests() async =>
-      _listOf(await _getJson('/v1/tree/sapling-requests/mine'));
-
-  /// E27. My plantations — GET /v1/tree/plantations/mine
-  static Future<List<Map<String, dynamic>>> getMyPlantations() async =>
-      _listOf(await _getJson('/v1/tree/plantations/mine'));
-
-  /// E28. Request free saplings — POST /v1/tree/ngos/{id}/sapling-request
-  static Future<void> requestTreeSaplings(
-    String ngoId, {
-    String species = '',
-    int quantity = 1,
-    String purpose = 'boundary-plantation',
-  }) async {
-    final token = await ensureAuth();
-    try {
-      final res = await http
-          .post(
-            Uri.parse('$baseUrl/v1/tree/ngos/$ngoId/sapling-request'),
-            headers: {..._headers, 'Authorization': 'Bearer $token'},
-            body: jsonEncode({
-              if (species.isNotEmpty) 'species': species,
-              'quantity': quantity,
-              'purpose': purpose,
-            }),
-          )
-          .timeout(const Duration(milliseconds: 4000));
-      if (res.statusCode == 200 || res.statusCode == 201) return;
-      throw _parseError(jsonDecode(res.body), res.statusCode);
-    } on ApiException {
-      rethrow;
-    } catch (_) {
-      throw ApiException('Could not send the sapling request — please try again');
-    }
-  }
+  // E25–E28 (getTreeFeed / getMySaplingRequests / getMyPlantations /
+  // requestTreeSaplings) were removed with the Tree Plantation feature on
+  // 2026-12-18 (user decision — docs/01).
 
   /// E29. My ad campaigns — GET /v1/ads/mine
   static Future<List<Map<String, dynamic>>> getMyAds() async =>
@@ -4955,38 +4884,12 @@ class ApiService {
     return d is Map ? Map<String, dynamic>.from(d) : {};
   }
 
-  /// E36. Break-even calculator — POST /v1/pnl/break-even
-  /// Server schema (BreakEvenIn): {totalCost, expectedYieldQuintals} →
-  /// {minSafePricePerQuintal} (differs from the web's field names).
-  static Future<Map<String, dynamic>> computeBreakEven({
-    required num totalCost,
-    required num expectedYieldQuintals,
-  }) async {
-    final token = await ensureAuth();
-    try {
-      final res = await http
-          .post(
-            Uri.parse('$baseUrl/v1/pnl/break-even'),
-            headers: {..._headers, 'Authorization': 'Bearer $token'},
-            body: jsonEncode({
-              'totalCost': totalCost,
-              'expectedYieldQuintals': expectedYieldQuintals,
-            }),
-          )
-          .timeout(const Duration(milliseconds: 5000));
-      final data = jsonDecode(res.body);
-      if ((res.statusCode == 200 || res.statusCode == 201) && data is Map) {
-        return Map<String, dynamic>.from(data);
-      }
-      throw _parseError(data, res.statusCode);
-    } on ApiException {
-      rethrow;
-    } catch (_) {
-      throw ApiException('Could not compute break-even — please try again');
-    }
-  }
-
   /// E37. Add crop expense — POST /v1/pnl/crops/{cropId}/expenses
+  /// NB (2026-12-18): the PnL crop store is orphaned upstream — every
+  /// crop_id (crop-cycle id, crop name) returns CROP_NOT_FOUND and nothing
+  /// can register a PnL crop, so this path is unusable from the app. The
+  /// farmer P&L page posts crop expenses as diary entries instead (see
+  /// ProfitLossPage); the method stays for the day the backend reconnects it.
   static Future<void> addPnlCropExpense(
     String cropId, {
     required String category,
@@ -5018,6 +4921,26 @@ class ApiService {
       final res = await http
           .get(
             Uri.parse('$baseUrl/v1/pnl/report.pdf'),
+            headers: {'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
+        return res.bodyBytes;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Season diary report CSV — GET /v1/diary/report.csv.
+  /// The working season report for the farmer P&L page (2026-12-18): the
+  /// /v1/pnl store is disconnected upstream, while the diary CSV carries the
+  /// farmer's actual income/expense entries for the month.
+  static Future<Uint8List?> downloadDiaryReportCsv() async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/v1/diary/report.csv'),
             headers: {'Authorization': 'Bearer $token'},
           )
           .timeout(const Duration(seconds: 10));
@@ -5060,56 +4983,9 @@ class ApiService {
     }
   }
 
-  /// E41. Register for an expert talk — POST /v1/expert-talks/{id}/register
-  static Future<bool> registerExpertTalk(String talkId) async {
-    final token = await ensureAuth();
-    try {
-      final res = await http
-          .post(
-            Uri.parse('$baseUrl/v1/expert-talks/$talkId/register'),
-            headers: {..._headers, 'Authorization': 'Bearer $token'},
-            body: jsonEncode({}),
-          )
-          .timeout(const Duration(milliseconds: 3000));
-      return res.statusCode == 200 || res.statusCode == 201;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// E42. Enroll in a workshop — POST /v1/workshops/{id}/enroll
-  static Future<bool> enrollWorkshop(String workshopId) async {
-    final token = await ensureAuth();
-    try {
-      final res = await http
-          .post(
-            Uri.parse('$baseUrl/v1/workshops/$workshopId/enroll'),
-            headers: {..._headers, 'Authorization': 'Bearer $token'},
-            body: jsonEncode({}),
-          )
-          .timeout(const Duration(milliseconds: 3000));
-      return res.statusCode == 200 || res.statusCode == 201;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// E43. Remind me for a broadcast — POST /v1/channels/schedule/{id}/remind
-  static Future<bool> remindBroadcast(String bcastId) async {
-    final token = await ensureAuth();
-    try {
-      final res = await http
-          .post(
-            Uri.parse('$baseUrl/v1/channels/schedule/$bcastId/remind'),
-            headers: {..._headers, 'Authorization': 'Bearer $token'},
-            body: jsonEncode({}),
-          )
-          .timeout(const Duration(milliseconds: 3000));
-      return res.statusCode == 200 || res.statusCode == 201;
-    } catch (_) {
-      return false;
-    }
-  }
+  // E41–E43 (registerExpertTalk / enrollWorkshop / remindBroadcast) were
+  // removed with the Live Channels / Expert Talks / Workshops tabs on
+  // 2026-12-18 (user decision — docs/01).
 
   // ==========================================
   // ECOSYSTEM HUB (docs/01) — Batch C
@@ -5199,100 +5075,9 @@ class ApiService {
   // ECOSYSTEM HUB (docs/01) — Batch D (Agri Market + Courses)
   // ==========================================
 
-  /// E48. Mall wishlist — GET /v1/wishlist
-  static Future<List<Map<String, dynamic>>> getMallWishlist() async =>
-      _listOf(await _getJson('/v1/wishlist'), ['data', 'items', 'products', 'wishlist']);
-
-  /// E49. Remove from wishlist — DELETE /v1/wishlist/items/{productId}
-  static Future<bool> removeFromWishlist(String productId) async {
-    final token = await ensureAuth();
-    try {
-      final res = await http
-          .delete(
-            Uri.parse('$baseUrl/v1/wishlist/items/$productId'),
-            headers: {..._headers, 'Authorization': 'Bearer $token'},
-          )
-          .timeout(const Duration(milliseconds: 3000));
-      return res.statusCode == 200 || res.statusCode == 204;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// E50. Add to cart — POST /v1/cart/items
-  static Future<bool> addToCart(String productId, {int qty = 1}) async {
-    final token = await ensureAuth();
-    try {
-      final res = await http
-          .post(
-            Uri.parse('$baseUrl/v1/cart/items'),
-            headers: {..._headers, 'Authorization': 'Bearer $token'},
-            body: jsonEncode({'productId': productId, 'qty': qty}),
-          )
-          .timeout(const Duration(milliseconds: 3000));
-      return res.statusCode == 200 || res.statusCode == 201;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// E51. My marketplace orders — GET /v1/orders
-  static Future<List<Map<String, dynamic>>> getMyMallOrders() async =>
-      _listOf(await _getJson('/v1/orders'), ['data', 'items', 'orders']);
-
-  /// E52. Cancel an order — POST /v1/orders/{id}/cancel
-  static Future<void> cancelMallOrder(String orderId, {String reason = ''}) async {
-    final token = await ensureAuth();
-    try {
-      final res = await http
-          .post(
-            Uri.parse('$baseUrl/v1/orders/$orderId/cancel'),
-            headers: {..._headers, 'Authorization': 'Bearer $token'},
-            body: jsonEncode({if (reason.isNotEmpty) 'reason': reason}),
-          )
-          .timeout(const Duration(milliseconds: 4000));
-      if (res.statusCode == 200 || res.statusCode == 201) return;
-      throw _parseError(jsonDecode(res.body), res.statusCode);
-    } on ApiException {
-      rethrow;
-    } catch (_) {
-      throw ApiException('Could not cancel the order — please try again');
-    }
-  }
-
-  /// E53. Reorder a delivered order — POST /v1/orders/{id}/reorder
-  static Future<bool> reorderMallOrder(String orderId) async {
-    final token = await ensureAuth();
-    try {
-      final res = await http
-          .post(
-            Uri.parse('$baseUrl/v1/orders/$orderId/reorder'),
-            headers: {..._headers, 'Authorization': 'Bearer $token'},
-            body: jsonEncode({}),
-          )
-          .timeout(const Duration(milliseconds: 4000));
-      return res.statusCode == 200 || res.statusCode == 201;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// E54. Order invoice PDF — GET /v1/orders/{id}/invoice.pdf
-  static Future<Uint8List?> downloadOrderInvoice(String orderId) async {
-    final token = await ensureAuth();
-    try {
-      final res = await http
-          .get(
-            Uri.parse('$baseUrl/v1/orders/$orderId/invoice.pdf'),
-            headers: {'Authorization': 'Bearer $token'},
-          )
-          .timeout(const Duration(seconds: 10));
-      if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
-        return res.bodyBytes;
-      }
-    } catch (_) {}
-    return null;
-  }
+  // Mall orders/wishlist/cart/invoice helpers (E48–E54) were removed with
+  // the My Orders / My Wishlist surfaces on 2026-12-18 (user decision:
+  // Agri Market page shows only the Coming Soon placeholder — docs/01).
 
   /// E55. Course catalog — GET /v1/courses?search=&category=&isFree=
   static Future<List<Map<String, dynamic>>> getCourseCatalog({
@@ -5341,35 +5126,9 @@ class ApiService {
   static Future<List<Map<String, dynamic>>> getMyCourses() async =>
       _listOf(await _getJson('/v1/courses/mine'), ['data', 'items', 'courses']);
 
-  /// E56c. My Questions — GET /v1/courses/my-questions
-  /// Every question the learner asked, across courses, with the
-  /// answered/unanswered state and the instructor's answers.
-  static Future<List<Map<String, dynamic>>> getMyCourseQuestions() async =>
-      _listOf(await _getJson('/v1/courses/my-questions'), ['data', 'items', 'questions']);
-
-  /// E56d. Ask a course question — POST /v1/courses/{id}/questions
-  /// Body: `{question (4–1000 chars), lessonId?}`.
-  static Future<void> askCourseQuestion(String courseId, String question,
-      {String? lessonId}) async {
-    final token = await ensureAuth();
-    final payload = <String, dynamic>{'question': question};
-    if (lessonId != null && lessonId.isNotEmpty) payload['lessonId'] = lessonId;
-    try {
-      final res = await http
-          .post(
-            Uri.parse('$baseUrl/v1/courses/$courseId/questions'),
-            headers: {..._headers, 'Authorization': 'Bearer $token'},
-            body: jsonEncode(payload),
-          )
-          .timeout(const Duration(milliseconds: 5000));
-      if (res.statusCode == 200 || res.statusCode == 201) return;
-      throw _parseError(jsonDecode(res.body), res.statusCode);
-    } on ApiException {
-      rethrow;
-    } catch (_) {
-      throw ApiException('Could not post the question — please try again');
-    }
-  }
+  // E56c (GET /v1/courses/my-questions) and E56d (POST
+  // /v1/courses/{id}/questions) were removed with the My Questions / Ask
+  // Question feature on 2026-12-18 (user decision — docs/01).
 
   /// E56e. Open the 1:1 doubt-solving chat with the course instructor —
   /// POST /v1/courses/{id}/chat. Unlocks for learners with granted access and
@@ -6351,32 +6110,51 @@ class ApiService {
       // Produce on the same account" look like the lot vanished. Merge the
       // owner's open lots in, flagged `isOwnLot` for the "Yours" badge, so
       // one account wearing both personas still sees its live lots here.
-      // Best-effort: any failure degrades to the clean browse feed.
+      //
+      // Fallback (gap #28, live-verified 2026-12-18): with the active
+      // profile seller/vyapari the server refuses this farmer-role endpoint
+      // (403 FORBIDDEN_ROLE), so merge from the last successful fetch's
+      // on-device cache (seeded by getSellProduceLots / a previous farmer
+      // profile merge) instead of degrading to a feed without the account's
+      // own lots. Any failure of the fallback itself degrades to the clean
+      // browse feed.
       try {
         final mine = _listOf(await _sendJson('GET', '/v1/market/lots'),
             ['data', 'items', 'lots'])
             .where((l) => l['status']?.toString().toLowerCase() == 'open')
             .toList();
-        final byId = <String, int>{};
-        for (var i = 0; i < lots.length; i++) {
-          byId[lots[i]['id']?.toString() ?? ''] = i;
-        }
-        for (final l in mine) {
-          final id = l['id']?.toString() ?? '';
-          final idx = byId[id];
-          if (idx != null) {
-            lots[idx]['isOwnLot'] = true;
-          } else {
-            byId[id] = lots.length;
-            lots.add({...l, 'isOwnLot': true});
-          }
-        }
-      } catch (_) {}
+        unawaited(StorageService.saveOwnLotsCache(mine));
+        _mergeOwnLotsIntoFeed(lots, mine);
+      } catch (_) {
+        final cached = await StorageService.getOwnLotsCache();
+        if (cached.isNotEmpty) _mergeOwnLotsIntoFeed(lots, cached);
+      }
       return lots;
     } catch (e) {
       // Was a silent [] — the page now surfaces this via lastLoadError.
       _loadFailed(tagMarketBrowse, e);
       return [];
+    }
+  }
+
+  /// Merge the account's own `open` lots into a browse feed that hides them
+  /// server-side; feed entries with the same id just get the `isOwnLot`
+  /// badge (shared by the live merge and the gap #28 cache fallback).
+  static void _mergeOwnLotsIntoFeed(
+      List<Map<String, dynamic>> lots, List<Map<String, dynamic>> mine) {
+    final byId = <String, int>{};
+    for (var i = 0; i < lots.length; i++) {
+      byId[lots[i]['id']?.toString() ?? ''] = i;
+    }
+    for (final l in mine) {
+      final id = l['id']?.toString() ?? '';
+      final idx = byId[id];
+      if (idx != null) {
+        lots[idx]['isOwnLot'] = true;
+      } else {
+        byId[id] = lots.length;
+        lots.add({...l, 'isOwnLot': true});
+      }
     }
   }
 

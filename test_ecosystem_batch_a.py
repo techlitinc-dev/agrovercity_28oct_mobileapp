@@ -221,10 +221,12 @@ def main():
         for label in ['Agri Market', 'Agriculture News & Audio', 'Coins & Rewards',
                       'Invite & Earn', 'Government Schemes', 'My Land Records (7/12)',
                       'My Diary', 'Ads & Promotions', 'AI Analysis', 'AI Crop Scanner',
-                      'Climate', 'Tree Plantation']:
+                      'Climate & Water']:
             check(f'menu label "{label}"', label in txt)
         check('old "Advertiesment" typo gone', 'Advertiesment' not in txt)
         check('Women Hub tile removed', 'Women Hub' not in txt)
+        check('Tree Plantation tile removed (2026-12-18)',
+              'Tree Plantation' not in txt and 'वृक्षारोपण' not in txt)
 
         print('8. Page errors ...')
         check('no JS page errors', len(errors) == 0)

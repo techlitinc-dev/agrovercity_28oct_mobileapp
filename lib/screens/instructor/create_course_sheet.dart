@@ -71,7 +71,52 @@ class _CreateCourseSheetState extends State<_CreateCourseSheet> {
         'priceRupees': _accessType == 'paid' ? num.tryParse(_priceCtrl.text.trim()) ?? 0 : 0,
         'language': _language,
       });
-      if (mounted) Navigator.of(context).pop(course);
+      // Publish immediately (2026-12-18, user decision). The server creates
+      // courses as `pendingReview`, and the student catalog
+      // (GET /v1/courses — the Courses tile) only serves `published` ones;
+      // live-verified that without this step a teacher-created course never
+      // reaches the catalog or its category filter. Self-publish is
+      // teacher-allowed server-side (no admin gate); the builder's
+      // Unpublish toggle remains the reversal path. A publish failure must
+      // not lose the created course — it stays `pendingReview` with the
+      // builder Publish toggle as the retry.
+      var courseId = strOf(course, ['id']);
+      for (final k in ['course', 'data']) {
+        if (courseId.isEmpty && course[k] is Map) {
+          courseId = strOf(Map<String, dynamic>.from(course[k] as Map), ['id']);
+        }
+      }
+      var published = false;
+      if (courseId.isNotEmpty) {
+        try {
+          await ApiService.setCourseStatus(courseId, 'published');
+          course['status'] = 'published';
+          published = true;
+        } on ApiException catch (_) {
+          published = false;
+        } catch (_) {
+          published = false;
+        }
+      }
+      if (!mounted) return;
+      farmerToast(
+        context,
+        published
+            ? trLang(
+                widget.lang,
+                'Course published — it is now visible in the Courses catalog under its category.',
+                'कोर्स प्रकाशित — अब यह Courses कैटलॉग में अपनी श्रेणी के अंतर्गत दिखेगा।',
+                'कोर्स प्रकाशित — आता तो Courses कॅटलॉगमध्ये त्याच्या श्रेणीखाली दिसेल.',
+              )
+            : trLang(
+                widget.lang,
+                'Course created (pending review) — open the Course Builder and tap Publish to list it in the catalog.',
+                'कोर्स बन गया (समीक्षा बाकी) — कैटलॉग में लिस्ट करने के लिए Course Builder में Publish दबाएं।',
+                'कोर्स तयार झाला (समीक्षा बाकी) — कॅटलॉगमध्ये सूचीबद्ध करण्यासाठी Course Builder मध्ये Publish दाबा.',
+              ),
+        published ? const Color(0xFF059669) : const Color(0xFFB45309),
+      );
+      Navigator.of(context).pop(course);
     } on ApiException catch (e) {
       if (mounted) {
         setState(() {

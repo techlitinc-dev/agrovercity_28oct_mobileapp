@@ -192,12 +192,52 @@ class StorageService {
     return prefs.getString(_keyLandUnit);
   }
 
+  static const String _keyOwnLotsCache = 'agrovercity_own_lots_cache';
+
+  /// The account's own open sell-produce lots, last seen from a successful
+  /// farmer-profile fetch (GET /v1/market/lots — My Produce or the Find
+  /// Produce own-lot merge). Written on every successful refresh; read by
+  /// ApiService.browseMarketLots as a fallback when the live own-lot fetch
+  /// is refused: with the active profile seller/vyapari the server gates
+  /// that endpoint to the farmer role (403 FORBIDDEN_ROLE) while the browse
+  /// feed also hides the caller's own lots, which would otherwise leave the
+  /// account's lots unreachable in Find Produce (gap #28, live-verified
+  /// 2026-12-18). Cleared on logout so lots never leak across accounts.
+  static Future<void> saveOwnLotsCache(List<Map<String, dynamic>> lots) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyOwnLotsCache, jsonEncode(lots));
+  }
+
+  static Future<List<Map<String, dynamic>>> getOwnLotsCache() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyOwnLotsCache);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      }
+    } catch (_) {
+      // Corrupt cache — behave as empty.
+    }
+    return [];
+  }
+
+  static Future<void> clearOwnLotsCache() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_keyOwnLotsCache);
+  }
+
   static Future<void> clearAll() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_keyAccessToken);
     await prefs.remove(_keyRefreshToken);
     await prefs.remove(_keyUser);
     await prefs.remove(_keyLoginTime);
+    await prefs.remove(_keyOwnLotsCache);
     // Record when this session ended (kept across logins by design)
     await prefs.setString(
         _keyLastLogoutTime, DateTime.now().toIso8601String());

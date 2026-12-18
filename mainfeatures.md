@@ -59,13 +59,16 @@ These are the personas a user can select at registration and switch between in t
 - **Climate** (water/weather)
 - **My Land Records (7/12)**
 - **My Diary**
-- **Tree Plantation**
 - **Ads & Promotions**
 - **Profit & Loss (P&L)**
 - **Coins & Rewards** (Kisan Coins wallet)
 - **Ratings & Reviews** center
 - **Saved & Following**
 - **Invite & Earn** (referrals)
+
+> **App All Tools order (2026-12-18 user decision):** the mobile All Tools menu shows these hubs in this order — **AI Analysis · AI Crop Scanner · My Diary · Profit & Loss · Government Schemes · My Land Records (7/12) · Agriculture News & Audio · Ads & Promotions · Invite & Earn · Coins & Rewards · Courses · Agri Market · Climate & Water** (13 tiles — Tree Plantation removed 2026-12-18) — with each tile labelled **only in the user-selected language** (en/hi/mr; English tile "Climate & Water" per the user's wording). Ratings & Reviews and Saved & Following stay profile-menu surfaces, not All Tools tiles.
+
+> **App surface notes (2026-12-18 user decisions):** **Agri Market** shows only the "Coming Soon" placeholder — the My Orders / My Wishlist entries, their pages and dev routes were removed. **Courses**: teacher-created courses are auto-published on create so they (and their category) appear in the student Course Catalog immediately; **My Learning** renders My Courses + Saved Courses as stacked blocks, and the My Questions / Ask Question surface was removed; **Agriculture News & Audio** keeps only the Agri News / Videos / Blogs tabs (Live Channels, Expert Talks, Workshops removed 2026-12-18); **Tree Plantation** was removed from the app entirely (tile + page), web unchanged. **Profit & Loss** is persona-aware (2026-12-18): Add Expense fields follow the active persona — farmer: crop picker fed by the farmer's real My Crops (hardcoded fallback removed) saved as a diary expense entry; transporter: trip picker → trip expense; women hub: enterprise line picker → enterprise expense; other personas show a "not available yet" state (no backend expense endpoint exists for them — docs/gapmodule0.md #30). Farmer summary cards + Crop-wise Economics read the diary analytics feed and the Season Report downloads the diary CSV, because the backend `/v1/pnl` store is orphaned (every crop expense id 404s, summary always zero — docs/gapmodule0.md #29). The Break-even Calculator computes locally (price = cost ÷ yield, margin at expected price).
 
 > Transporter exception: My Diary, Ads & Promotions, and Ratings & Reviews are hidden from the transporter's menu (routes still exist for deep links).
 
@@ -117,7 +120,7 @@ These are the personas a user can select at registration and switch between in t
 
 ### 3.4 Agri Vyapari (Seller) 🏪
 - **Dashboard** — New Applications · Active Requirements · Recent Connections (web `/seller` parity; broker widgets removed 2026-12-14)
-- **Find Produce** — dynamic produce-name filter chips derived from the live feed (**All + one chip per produce actually listed**, client-side — the old hardcoded Soybean/Onion/…/Chilli/Other row was removed 2026-12-17 by user decision) + District / state filter; the caller's own open lots are merged in with a **Yours** badge because the server feed hides them (2026-12-17)
+- **Find Produce** — dynamic produce-name filter chips derived from the live feed (**All + one chip per produce actually listed**, client-side — the old hardcoded Soybean/Onion/…/Chilli/Other row was removed 2026-12-17 by user decision) + District / state filter; the caller's own open lots are merged in with a **Yours** badge because the server feed hides them (2026-12-17). When the seller/vyapari profile is active the server refuses the own-lots endpoint (403 FORBIDDEN_ROLE), so the merge falls back to the on-device own-lots cache seeded by My Produce (2026-12-18, gapmodule0 #28 — proper backend fix pending)
 - **Post Requirement** — "Post a Requirement" web form (Crop*, Variety, Quantity (q)*, Max Price (₹/q), Grade A/B/C, Delivery / Pickup Area*, Needed By, Quality Notes / Message) + My Requirements list with Close
 - **My Connections**
 - **Mandi Prices** — rates board

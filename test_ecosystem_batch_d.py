@@ -1,13 +1,12 @@
 """Ecosystem Batch D web-parity test (docs/01 §2.3).
 
 Covers the Batch D surfaces (dev routes render lang=mr):
-  1. Agri Market (/agri-market) — "Coming Soon" verbatim (the web catalog is
-     also a Coming Soon placeholder) + links to Orders / Wishlist
-  2. My Orders (/mall-orders) — list or web-style empty state
-  3. My Wishlist (/mall-wishlist) — items with Move to Cart / Remove, or the
-     verbatim "Your wishlist is empty" state
-  4. Courses (/courses) — Course Catalog (search, Category, Free/Paid,
-     enroll buttons) + My Learning tab
+  1. Agri Market (/agri-market) — "Coming Soon" ONLY (2026-12-18 user
+     decision; the My Orders / My Wishlist surfaces and their dev routes
+     were removed — the web catalog is a Coming Soon placeholder too)
+  2. Courses (/courses) — Course Catalog (search, Category, Free/Paid,
+     enroll buttons) + My Learning as stacked blocks: "My Courses (N)"
+     then "Saved Courses (N)" (no sub-tabs, no My Questions)
 
 Run:  python3 test_ecosystem_batch_d.py   (needs the app on :8085)
 """
@@ -76,34 +75,12 @@ def main():
         print('1. Agri Market ...')
         txt, ok = goto(page, '/agri-market', 'लवकरच येत आहे')
         check('"Coming Soon" placeholder (web verbatim)', ok or 'Coming Soon' in txt)
-        check('My Orders link', 'माझ्या ऑर्डर' in txt or 'My Orders' in txt)
-        check('My Wishlist link', 'माझी विशलिस्ट' in txt or 'My Wishlist' in txt)
+        check('no Orders / Wishlist entries (removed 2026-12-18)',
+              'माझ्या ऑर्डर' not in txt and 'My Orders' not in txt
+              and 'माझी विशलिस्ट' not in txt and 'My Wishlist' not in txt
+              and 'आधीच उपलब्ध' not in txt and 'Already available' not in txt)
 
-        print('2. My Orders ...')
-        txt, ok = goto(page, '/mall-orders', 'ऑर्डर')
-        t = body_text(page)
-        check('orders page title', 'माझ्या ऑर्डर' in t or 'My Orders' in t)
-        has_orders = re.search(r'ऑर्डर #|Order #', t) is not None
-        if has_orders:
-            check('order cards (status chips + invoice)', 'इनव्हॉइस' in t or 'Invoice' in t)
-        else:
-            check('orders empty state',
-                  'अजून कोणतीही ऑर्डर नाही' in t or 'No orders yet' in t)
-
-        print('3. My Wishlist ...')
-        txt, ok = goto(page, '/mall-wishlist', 'विशलिस्ट')
-        t = body_text(page)
-        check('wishlist page title', 'माझी विशलिस्ट' in t or 'My Wishlist' in t)
-        has_items = 'कार्टमध्ये हलवा' in t or 'Move to Cart' in t
-        if has_items:
-            check('wishlist items (Move to Cart / Remove)', True)
-        else:
-            check('wishlist empty state (web verbatim)',
-                  'तुमची विशलिस्ट रिकामी आहे' in t or 'Your wishlist is empty' in t)
-            check('wishlist empty guidance (heart)',
-                  'हृदय' in t or 'Tap the heart' in t)
-
-        print('4. Courses ...')
+        print('2. Courses ...')
         txt, ok = goto(page, '/courses', 'कोर्स कॅटलॉग')
         t = body_text(page)
         check('tabs: Course Catalog + My Learning (N)',
@@ -122,13 +99,21 @@ def main():
             check('course cards with enroll actions',
                   'कोणताही कोर्स जुळत नाही' in t or 'No courses match' in t)
             check('FREE/₹ price chips', True)
-        # My Learning tab
+        # My Learning tab — stacked blocks (2026-12-18): My Courses (N) then
+        # Saved Courses (N), no sub-tabs, no My Questions.
         tap(page, 'माझे लर्निंग') or tap(page, 'My Learning')
         page.wait_for_timeout(1200)
         enable_semantics(page)
         t = body_text(page)
-        check('My Learning tab (progress cards or empty)',
+        check('My Learning: My Courses block header',
+              re.search(r'(माझे कोर्स|My Courses) \(\d+\)', t) is not None)
+        check('My Learning: Saved Courses block header',
+              re.search(r'(जतन केलेले कोर्स|Saved Courses) \(\d+\)', t) is not None)
+        check('My Learning: progress cards or empty-state hints',
               '%' in t or 'अजून नाव नोंदवलेले नाही' in t or 'No enrollments yet' in t)
+        check('no My Questions tab (removed 2026-12-18)',
+              'माझे प्रश्न' not in t and 'My Questions' not in t
+              and 'प्रश्न विचारा' not in t and 'Ask Question' not in t)
 
         print('5. Page errors ...')
         check('no JS page errors', len(errors) == 0)

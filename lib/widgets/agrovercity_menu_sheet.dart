@@ -54,7 +54,7 @@ class _AgrovercityMenuSheetState extends State<AgrovercityMenuSheet> {
     // Dedicated web-parity pages first (docs/01); legacy sheet as fallback
     // for tiles not yet rebuilt.
     if (openEcosystemFeature(context, tool.id, lang: widget.lang)) return;
-    showMenuFeatureModal(context, tool);
+    showMenuFeatureModal(context, tool, lang: widget.lang);
   }
 
   @override
@@ -149,7 +149,8 @@ class _AgrovercityMenuSheetState extends State<AgrovercityMenuSheet> {
 
             const SizedBox(height: 4),
 
-            // 3. 4-Column Responsive Grid of All 15 Tools
+            // 3. 4-Column Responsive Grid of All 14 Tools (user-mandated
+            // order 2026-12-18 — see MenuToolItem.allTools)
             Flexible(
               child: SingleChildScrollView(
                 physics: const BouncingScrollPhysics(),
@@ -216,7 +217,7 @@ class _AgrovercityMenuSheetState extends State<AgrovercityMenuSheet> {
       onTap: () => _onToolTap(tool),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
         decoration: BoxDecoration(
           color: isSelected ? const Color(0xFFF0FDF4) : Colors.white,
           borderRadius: BorderRadius.circular(16),
@@ -257,37 +258,23 @@ class _AgrovercityMenuSheetState extends State<AgrovercityMenuSheet> {
 
             const SizedBox(height: 6),
 
-            // Marathi Title (e.g. शॉपिंग मॉल)
+            // Single label in the user's selected language (2026-12-18):
+            // the old fixed Marathi-title + English-subtitle pair is gone —
+            // English-selected users see English only, and so on. Font sized
+            // so the longest canonical labels (e.g. "My Land Records (7/12)")
+            // wrap to two full lines inside the 4-column tile.
             Text(
-              tool.marathiTitle,
+              tool.titleFor(widget.lang),
               textAlign: TextAlign.center,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: GoogleFonts.inter(
-                fontSize: 11.5,
+                fontSize: 10.8,
                 fontWeight: FontWeight.w700,
                 color: isSelected
                     ? const Color(0xFF14532D)
                     : const Color(0xFF0F172A),
-                height: 1.15,
-              ),
-            ),
-
-            const SizedBox(height: 2),
-
-            // English Title (e.g. Shopping Mall)
-            Text(
-              tool.englishTitle,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.inter(
-                fontSize: 9.5,
-                fontWeight: FontWeight.w500,
-                color: isSelected
-                    ? const Color(0xFF1E7B44)
-                    : const Color(0xFF64748B),
-                height: 1.15,
+                height: 1.2,
               ),
             ),
           ],

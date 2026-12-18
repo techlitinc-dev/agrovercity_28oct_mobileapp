@@ -11,6 +11,7 @@ import 'package:agrovercity_mobile/screens/vyapari/lot_detail_page.dart';
 import 'package:agrovercity_mobile/screens/vyapari/my_connections_page.dart';
 import 'package:agrovercity_mobile/screens/vyapari/post_requirement_page.dart';
 import 'package:agrovercity_mobile/screens/vyapari/vyapari_dashboard_page.dart';
+import 'package:agrovercity_mobile/services/api_service.dart';
 
 /// Vyapari module pages (docs/07) against a mocked
 /// /v1/demands + /v1/leads + /v1/broker/* + /v1/market/* + /v1/mandi/*
@@ -114,10 +115,17 @@ void main() {
 
   MockClient vyapariMock() => MockClient(handleVyapari);
 
+  /// Non-expired JWT-shaped token so ensureAuth() short-circuits.
+  const testToken =
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ0ZXN0LXVzZXIiLCJ0eXBlIjoiYWNjZXNzIiwiZXhwIjo0MDAwMDAwMDAwLCJpYXQiOjE3MDAwMDAwMDB9.testsig';
+
   Future<void> pumpPage(WidgetTester tester, Widget page,
-      {MockClient? mock, Future<void> Function()? act}) async {
+      {MockClient? mock,
+      Future<void> Function()? act,
+      Map<String, Object> extraPrefs = const {}}) async {
     SharedPreferences.setMockInitialValues({
-      'agrovercity_access_token': 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ0ZXN0LXVzZXIiLCJ0eXBlIjoiYWNjZXNzIiwiZXhwIjo0MDAwMDAwMDAwLCJpYXQiOjE3MDAwMDAwMDB9.testsig',
+      'agrovercity_access_token': testToken,
+      ...extraPrefs,
     });
     tester.view.physicalSize = const Size(900, 1900);
     tester.view.devicePixelRatio = 1.0;
@@ -201,6 +209,97 @@ void main() {
         expect(find.text('Hidden Pending'), findsNothing); // non-open not merged
       });
       await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets(
+        'own lots fall back to the on-device cache when the server refuses the list endpoint (gap #28)',
+        (tester) async {
+      final mock = MockClient((req) async {
+        if (req.url.path == '/v1/market/lots/browse') {
+          return jsonResp({'data': [lot()], 'total': 1}, 200);
+        }
+        if (req.url.path == '/v1/market/lots') {
+          // Seller/vyapari active profile on a combined account: the server
+          // gates this endpoint to the farmer role (live-verified 2026-12-18).
+          return jsonResp({
+            'error': {
+              'code': 'FORBIDDEN_ROLE',
+              'message': 'insufficient role for this action',
+            },
+          }, 403);
+        }
+        return handleVyapari(req);
+      });
+      await pumpPage(tester, const FindProducePage(),
+          mock: mock,
+          extraPrefs: {
+            'agrovercity_own_lots_cache': jsonEncode([
+              {
+                'id': 'lot-own',
+                'crop': 'Brinjal',
+                'quantityQuintals': 7,
+                'expectedRate': 1500,
+                'village': 'ProbeVillage',
+                'status': 'open',
+              },
+            ]),
+          }, act: () async {
+        expect(find.text('Onion · Nashik Red'), findsOneWidget); // browse feed lot
+        expect(find.text('Brinjal'), findsWidgets); // cached own lot merged: chip + card
+        expect(find.text('Yours'), findsOneWidget); // badge
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a successful own-lot merge refreshes the on-device fallback cache',
+        (tester) async {
+      final mock = MockClient((req) async {
+        if (req.url.path == '/v1/market/lots/browse') {
+          return jsonResp({'data': [lot()], 'total': 1}, 200);
+        }
+        if (req.url.path == '/v1/market/lots') {
+          return jsonResp({
+            'data': [
+              {'id': 'lot-own', 'crop': 'Brinjal', 'quantityQuintals': 7, 'status': 'open'},
+              // Non-open own lots must not pollute the fallback cache.
+              {'id': 'lot-pending', 'crop': 'Hidden Pending', 'status': 'pending_review'},
+            ],
+            'total': 2,
+          }, 200);
+        }
+        return handleVyapari(req);
+      });
+      await pumpPage(tester, const FindProducePage(), mock: mock, act: () async {
+        expect(find.text('Yours'), findsOneWidget);
+      });
+      await tester.pump(const Duration(milliseconds: 100));
+      final prefs = await SharedPreferences.getInstance();
+      final cached =
+          jsonDecode(prefs.getString('agrovercity_own_lots_cache')!) as List;
+      expect(cached.map((e) => e['id']).toList(), ['lot-own']); // open only
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    test('getSellProduceLots seeds the fallback cache with open lots only', () async {
+      SharedPreferences.setMockInitialValues({
+        'agrovercity_access_token': testToken,
+      });
+      final mock = MockClient((req) async {
+        expect(req.url.path, '/v1/market/lots');
+        return jsonResp({
+          'data': [
+            {'id': 'lot-open', 'crop': 'Onion', 'status': 'open'},
+            {'id': 'lot-old', 'crop': 'Old', 'status': 'withdrawn'},
+          ],
+        }, 200);
+      });
+      final lots = await http
+          .runWithClient(() => ApiService.getSellProduceLots(), () => mock);
+      expect(lots.map((e) => e['id']).toList(), ['lot-open']); // withdrawn hidden
+      final prefs = await SharedPreferences.getInstance();
+      final cached =
+          jsonDecode(prefs.getString('agrovercity_own_lots_cache')!) as List;
+      expect(cached.map((e) => e['id']).toList(), ['lot-open']);
     });
 
     testWidgets('produce chip filters client-side by the actual produce name (no ?crop= round-trip)', (tester) async {

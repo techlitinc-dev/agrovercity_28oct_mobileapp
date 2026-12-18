@@ -21,7 +21,6 @@ import 'land_records_page.dart';
 import 'profit_loss_page.dart';
 import 'ratings_center_page.dart';
 import 'saved_following_page.dart';
-import 'tree_plantation_page.dart';
 
 Widget? ecosystemPageFor(String toolId, {String lang = 'mr'}) => switch (toolId) {
       'shopping_mall' => AgriMarketPage(lang: lang),
@@ -31,7 +30,6 @@ Widget? ecosystemPageFor(String toolId, {String lang = 'mr'}) => switch (toolId)
       'refer_earn' => InviteEarnPage(lang: lang),
       'satbara_land' => LandRecordsPage(lang: lang),
       'kisan_coins' => CoinsRewardsPage(lang: lang),
-      'tree_plantation' => TreePlantationPage(lang: lang),
       'advertisement' => AdsPromotionsPage(lang: lang),
       'profit_loss' => ProfitLossPage(lang: lang),
       'news_audio' => AgriNewsPage(lang: lang),

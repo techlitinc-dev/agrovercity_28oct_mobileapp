@@ -2,12 +2,13 @@
 // ECOSYSTEM PAGE (docs/01 §2.3) — Courses (Gurukul Academy, student side)
 // Web parity: /academy (CourseCatalogView.tsx) — search + category + free/
 // paid filters, course cards with Enroll for Free / Contact Instructor to
-// Enroll, save toggle; My Learning tab (/academy/my-learning) with the
-// grouped learner surface — My Courses (continueLearning / freeCourses /
-// paidCourses / awaitingAccess / completedCourses), Saved Courses
-// (savedCourses), My Questions (GET /v1/courses/my-questions + ask via
-// POST /v1/courses/{id}/questions) and Chat with Instructor
+// Enroll, save toggle; My Learning tab (/academy/my-learning) as stacked
+// blocks (2026-12-18, user decision): "My Courses (N)" (the grouped
+// continueLearning / freeCourses / paidCourses / awaitingAccess /
+// completedCourses sections) followed by "Saved Courses (N)" — same card
+// style as the catalog, no sub-tabs. Chat with Instructor stays
 // (POST /v1/courses/{id}/chat → generic ChatThreadPage on /v1/chat/rooms).
+// My Questions / Ask Question were removed entirely (2026-12-18).
 // ==========================================================================
 
 import 'dart:async';
@@ -30,15 +31,12 @@ class _CoursesPageState extends State<CoursesPage> {
   static const Color _accent = Color(0xFFF57C00);
 
   int _tab = 0; // catalog / my learning
-  int _learningSub = 0; // my courses / saved courses / my questions
   bool _loading = true;
   bool _learningLoading = true;
-  bool _questionsLoading = true;
   List<Map<String, dynamic>> _courses = [];
   List<Map<String, dynamic>> _allCourses = [];
   Map<String, List<Map<String, dynamic>>> _learning = const {};
   List<Map<String, dynamic>> _myCourses = [];
-  List<Map<String, dynamic>> _questions = [];
   final _searchCtrl = TextEditingController();
   Timer? _debounce;
   String _category = 'All';
@@ -60,7 +58,6 @@ class _CoursesPageState extends State<CoursesPage> {
     super.initState();
     _loadCatalog();
     _loadLearning();
-    _loadQuestions();
   }
 
   @override
@@ -106,17 +103,8 @@ class _CoursesPageState extends State<CoursesPage> {
     });
   }
 
-  Future<void> _loadQuestions() async {
-    final rows = await ApiService.getMyCourseQuestions();
-    if (!mounted) return;
-    setState(() {
-      _questions = rows;
-      _questionsLoading = false;
-    });
-  }
-
   Future<void> _loadAll() async {
-    await Future.wait([_loadCatalog(), _loadLearning(), _loadQuestions()]);
+    await Future.wait([_loadCatalog(), _loadLearning()]);
   }
 
   void _onSearch(String _) {
@@ -238,137 +226,6 @@ class _CoursesPageState extends State<CoursesPage> {
     }
   }
 
-  void _showAskQuestionDialog([Map<String, dynamic>? course]) {
-    final enrolled = _enrolled;
-    if (enrolled.isEmpty) {
-      farmerToast(
-        context,
-        trLang(
-          widget.lang,
-          'Enroll in a course first to ask the instructor a question.',
-          'प्रशिक्षक से सवाल पूछने के लिए पहले किसी कोर्स में नामांकन करें।',
-          'प्रशिक्षकांना प्रश्न विचारण्यासाठी आधी कोर्समध्ये नाव नोंदवा.',
-        ),
-        const Color(0xFF0369A1),
-      );
-      return;
-    }
-    String? selectedId = course == null
-        ? strOf(enrolled.first, ['id', 'courseId', '_id'])
-        : strOf(course, ['id', 'courseId', '_id']);
-    final questionCtrl = TextEditingController();
-    bool posting = false;
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text(
-            trLang(widget.lang, 'Ask the Instructor', 'प्रशिक्षक से पूछें', 'प्रशिक्षकांना विचारा'),
-            style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w800),
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (course == null)
-                DropdownButtonFormField<String>(
-                  initialValue: selectedId,
-                  isExpanded: true,
-                  decoration: farmerInputDeco(
-                      trLang(widget.lang, 'Course', 'कोर्स', 'कोर्स')),
-                  items: enrolled
-                      .map((c) => DropdownMenuItem(
-                            value: strOf(c, ['id', 'courseId', '_id']),
-                            child: Text(
-                              strOf(c, ['title', 'name'],
-                                  trLang(widget.lang, 'Course', 'कोर्स', 'कोर्स')),
-                              style: const TextStyle(fontSize: 12),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ))
-                      .toList(),
-                  onChanged: (v) => setDlg(() => selectedId = v),
-                ),
-              if (course == null) const SizedBox(height: 10),
-              TextField(
-                controller: questionCtrl,
-                minLines: 3,
-                maxLines: 5,
-                maxLength: 1000,
-                decoration: farmerInputDeco(
-                  trLang(
-                    widget.lang,
-                    'Type your question (min 4 characters)…',
-                    'अपना सवाल लिखें (कम से कम 4 अक्षर)…',
-                    'तुमचा प्रश्न लिहा (किमान ४ अक्षरे)…',
-                  ),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(trLang(widget.lang, 'Cancel', 'रद्द करें', 'रद्द करा')),
-            ),
-            ElevatedButton(
-              onPressed: posting
-                  ? null
-                  : () async {
-                      final q = questionCtrl.text.trim();
-                      if (q.length < 4) {
-                        farmerToast(
-                          context,
-                          trLang(
-                            widget.lang,
-                            'Question must be at least 4 characters.',
-                            'सवाल कम से कम 4 अक्षरों का होना चाहिए।',
-                            'प्रश्न किमान ४ अक्षरांचा हवा.',
-                          ),
-                          Colors.red.shade700,
-                        );
-                        return;
-                      }
-                      setDlg(() => posting = true);
-                      try {
-                        await ApiService.askCourseQuestion(selectedId ?? '', q);
-                        if (!mounted) return;
-                        if (ctx.mounted) Navigator.pop(ctx);
-                        farmerToast(
-                          context,
-                          trLang(
-                            widget.lang,
-                            'Question posted — the instructor’s answer will appear in My Questions.',
-                            'सवाल पोस्ट हुआ — प्रशिक्षक का उत्तर My Questions में दिखेगा।',
-                            'प्रश्न पोस्ट झाला — प्रशिक्षकाचे उत्तर My Questions मध्ये दिसेल.',
-                          ),
-                          const Color(0xFF059669),
-                        );
-                        _loadQuestions();
-                      } on ApiException catch (e) {
-                        setDlg(() => posting = false);
-                        if (mounted) {
-                          farmerToast(context, e.message, Colors.red.shade700);
-                        }
-                      }
-                    },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _accent,
-                foregroundColor: Colors.white,
-                textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-              child: Text(posting
-                  ? trLang(widget.lang, 'Posting…', 'पोस्ट हो रहा है…', 'पोस्ट होत आहे…')
-                  : trLang(widget.lang, 'Post Question', 'सवाल पोस्ट करें', 'प्रश्न पोस्ट करा')),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return FarmerPageScaffold(
@@ -467,23 +324,25 @@ class _CoursesPageState extends State<CoursesPage> {
 
   // ---------------------------- my learning tab ----------------------------
 
+  /// My Learning as stacked blocks (2026-12-18, user decision — "arrange my
+  /// courses, saved courses in proper block just like course catalog"):
+  /// a "My Courses (N)" section (with its grouped sub-sections) followed by
+  /// a "Saved Courses (N)" block, catalog card style, no sub-tabs. The My
+  /// Questions tab and Ask Question flow were removed entirely.
   List<Widget> _myLearningTab() {
     final saved = _learning['savedCourses'] ?? const <Map<String, dynamic>>[];
     return [
-      farmerTabPills(
-        tabs: [
-          '${trLang(widget.lang, 'My Courses', 'मेरे कोर्स', 'माझे कोर्स')} (${_enrolled.length})',
-          '${trLang(widget.lang, 'Saved Courses', 'सहेजे कोर्स', 'जतन केलेले कोर्स')} (${saved.length})',
-          '${trLang(widget.lang, 'My Questions', 'मेरे सवाल', 'माझे प्रश्न')} (${_questions.length})',
-        ],
-        selected: _learningSub,
-        color: const Color(0xFF0288D1),
-        onTap: (i) => setState(() => _learningSub = i),
+      _sectionHeader(
+        trLang(widget.lang, 'My Courses', 'मेरे कोर्स', 'माझे कोर्स'),
+        _enrolled.length,
       ),
-      const SizedBox(height: 8),
-      if (_learningSub == 0) ..._myCoursesSection()
-      else if (_learningSub == 1) ..._savedCoursesSection(saved)
-      else ..._myQuestionsSection(),
+      ..._myCoursesSection(),
+      const SizedBox(height: 10),
+      _sectionHeader(
+        trLang(widget.lang, 'Saved Courses', 'सहेजे कोर्स', 'जतन केलेले कोर्स'),
+        saved.length,
+      ),
+      ..._savedCoursesSection(saved),
     ];
   }
 
@@ -548,44 +407,6 @@ class _CoursesPageState extends State<CoursesPage> {
       ];
     }
     return saved.map(_savedCourseCard).toList();
-  }
-
-  List<Widget> _myQuestionsSection() {
-    if (_questionsLoading) {
-      return [_loadingLabel(trLang(widget.lang, 'Loading…', 'लोड हो रहा है…', 'लोड होत आहे…'))];
-    }
-    return [
-      if (_enrolled.isNotEmpty)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: OutlinedButton.icon(
-            onPressed: () => _showAskQuestionDialog(),
-            icon: const Icon(Icons.help_outline_rounded, size: 16),
-            label: Text(trLang(widget.lang, 'Ask a Question', 'सवाल पूछें', 'प्रश्न विचारा')),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: _accent,
-              side: const BorderSide(color: Color(0xFFFED7AA)),
-              padding: const EdgeInsets.symmetric(vertical: 9),
-              textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-          ),
-        ),
-      if (_questions.isEmpty)
-        farmerEmptyState(
-          Icons.quiz_outlined,
-          trLang(widget.lang, 'No questions asked yet', 'अभी कोई सवाल नहीं पूछा', 'अजून कोणताही प्रश्न विचारला नाही'),
-          trLang(
-            widget.lang,
-            'Ask a question from any enrolled course and the instructor’s answers will appear here.',
-            'किसी भी नामांकित कोर्स से सवाल पूछें, प्रशिक्षक के उत्तर यहां दिखेंगे।',
-            'नोंदणी केलेल्या कोर्समधून प्रश्न विचारा, प्रशिक्षकांची उत्तरे येथे दिसतील.',
-          ),
-          _accent,
-        )
-      else
-        ..._questions.map(_questionCard),
-    ];
   }
 
   // ------------------------------- widgets --------------------------------
@@ -684,44 +505,28 @@ class _CoursesPageState extends State<CoursesPage> {
             ],
           ),
           const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: chatBusy ? null : () => _openInstructorChat(c),
-                  icon: chatBusy
-                      ? const SizedBox(
-                          width: 13,
-                          height: 13,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF0288D1)),
-                        )
-                      : const Icon(Icons.chat_bubble_outline_rounded, size: 14),
-                  label: Text(trLang(widget.lang, 'Chat with Instructor', 'प्रशिक्षक से चैट', 'प्रशिक्षकांशी चॅट')),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFF0288D1),
-                    side: const BorderSide(color: Color(0xFFBAE6FD)),
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    textStyle: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.bold),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                ),
+          // Chat with Instructor stays; the Ask Question button was removed
+          // with the My Questions feature (2026-12-18).
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: chatBusy ? null : () => _openInstructorChat(c),
+              icon: chatBusy
+                  ? const SizedBox(
+                      width: 13,
+                      height: 13,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF0288D1)),
+                    )
+                  : const Icon(Icons.chat_bubble_outline_rounded, size: 14),
+              label: Text(trLang(widget.lang, 'Chat with Instructor', 'प्रशिक्षक से चैट', 'प्रशिक्षकांशी चॅट')),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF0288D1),
+                side: const BorderSide(color: Color(0xFFBAE6FD)),
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                textStyle: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.bold),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => _showAskQuestionDialog(c),
-                  icon: const Icon(Icons.help_outline_rounded, size: 14),
-                  label: Text(trLang(widget.lang, 'Ask Question', 'सवाल पूछें', 'प्रश्न विचारा')),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: _accent,
-                    side: const BorderSide(color: Color(0xFFFED7AA)),
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    textStyle: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.bold),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
         ],
       ),
@@ -804,82 +609,6 @@ class _CoursesPageState extends State<CoursesPage> {
                     child: Text(trLang(widget.lang, 'Contact Instructor to Enroll', 'नामांकन हेतु प्रशिक्षक से संपर्क करें', 'नाव नोंदणीसाठी प्रशिक्षकांशी संपर्क करा')),
                   ),
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _questionCard(Map<String, dynamic> q) {
-    final answers = <Map<String, dynamic>>[
-      if (q['answers'] is List)
-        ...(q['answers'] as List).whereType<Map>().map((a) => Map<String, dynamic>.from(a)),
-      if (q['answer'] is String && (q['answer'] as String).isNotEmpty)
-        {'answer': q['answer']},
-    ];
-    final answered = q['answered'] == true ||
-        strOf(q, ['status']).toLowerCase() == 'answered' ||
-        answers.isNotEmpty;
-    final courseTitle = strOf(q, ['courseTitle', 'courseName', 'course']);
-    return farmerCard(
-      borderColor: const Color(0xFFBAE6FD),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              farmerStatusChip(
-                answered
-                    ? trLang(widget.lang, 'ANSWERED', 'उत्तर मिला', 'उत्तर मिळाले')
-                    : trLang(widget.lang, 'AWAITING ANSWER', 'उत्तर बाकी', 'उत्तर बाकी'),
-                answered ? const Color(0xFF059669) : const Color(0xFFB45309),
-              ),
-              const SizedBox(width: 6),
-              if (courseTitle.isNotEmpty)
-                Expanded(
-                  child: Text(
-                    courseTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
-                    style: GoogleFonts.inter(fontSize: 9.5, fontWeight: FontWeight.bold, color: const Color(0xFF64748B)),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            strOf(q, ['question', 'text', 'title']),
-            style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A), height: 1.35),
-          ),
-          if (answers.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            for (final a in answers)
-              Container(
-                width: double.infinity,
-                margin: const EdgeInsets.only(bottom: 6),
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF0FDF4),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFBBF7D0)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      strOf(a, ['answeredBy', 'instructor', 'by'],
-                          trLang(widget.lang, 'Instructor', 'प्रशिक्षक', 'प्रशिक्षक')),
-                      style: GoogleFonts.inter(fontSize: 9, fontWeight: FontWeight.w800, color: const Color(0xFF059669)),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      strOf(a, ['answer', 'text', 'body']),
-                      style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF14532D), height: 1.35),
-                    ),
-                  ],
-                ),
-              ),
-          ],
         ],
       ),
     );

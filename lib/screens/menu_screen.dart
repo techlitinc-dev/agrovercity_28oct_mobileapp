@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../models/user_model.dart';
+import '../services/storage_service.dart';
 import '../widgets/agrovercity_menu_sheet.dart';
 
 /// Full screen view of the Agrovercity Menu exactly reflecting `images_reference/menu/menu.png`
-/// with the dark green branded header at the top and the interactive 15-tool menu sheet sliding up.
+/// with the dark green branded header at the top and the interactive 14-tool menu sheet sliding up.
 class MenuScreen extends StatefulWidget {
   final UserModel? user;
   final String initialSelectedId;
@@ -21,6 +22,17 @@ class MenuScreen extends StatefulWidget {
 
 class _MenuScreenState extends State<MenuScreen> {
   String _selectedLanguage = 'en';
+
+  @override
+  void initState() {
+    super.initState();
+    // Start from the app's saved language so the sheet labels match the
+    // rest of the app (2026-12-18 — previously the toggle was dead: it
+    // never reached the sheet, which always fell back to its own default).
+    StorageService.getLanguage().then((lang) {
+      if (mounted) setState(() => _selectedLanguage = lang);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -100,6 +112,7 @@ class _MenuScreenState extends State<MenuScreen> {
             Expanded(
               child: AgrovercityMenuSheet(
                 initialSelectedId: widget.initialSelectedId,
+                lang: _selectedLanguage,
                 onClose: () {
                   if (Navigator.canPop(context)) {
                     Navigator.pop(context);
@@ -123,6 +136,7 @@ class _MenuScreenState extends State<MenuScreen> {
         _selectedLanguage = 'en';
       }
     });
+    StorageService.saveLanguage(_selectedLanguage);
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
