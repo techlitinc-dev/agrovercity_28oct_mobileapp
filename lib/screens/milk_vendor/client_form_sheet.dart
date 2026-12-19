@@ -9,6 +9,10 @@
 // Fifteen days / Monthly / Custom), Opening balance (₹), Delivery notes.
 // Payload matches the website addClient/updateClient bodies →
 // POST|PATCH /v1/milk-vendor/clients (free-form body, swagger-verified).
+// 2026-12-19: the server REQUIRES defaultProductId from the vendor's own
+// product list (live-probed 422 INVALID_PRODUCT) — fresh vendors with no
+// products now create their first product inline (the Rate ₹/L field
+// becomes its default rate). WhatsApp numbers are E.164-normalized.
 // ==========================================================================
 
 import 'package:flutter/material.dart';
@@ -58,6 +62,8 @@ class _ClientFormSheetState extends State<_ClientFormSheet> {
   final _notes = TextEditingController();
   String? _productId;
   String _productFallback = 'Cow';
+  final _newProductName = TextEditingController();
+  String _newProductType = 'Cow';
   String _scheduleType = 'daily';
   final Set<int> _weekdays = {};
   String _shift = 'morning';
@@ -68,6 +74,8 @@ class _ClientFormSheetState extends State<_ClientFormSheet> {
   String? _error;
 
   bool get isEdit => widget.existing != null;
+  bool get _needsProduct =>
+      !isEdit && !_loadingProducts && _products.isEmpty;
 
   @override
   void initState() {
@@ -147,6 +155,7 @@ class _ClientFormSheetState extends State<_ClientFormSheet> {
       (_scheduleType != 'specificWeekdays' || _weekdays.isNotEmpty) &&
       (_scheduleType != 'oneTime' || _oneTimeDate.text.trim().isNotEmpty) &&
       (isEdit || (num.tryParse(_rate.text.trim()) ?? 0) > 0) &&
+      (!_needsProduct || _newProductName.text.trim().isNotEmpty) &&
       (_products.isEmpty || _productId != null);
 
   Future<void> _save() async {
@@ -155,9 +164,19 @@ class _ClientFormSheetState extends State<_ClientFormSheet> {
       _error = null;
     });
     try {
+      final rateRupees = num.tryParse(_rate.text.trim()) ?? 0;
+      // 2026-12-19: the server rejects clients without a defaultProductId
+      // from the vendor's own product list (live-probed 422 INVALID_PRODUCT
+      // when the vendor has no products and the app sent a milkType
+      // fallback). Fresh vendors therefore create their first product here.
+      String? productId = _productId;
+      if (_needsProduct) {
+        productId = await ApiService.createMilkProduct(
+            _newProductName.text.trim(), rateRupees.toDouble());
+      }
       final payload = <String, dynamic>{
         'name': _name.text.trim(),
-        'whatsappNumber': _whatsapp.text.trim(),
+        'whatsappNumber': _e164(_whatsapp.text.trim()),
         'address': _address.text.trim(),
         'deliveryNotes': _notes.text.trim(),
         'defaultQuantityMilliLitres': ((num.tryParse(_qty.text.trim()) ?? 0) * 1000).round(),
@@ -167,8 +186,8 @@ class _ClientFormSheetState extends State<_ClientFormSheet> {
         'openingBalancePaisa': ((num.tryParse(_openingBalance.text.trim()) ?? 0) * 100).round(),
       };
       if (_altPhone.text.trim().isNotEmpty) payload['alternatePhone'] = _altPhone.text.trim();
-      if (_products.isNotEmpty && _productId != null) {
-        payload['defaultProductId'] = _productId;
+      if (productId != null) {
+        payload['defaultProductId'] = productId;
       } else {
         payload['milkType'] = _productFallback;
       }
@@ -178,7 +197,6 @@ class _ClientFormSheetState extends State<_ClientFormSheet> {
       if (_scheduleType == 'oneTime') payload['oneTimeDate'] = _oneTimeDate.text.trim();
       if (_billingCycle.isNotEmpty) payload['billingCycle'] = _billingCycle;
 
-      final rateRupees = num.tryParse(_rate.text.trim()) ?? 0;
       if (!isEdit) {
         payload['ratePaisaPerUnit'] = (rateRupees * 100).round();
         await ApiService.saveMilkClient(payload);
@@ -199,6 +217,14 @@ class _ClientFormSheetState extends State<_ClientFormSheet> {
         });
       }
     }
+  }
+
+  /// 10-digit local mobiles are normalized to E.164 (+91…) before sending.
+  String _e164(String phone) {
+    final digits = phone.replaceAll(RegExp(r'\D'), '');
+    if (digits.length == 10) return '+91$digits';
+    if (digits.length == 12 && digits.startsWith('91')) return '+$digits';
+    return phone;
   }
 
   @override
@@ -281,7 +307,54 @@ class _ClientFormSheetState extends State<_ClientFormSheet> {
                   ],
                   onChanged: (v) => setState(() => _productId = v),
                 )
-              else
+              else if (_needsProduct) ...[
+                // 2026-12-19: the server requires defaultProductId from the
+                // vendor's own product list — a fresh vendor creates the
+                // first product right here (the Rate ₹/L field doubles as
+                // the product's default rate).
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFF8E1),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: _accent.withValues(alpha: 0.4)),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.info_outline_rounded, size: 15, color: _accent),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          trLang(widget.lang,
+                              'No milk products yet — your first product is created with this client (the Rate ₹/L above becomes its default rate).',
+                              'अभी कोई दूध उत्पाद नहीं — यह ग्राहक जुड़ते ही आपका पहला उत्पाद बन जाएगा (ऊपर का भाव ₹/ली इसकी डिफ़ॉल्ट दर होगा)।',
+                              'अजून कोणतेही दूध उत्पाद नाही — हा ग्राहक जोडताच तुमचे पहिले उत्पाद तयार होईल (वरील भाव ₹/लि हेच त्याचे डिफॉल्ट दर).'),
+                          style: GoogleFonts.inter(fontSize: 9.5, color: const Color(0xFF7C5800)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _newProductName,
+                  onChanged: (_) => setState(() {}),
+                  decoration: farmerInputDeco(
+                      trLang(widget.lang, 'Product name *', 'उत्पाद का नाम *', 'उत्पादाचे नाव *'),
+                      hint: 'Cow Milk',
+                      icon: Icons.water_drop_outlined),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: _newProductType,
+                  decoration: farmerInputDeco(trLang(widget.lang, 'Milk type', 'दूध का प्रकार', 'दुधाचा प्रकार')),
+                  items: ['Cow', 'Buffalo', 'Mixed']
+                      .map((t) => DropdownMenuItem(value: t, child: Text(t, style: GoogleFonts.inter(fontSize: 12))))
+                      .toList(),
+                  onChanged: (v) => setState(() => _newProductType = v ?? _newProductType),
+                ),
+              ] else
                 DropdownButtonFormField<String>(
                   initialValue: _productFallback,
                   decoration: farmerInputDeco(trLang(widget.lang, 'Default product *', 'डिफ़ॉल्ट उत्पाद *', 'डिफॉल्ट उत्पाद *')),

@@ -1,13 +1,14 @@
 // ==========================================================================
 // MILK VENDOR PAGE (docs/09) — Todays Schedule / Vendor Desk
-// Web parity: /milkSeller/vendor (VendorDesk) — five tabs:
+// Web parity: /milkSeller/vendor (VendorDesk) — 2026-12-19 (user decision):
+// the desk keeps TWO tabs only:
 //   · Today — date (Today = MM/DD/YYYY) + Morning/Evening shift + Refresh,
 //     Scheduled / Delivered / Milk delivered / Collection value chips and
 //     the per-client punch rows with the idempotent Save Day bulk CTA
-//   · Clients — Active/All/Inactive list + Add client (embedded page body)
-//   · Bills — Create bill / Record payment (embedded page body)
-//   · Milk & Rates — Products + default rates + client overrides (embedded)
 //   · Settings — business profile + billing defaults → PUT /profile (MV3)
+// (the Clients / Bills / Milk & Rates tabs were removed from the desk — the
+// pages themselves stay: dashboard go-to grid, landing services, persona
+// router and dev routes all still open them)
 // API: /today?date&shift (MV1), clients (MV4), profile (MV3).
 // ==========================================================================
 
@@ -15,9 +16,6 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
 import '../farmer/farmer_page_common.dart';
-import 'milk_and_rates_page.dart';
-import 'milk_bills_page.dart';
-import 'milk_clients_page.dart';
 
 class TodaysSchedulePage extends StatefulWidget {
   final String lang;
@@ -36,9 +34,6 @@ class _TodaysSchedulePageState extends State<TodaysSchedulePage> {
   Widget build(BuildContext context) {
     final tabs = [
       trLang(widget.lang, 'Today', 'आज', 'आज'),
-      trLang(widget.lang, 'Clients', 'ग्राहक', 'ग्राहक'),
-      trLang(widget.lang, 'Bills', 'बिल', 'बिल'),
-      trLang(widget.lang, 'Milk & Rates', 'दूध व भाव', 'दूध व भाव'),
       trLang(widget.lang, 'Settings', 'सेटिंग', 'सेटिंग'),
     ];
     return Scaffold(
@@ -55,13 +50,7 @@ class _TodaysSchedulePageState extends State<TodaysSchedulePage> {
           Expanded(
             child: _tab == 0
                 ? _TodayTab(lang: widget.lang)
-                : _tab == 1
-                    ? MilkClientsPage(lang: widget.lang, embedded: true)
-                    : _tab == 2
-                        ? MilkBillsPage(lang: widget.lang, embedded: true)
-                        : _tab == 3
-                            ? MilkAndRatesPage(lang: widget.lang, embedded: true)
-                            : _SettingsTab(lang: widget.lang),
+                : _SettingsTab(lang: widget.lang),
           ),
         ],
       ),
@@ -144,10 +133,18 @@ class _TodayTabState extends State<_TodayTab> {
   bool _loading = true;
   String _date = '';
   String _shift = 'morning';
+  bool _shiftChosen = false; // 2026-12-19: once the user picks a shift, the
+  // profile default must not override it on reload (the old _load reset it).
+  String _statusFilter = 'all'; // 2026-12-19: All / Active / Paused / Deactivated
   Map<String, dynamic> _summary = {};
   List<Map<String, dynamic>> _clients = [];
   final Map<String, double> _litres = {};
   final Set<String> _saved = {};
+  final Set<String> _skipped = {};
+  final Map<String, String> _entryIds = {}; // clientId → delivery entryId
+  final Map<String, String> _productIds = {}; // clientId → productId
+  final Map<String, num> _rates = {}; // clientId → ratePaisaPerUnit
+  final Map<String, String> _statuses = {}; // clientId → status
   String? _busyId;
   bool _savingDay = false;
 
@@ -167,38 +164,59 @@ class _TodayTabState extends State<_TodayTab> {
   Future<void> _load() async {
     setState(() => _loading = true);
     final profile = await ApiService.getMilkVendorProfile();
-    final shift = strOf(profile, ['defaultShift'], 'morning');
+    if (!_shiftChosen && mounted) {
+      _shift = strOf(profile, ['defaultShift'], 'morning');
+    }
     final results = await Future.wait([
-      ApiService.getMilkToday(date: _isoDate(), shift: shift),
+      ApiService.getMilkToday(date: _isoDate(), shift: _shift),
       ApiService.getMilkClients(),
     ]);
     if (!mounted) return;
     final today = results[0] as Map<String, dynamic>;
-    final clients = (results[1] as List<Map<String, dynamic>>)
-        .where((c) => c['status']?.toString() != 'paused')
-        .toList();
-    final delivered = <Map<String, dynamic>>[
-      if (today['rows'] is List)
-        ...(today['rows'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)),
-      if (today['rows'] is! List && today['deliveries'] is List)
-        ...(today['deliveries'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)),
-      if (today['data'] is List)
-        ...(today['data'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)),
-    ];
+    // Per-client day rows from the server carry the authoritative product,
+    // resolved rate, saved state (entryId) and skipped/delivered status.
+    final dayRows = <String, Map<String, dynamic>>{};
+    for (final r in [
+      if (today['rows'] is List) ...(today['rows'] as List).whereType<Map>(),
+      if (today['rows'] is! List && today['deliveries'] is List) ...(today['deliveries'] as List).whereType<Map>(),
+      if (today['data'] is List) ...(today['data'] as List).whereType<Map>(),
+    ]) {
+      final row = Map<String, dynamic>.from(r);
+      dayRows[strOf(row, ['clientId'])] = row;
+    }
+    final clients = results[1] as List<Map<String, dynamic>>;
     setState(() {
-      _shift = shift;
       _summary = today['summary'] is Map
           ? Map<String, dynamic>.from(today['summary'] as Map)
           : <String, dynamic>{};
       _clients = clients;
       _saved.clear();
+      _skipped.clear();
       _litres.clear();
+      _entryIds.clear();
+      _productIds.clear();
+      _rates.clear();
+      _statuses.clear();
       for (final c in clients) {
         final id = strOf(c, ['id', 'clientId']);
-        final done = delivered.where((d) => strOf(d, ['clientId']) == id).toList();
-        if (done.isNotEmpty) {
-          _litres[id] = (numOf(done.first, ['quantityMilliLitres']) ?? 0) / 1000;
+        _statuses[id] = c['status']?.toString() ?? 'active';
+        final day = dayRows[id];
+        final productId = strOf(day ?? {}, ['productId']).isNotEmpty
+            ? strOf(day ?? {}, ['productId'])
+            : strOf(c, ['defaultProductId']);
+        if (productId.isNotEmpty) _productIds[id] = productId;
+        final rate = numOf(day ?? {}, ['resolvedRatePaisaPerUnit']) ??
+            numOf(c, ['ratePaisaPerUnit']);
+        if (rate != null) _rates[id] = rate;
+        final entryId = strOf(day ?? {}, ['entryId']);
+        final rowStatus = strOf(day ?? {}, ['status']);
+        if (entryId.isNotEmpty) _entryIds[id] = entryId;
+        if (rowStatus == 'skipped') {
+          _skipped.add(id);
+          _litres[id] = 0;
+        } else if (entryId.isNotEmpty || rowStatus == 'delivered') {
           _saved.add(id);
+          _litres[id] = (numOf(day ?? {}, ['quantityMilliLitres']) ?? 0) / 1000;
         } else {
           _litres[id] = numOf(c, ['defaultLiters', 'defaultQuantityLiters'])?.toDouble() ?? 0;
         }
@@ -222,21 +240,61 @@ class _TodayTabState extends State<_TodayTab> {
     }
   }
 
+  /// Delivery save contract (live-verified 2026-12-19): quantityMilliLitres
+  /// (liters is ignored), productId from the vendor's own products, and a
+  /// rate — explicit ratePaisaPerUnit here (resolved from the day row).
   Future<void> _saveRow(String clientId) async {
+    if (_statuses[clientId] != 'active') return; // paused/deactivated are read-only
     final liters = _litres[clientId] ?? 0;
+    final productId = _productIds[clientId] ?? '';
+    final rate = _rates[clientId];
+    if (productId.isEmpty) {
+      farmerToast(
+        context,
+        trLang(_lang, 'This client has no product — edit the client to set one first.',
+            'इस ग्राहक का कोई उत्पाद नहीं — पहले ग्राहक संपादित कर उत्पाद चुनें।', 'या ग्राहकाकडे उत्पाद नाही — आधी ग्राहक सुधारून उत्पाद निवडा.'),
+        Colors.red.shade700,
+      );
+      return;
+    }
+    if (rate == null) {
+      farmerToast(
+        context,
+        trLang(_lang, 'No rate found — set a rate in Milk & Rates first.',
+            'कोई भाव नहीं — पहले दूध व भाव में भाव तय करें।', 'भाव सापडला नाही — आधी दूध व भावमध्ये भाव ठरवा.'),
+        Colors.red.shade700,
+      );
+      return;
+    }
     setState(() => _busyId = clientId);
     try {
-      await ApiService.addMilkDelivery({
-        'clientId': clientId,
-        'date': _isoDate(),
-        'shift': _shift,
-        'liters': liters,
-      });
+      final entryId = _entryIds[clientId];
+      if (entryId != null) {
+        // Already saved today → update via the correction PATCH
+        // (a re-POST would 409 DUPLICATE_DELIVERY).
+        await ApiService.correctMilkDelivery(entryId, {
+          'quantityMilliLitres': (liters * 1000).round(),
+          'ratePaisaPerUnit': rate,
+          'correctionReason': 'quantity updated',
+        });
+      } else {
+        final newId = await ApiService.addMilkDelivery({
+          'clientId': clientId,
+          'date': _isoDate(),
+          'shift': _shift,
+          'productId': productId,
+          'quantityMilliLitres': (liters * 1000).round(),
+          'ratePaisaPerUnit': rate,
+        });
+        if (newId.isNotEmpty) _entryIds[clientId] = newId;
+      }
       if (mounted) {
         setState(() => _saved.add(clientId));
         farmerToast(
           context,
-          trLang(_lang, 'Delivery saved.', 'डिलीवरी सहेजी गई।', 'डिलिव्हरी जतन झाली.'),
+          trLang(_lang, entryId != null ? 'Delivery updated.' : 'Delivery saved.',
+              entryId != null ? 'डिलीवरी अपडेट हुई।' : 'डिलीवरी सहेजी गई।',
+              entryId != null ? 'डिलिव्हरी अपडेट झाली.' : 'डिलिव्हरी जतन झाली.'),
           _accent,
         );
       }
@@ -247,15 +305,54 @@ class _TodayTabState extends State<_TodayTab> {
     }
   }
 
+  /// Skip the client for this date/shift (server status 'skipped').
+  Future<void> _skipRow(String clientId) async {
+    final productId = _productIds[clientId] ?? '';
+    setState(() => _busyId = clientId);
+    try {
+      await ApiService.addMilkDelivery({
+        'clientId': clientId,
+        'date': _isoDate(),
+        'shift': _shift,
+        if (productId.isNotEmpty) 'productId': productId,
+        'quantityMilliLitres': 0,
+        'status': 'skipped',
+      });
+      if (mounted) {
+        setState(() => _skipped.add(clientId));
+        farmerToast(
+          context,
+          trLang(_lang, 'Client skipped for today.', 'आज के लिए ग्राहक छोड़ा गया।', 'आजसाठी ग्राहक वगळला.'),
+          const Color(0xFF64748B),
+        );
+      }
+    } on ApiException catch (e) {
+      if (mounted) farmerToast(context, e.message, Colors.red.shade700);
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
+  }
+
+  /// 2026-12-19 status filter (All / Active / Paused / Deactivated).
+  List<Map<String, dynamic>> get _visibleClients => _clients.where((c) {
+        final s = _statuses[strOf(c, ['id', 'clientId'])] ?? 'active';
+        return _statusFilter == 'all' ||
+            (_statusFilter == 'active' && s == 'active') ||
+            (_statusFilter == 'paused' && s == 'paused') ||
+            (_statusFilter == 'deactivated' && s == 'deactivated');
+      }).toList();
+
+  bool _isActive(Map<String, dynamic> c) =>
+      (_statuses[strOf(c, ['id', 'clientId'])] ?? 'active') == 'active';
+
   Future<void> _saveDay() async {
-    final entries = _clients
-        .where((c) => !_saved.contains(strOf(c, ['id', 'clientId'])))
-        .map((c) => {
-              'clientId': strOf(c, ['id', 'clientId']),
-              'liters': _litres[strOf(c, ['id', 'clientId'])] ?? 0,
-            })
+    final pending = _clients
+        .where((c) =>
+            _isActive(c) &&
+            !_saved.contains(strOf(c, ['id', 'clientId'])) &&
+            !_skipped.contains(strOf(c, ['id', 'clientId'])))
         .toList();
-    if (entries.isEmpty) {
+    if (pending.isEmpty) {
       farmerToast(
         context,
         trLang(_lang, 'All deliveries already saved.', 'सभी डिलीवरी पहले से सहेजी गईं।', 'सर्व डिलिव्हरी आधीच जतन.'),
@@ -263,9 +360,32 @@ class _TodayTabState extends State<_TodayTab> {
       );
       return;
     }
+    // Same contract as per-row saves — abort with a clear message instead
+    // of a partial silent failure.
+    for (final c in pending) {
+      final id = strOf(c, ['id', 'clientId']);
+      if ((_productIds[id] ?? '').isEmpty || _rates[id] == null) {
+        farmerToast(
+          context,
+          trLang(_lang, '${strOf(c, ['name'], id)} has no product/rate — fix it in the client or Milk & Rates first.',
+              '${strOf(c, ['name'], id)} का उत्पाद/भाव नहीं — पहले ग्राहक या दूध व भाव में ठीक करें।',
+              '${strOf(c, ['name'], id)} कडे उत्पाद/भाव नाही — आधी ग्राहक किंवा दूध व भावमध्ये दुरुस्त करा.'),
+          Colors.red.shade700,
+        );
+        return;
+      }
+    }
+    final entries = pending
+        .map((c) => {
+              'clientId': strOf(c, ['id', 'clientId']),
+              'productId': _productIds[strOf(c, ['id', 'clientId'])],
+              'quantityMilliLitres': ((_litres[strOf(c, ['id', 'clientId'])] ?? 0) * 1000).round(),
+              'ratePaisaPerUnit': _rates[strOf(c, ['id', 'clientId'])],
+            })
+        .toList();
     setState(() => _savingDay = true);
     try {
-      await ApiService.bulkSaveMilkDeliveries(entries, date: _isoDate());
+      await ApiService.bulkSaveMilkDeliveries(entries, date: _isoDate(), shift: _shift);
       if (mounted) {
         setState(() {
           for (final c in _clients) {
@@ -348,7 +468,10 @@ class _TodayTabState extends State<_TodayTab> {
                               DropdownMenuItem(value: 'evening', child: Text(trLang(_lang, 'Evening', 'शाम', 'संध्याकाळ'))),
                             ],
                             onChanged: (v) async {
-                              setState(() => _shift = v ?? _shift);
+                              setState(() {
+                                _shift = v ?? _shift;
+                                _shiftChosen = true; // don't let reload reset it
+                              });
                               await _load();
                             },
                           ),
@@ -378,16 +501,62 @@ class _TodayTabState extends State<_TodayTab> {
                     ),
                   ),
                   const SizedBox(height: 10),
+                  // 2026-12-19 (user request): status filter pills.
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final (key, labelEn, labelHi, labelMr) in [
+                          ('all', 'All', 'सभी', 'सर्व'),
+                          ('active', 'Active', 'सक्रिय', 'सक्रिय'),
+                          ('paused', 'Paused', 'रुके', 'थांबवलेले'),
+                          ('deactivated', 'Deactivated', 'निष्क्रिय', 'निष्क्रिय'),
+                        ])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: GestureDetector(
+                              onTap: () => setState(() => _statusFilter = key),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: _statusFilter == key ? _accent : Colors.white,
+                                  border: Border.all(
+                                      color: _statusFilter == key ? _accent : const Color(0xFFE2E8F0)),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(
+                                  trLang(_lang, labelEn, labelHi, labelMr),
+                                  style: GoogleFonts.inter(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.bold,
+                                      color: _statusFilter == key ? Colors.white : const Color(0xFF64748B)),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   if (_clients.isEmpty)
                     farmerEmptyState(
                       Icons.water_drop_outlined,
                       trLang(_lang, 'No clients yet', 'अभी कोई ग्राहक नहीं', 'अजून कोणतेही ग्राहक नाही'),
-                      trLang(_lang, 'Add clients from the Clients tab — today’s run builds from them.',
-                          'ग्राहक टैब से ग्राहक जोड़ें — आज की रन उन्हीं से बनेगी।', 'ग्राहक टॅबमधून ग्राहक जोडा — आजची रन त्यांतूनच बनेल.'),
+                      trLang(_lang, 'Add clients from Milk Clients (dashboard) — today’s run builds from them.',
+                          'मिल्क क्लाइंट (डैशबोर्ड) से ग्राहक जोड़ें — आज की रन उन्हीं से बनेगी।', 'मिल्क क्लायंट (डॅशबोर्ड) मधून ग्राहक जोडा — आजची रन त्यांतूनच बनेल.'),
                       _accent,
                     )
+                  else if (_visibleClients.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 24),
+                      child: Text(
+                        trLang(_lang, 'No clients in this filter.', 'इस फ़िल्टर में कोई ग्राहक नहीं।', 'या फिल्टरमध्ये ग्राहक नाहीत.'),
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF94A3B8)),
+                      ),
+                    )
                   else ...[
-                    for (final c in _clients) _buildClientRow(c),
+                    for (final c in _visibleClients) _buildClientRow(c),
                     const SizedBox(height: 8),
                     SizedBox(
                       width: double.infinity,
@@ -441,21 +610,78 @@ class _TodayTabState extends State<_TodayTab> {
     final id = strOf(c, ['id', 'clientId']);
     final name = strOf(c, ['name'], '—');
     final milkType = strOf(c, ['milkType', 'productName', 'defaultProduct'], 'Cow');
+    final status = _statuses[id] ?? 'active';
     final isSaved = _saved.contains(id);
+    final isSkipped = _skipped.contains(id);
     final liters = _litres[id] ?? 0;
+    final isReadOnly = status != 'active';
+
+    if (isReadOnly) {
+      // Paused / deactivated clients are visible via the filter but cannot
+      // be punched (2026-12-19).
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: farmerCard(
+          borderColor: const Color(0xFFE2E8F0),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 20,
+                backgroundColor: const Color(0xFFF1F5F9),
+                child: Text(
+                  name.isNotEmpty ? name[0].toUpperCase() : '?',
+                  style: GoogleFonts.inter(
+                      fontSize: 14, fontWeight: FontWeight.w800, color: const Color(0xFF94A3B8)),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(name,
+                        style: GoogleFonts.inter(
+                            fontSize: 13, fontWeight: FontWeight.w700, color: const Color(0xFF94A3B8)),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                    farmerStatusChip(
+                      status == 'paused'
+                          ? trLang(_lang, 'Paused', 'रुका हुआ', 'थांबवलेले')
+                          : trLang(_lang, 'Deactivated', 'निष्क्रिय', 'निष्क्रिय'),
+                      status == 'paused' ? const Color(0xFFB45309) : Colors.red.shade600,
+                    ),
+                  ],
+                ),
+              ),
+              Text(
+                trLang(_lang, 'Read only', 'केवल देखें', 'फक्त पाहा'),
+                style: GoogleFonts.inter(fontSize: 9.5, color: const Color(0xFF94A3B8)),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: farmerCard(
-        borderColor: isSaved ? const Color(0xFFA5D6A7) : _accent.withValues(alpha: 0.25),
+        borderColor: isSaved
+            ? const Color(0xFFA5D6A7)
+            : isSkipped
+                ? const Color(0xFFE2E8F0)
+                : _accent.withValues(alpha: 0.25),
         child: Row(
           children: [
             CircleAvatar(
               radius: 20,
-              backgroundColor: const Color(0xFFFFF8E1),
+              backgroundColor: isSkipped ? const Color(0xFFF1F5F9) : const Color(0xFFFFF8E1),
               child: Text(
                 name.isNotEmpty ? name[0].toUpperCase() : '?',
-                style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w800, color: _accent),
+                style: GoogleFonts.inter(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: isSkipped ? const Color(0xFF94A3B8) : _accent),
               ),
             ),
             const SizedBox(width: 10),
@@ -469,27 +695,43 @@ class _TodayTabState extends State<_TodayTab> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis),
                   farmerStatusChip(
-                    milkType.isEmpty ? 'Cow' : milkType,
-                    const Color(0xFF1D4ED8),
+                    isSkipped
+                        ? trLang(_lang, 'Skipped today', 'आज छोड़ा', 'आज वगळले')
+                        : milkType.isEmpty
+                            ? 'Cow'
+                            : milkType,
+                    isSkipped ? const Color(0xFF64748B) : const Color(0xFF1D4ED8),
                   ),
                 ],
               ),
             ),
-            _stepper(id, liters),
+            if (!isSkipped) _stepper(id, liters),
             const SizedBox(width: 8),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: isSaved ? const Color(0xFF047857) : _accent,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                minimumSize: Size.zero,
+            if (isSkipped)
+              const Icon(Icons.block_rounded, size: 16, color: Color(0xFF94A3B8))
+            else ...[
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: isSaved ? const Color(0xFF047857) : _accent,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  minimumSize: Size.zero,
+                ),
+                onPressed: _busyId == id ? null : () => _saveRow(id),
+                child: Text(
+                  isSaved ? trLang(_lang, 'Update', 'अपडेट', 'अपडेट') : trLang(_lang, 'Save', 'सहेजें', 'जतन'),
+                  style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700),
+                ),
               ),
-              onPressed: (_busyId == id || isSaved) ? null : () => _saveRow(id),
-              child: Text(
-                isSaved ? '✓' : trLang(_lang, 'Save', 'सहेजें', 'जतन'),
-                style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700),
-              ),
-            ),
+              if (!isSaved) ...[
+                const SizedBox(width: 4),
+                TextButton(
+                  onPressed: _busyId == id ? null : () => _skipRow(id),
+                  child: Text(trLang(_lang, 'Skip', 'छोड़ें', 'वगळा'),
+                      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF64748B))),
+                ),
+              ],
+            ],
           ],
         ),
       ),

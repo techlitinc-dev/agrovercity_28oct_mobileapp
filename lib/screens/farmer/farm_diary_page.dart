@@ -8,9 +8,9 @@
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:image_picker/image_picker.dart';
 import '../../services/api_service.dart';
 import 'farmer_page_common.dart';
+import '../../widgets/media_picker_sheet.dart';
 
 class FarmDiaryPage extends StatefulWidget {
   final String lang;
@@ -404,7 +404,8 @@ class _FarmDiaryPageState extends State<FarmDiaryPage> {
   /// Web `handlePhotoUpload` — upload → POST /v1/diary/entries/{id}/photos.
   Future<void> _attachPhoto(Map<String, dynamic> e) async {
     final id = strOf(e, ['id', 'entryId']);
-    final picked = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1600);
+    // 2026-12-19: both options — system camera or gallery.
+    final picked = await pickImageWithSource(context);
     if (picked == null) return;
     setState(() => _busyId = id);
     try {

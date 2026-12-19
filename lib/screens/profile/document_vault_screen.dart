@@ -1,9 +1,11 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart' as intl;
 import '../../models/profile_models.dart';
 import '../../services/api_service.dart';
 import '../../theme/app_colors.dart';
+import '../../widgets/media_picker_sheet.dart';
 
 class DocumentVaultScreen extends StatefulWidget {
   const DocumentVaultScreen({super.key});
@@ -100,7 +102,19 @@ class _DocumentVaultScreenState extends State<DocumentVaultScreen> {
 
   void _showUploadSheet() {
     String docType = '712';
-    final fileNameCtrl = TextEditingController();
+    PlatformFile? picked;
+    List<int>? pickedBytes;
+    var busy = false;
+
+    Future<void> chooseFile(StateSetter setSheetState) async {
+      final f = await pickDocumentFile();
+      if (f == null) return;
+      final bytes = await f.xFile.readAsBytes();
+      if (bytes.isEmpty) return;
+      picked = f;
+      pickedBytes = bytes;
+      setSheetState(() {});
+    }
 
     showModalBottomSheet(
       context: context,
@@ -118,7 +132,8 @@ class _DocumentVaultScreenState extends State<DocumentVaultScreen> {
             color: Colors.white,
             borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
           ),
-          child: Column(
+          child: SingleChildScrollView(
+            child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -146,6 +161,7 @@ class _DocumentVaultScreenState extends State<DocumentVaultScreen> {
               // Document Type Selector
               DropdownButtonFormField<String>(
                 initialValue: docType,
+                isExpanded: true,
                 decoration: InputDecoration(
                   labelText: 'Document Type',
                   filled: true,
@@ -167,52 +183,58 @@ class _DocumentVaultScreenState extends State<DocumentVaultScreen> {
                 },
               ),
               const SizedBox(height: 14),
-              TextFormField(
-                controller: fileNameCtrl,
-                decoration: InputDecoration(
-                  labelText: 'File Name',
-                  filled: true,
-                  fillColor: const Color(0xFFF8FAFC),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              // Real file picker (2026-12-19): PDF/JPG/PNG off the device —
+              // replaces the old name-only stub that uploaded mock bytes.
+              OutlinedButton.icon(
+                onPressed: busy ? null : () => chooseFile(setSheetState),
+                icon: const Icon(Icons.attach_file_rounded, size: 18),
+                label: Text(
+                  picked == null
+                      ? 'Choose File (PDF / Image)'
+                      : '${picked!.name} · ${((pickedBytes?.length ?? 0) / 1024).toStringAsFixed(0)} KB',
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.bold),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.primaryGreen,
+                  side: const BorderSide(color: Color(0xFFA5D6A7)),
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
               ),
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE8F5E9),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFFA5D6A7), style: BorderStyle.solid),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.picture_as_pdf_rounded, color: Color(0xFFDC2626), size: 30),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            fileNameCtrl.text,
-                            style: GoogleFonts.inter(
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                              color: const Color(0xFF1E293B),
-                            ),
-                          ),
-                          Text(
-                            'Ready for secure server upload (PDF format)',
-                            style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
-                          ),
-                        ],
+              if (picked != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE8F5E9),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFA5D6A7)),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        picked!.name.toLowerCase().endsWith('.pdf')
+                            ? Icons.picture_as_pdf_rounded
+                            : Icons.image_rounded,
+                        color: picked!.name.toLowerCase().endsWith('.pdf')
+                            ? const Color(0xFFDC2626)
+                            : AppColors.primaryGreen,
+                        size: 26,
                       ),
-                    ),
-                    const Icon(Icons.check_circle_rounded, color: AppColors.primaryGreen, size: 22),
-                  ],
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Ready for secure server upload',
+                          style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF64748B)),
+                        ),
+                      ),
+                      const Icon(Icons.check_circle_rounded, color: AppColors.primaryGreen, size: 20),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 20),
+              ],
+              const SizedBox(height: 16),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primaryGreen,
@@ -220,23 +242,50 @@ class _DocumentVaultScreenState extends State<DocumentVaultScreen> {
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
-                icon: const Icon(Icons.cloud_upload_rounded),
+                icon: busy
+                    ? const SizedBox(
+                        width: 18, height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Icon(Icons.cloud_upload_rounded),
                 label: Text(
-                  'Upload Document',
+                  busy ? 'Uploading…' : 'Upload Document',
                   style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold),
                 ),
-                // No file picker in this build — uploading mock bytes would
-                // send fabricated content to the vault.
-                onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                          'Document upload requires file selection, which is not available in this build yet.'),
-                    ),
-                  );
-                },
+                onPressed: (busy || picked == null)
+                    ? null
+                    : () async {
+                        setSheetState(() => busy = true);
+                        try {
+                          await ApiService.uploadVaultDocument(
+                            docType: docType,
+                            fileName: picked!.name.isNotEmpty ? picked!.name : 'document.pdf',
+                            fileBytes: pickedBytes!,
+                          );
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('"${picked!.name}" uploaded to your vault.'),
+                                backgroundColor: AppColors.primaryGreen,
+                              ),
+                            );
+                          }
+                          await _loadDocuments();
+                        } catch (e) {
+                          setSheetState(() => busy = false);
+                          if (ctx.mounted) {
+                            ScaffoldMessenger.of(ctx).showSnackBar(
+                              SnackBar(
+                                content: Text(e is ApiException ? e.message : 'Upload failed — please try again.'),
+                                backgroundColor: AppColors.errorRed,
+                              ),
+                            );
+                          }
+                        }
+                      },
               ),
             ],
+            ),
           ),
         ),
       ),

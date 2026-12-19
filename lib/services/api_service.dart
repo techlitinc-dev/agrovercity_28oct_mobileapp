@@ -713,6 +713,21 @@ class ApiService {
   static String absoluteMediaUrl(String url) =>
       url.startsWith('http') ? url : '$baseUrl$url';
 
+  /// Download bytes for any absolute URL the app stored (vault documents,
+  /// uploads). Vault `/local-uploads/...` files are world-readable, so no
+  /// auth header is required; failures return null so callers can toast.
+  static Future<Uint8List?> fetchFileBytes(String absoluteUrl) async {
+    try {
+      final res = await http
+          .get(Uri.parse(absoluteUrl))
+          .timeout(const Duration(seconds: 20));
+      if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
+        return res.bodyBytes;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   /// Upload an image — POST /v1/uploads (multipart field `files`).
   /// Returns the absolute URL of the first uploaded file.
   /// Throws [UnauthorizedException] when the token is scoped out
@@ -4439,18 +4454,33 @@ class ApiService {
     return {};
   }
 
-  /// E5. Direct invite — POST /v1/referrals/invite {phone, channel}
+  /// E5. Direct invite — POST /v1/referrals/invite {name, phone}
+  /// Server requires BOTH fields (InviteRequest) — the old {phone, channel}
+  /// payload failed validation ("name: Field required"), reported
+  /// 2026-12-19. `channel` is not part of the server schema and is dropped.
+  /// The phone must be E.164 (+919876543210) — normalized here so callers
+  /// can pass a plain 10-digit Indian mobile.
   static Future<void> sendReferralInvite({
+    required String name,
     required String phone,
-    String channel = 'whatsapp',
   }) async {
     final token = await ensureAuth();
+    var e164 = phone.replaceAll(RegExp(r'[^0-9+]'), '');
+    if (e164.startsWith('+')) {
+      // keep as-is
+    } else if (e164.length == 12 && e164.startsWith('91')) {
+      e164 = '+$e164';
+    } else if (e164.length == 11 && e164.startsWith('0')) {
+      e164 = '+91${e164.substring(1)}';
+    } else if (e164.length == 10) {
+      e164 = '+91$e164';
+    }
     try {
       final res = await http
           .post(
             Uri.parse('$baseUrl/v1/referrals/invite'),
             headers: {..._headers, 'Authorization': 'Bearer $token'},
-            body: jsonEncode({'phone': phone, 'channel': channel}),
+            body: jsonEncode({'name': name, 'phone': e164}),
           )
           .timeout(const Duration(milliseconds: 4000));
       if (res.statusCode == 200 || res.statusCode == 201) return;
@@ -4766,14 +4796,20 @@ class ApiService {
       _listOf(await _getJson('/v1/gamification/leaderboard'), ['data', 'items', 'leaderboard']);
 
   /// E24. Redeem a reward — POST /v1/gamification/redeem
-  static Future<void> redeemGamificationReward(String rewardId) async {
+  /// Server (RedeemRequest) requires {rewardType, coins} — the catalog rows
+  /// carry exactly those as `type` / `coinsCost`. The old {rewardId} payload
+  /// failed validation, reported 2026-12-19.
+  static Future<void> redeemGamificationReward({
+    required String rewardType,
+    required int coins,
+  }) async {
     final token = await ensureAuth();
     try {
       final res = await http
           .post(
             Uri.parse('$baseUrl/v1/gamification/redeem'),
             headers: {..._headers, 'Authorization': 'Bearer $token'},
-            body: jsonEncode({'rewardId': rewardId}),
+            body: jsonEncode({'rewardType': rewardType, 'coins': coins}),
           )
           .timeout(const Duration(milliseconds: 4000));
       if (res.statusCode == 200 || res.statusCode == 201) return;
@@ -4794,6 +4830,10 @@ class ApiService {
       _listOf(await _getJson('/v1/ads/mine'), ['data', 'items', 'ads']);
 
   /// E30. Launch an ad campaign — POST /v1/ads
+  /// Server (AdCampaignCreateIn) requires title (≥3), headline (≥5) and
+  /// bannerUrl (≥5) — an empty bannerUrl is what caused the
+  /// "request validation failed" reports (2026-12-19). placement defaults to
+  /// home_hero server-side is unverified, so it is sent explicitly.
   static Future<void> createAd({
     required String title,
     required String headline,
@@ -4802,6 +4842,7 @@ class ApiService {
     required String targetType,
     String targetId = '',
     required num budgetRupees,
+    String placement = 'home_hero',
   }) async {
     final token = await ensureAuth();
     try {
@@ -4814,12 +4855,13 @@ class ApiService {
               'headline': headline,
               'description': description,
               'bannerUrl': bannerUrl,
+              'placement': placement,
               'targetType': targetType,
               'targetId': targetId,
               'budgetRupees': budgetRupees,
             }),
           )
-          .timeout(const Duration(milliseconds: 5000));
+          .timeout(const Duration(seconds: 15));
       if (res.statusCode == 200 || res.statusCode == 201) return;
       throw _parseError(jsonDecode(res.body), res.statusCode);
     } on ApiException {
@@ -5516,24 +5558,9 @@ class ApiService {
     }
   }
 
-  /// WH21. Ledger export — GET /v1/women/home-enterprise/export (file bytes).
-  static Future<Uint8List?> exportEnterpriseLedger({String from = '', String to = ''}) async {
-    final token = await ensureAuth();
-    try {
-      final qs = [
-        if (from.isNotEmpty) 'from=${Uri.encodeQueryComponent(from)}',
-        if (to.isNotEmpty) 'to=${Uri.encodeQueryComponent(to)}',
-      ].join('&');
-      final res = await http
-          .get(
-            Uri.parse('$baseUrl/v1/women/home-enterprise/export${qs.isNotEmpty ? '?$qs' : ''}'),
-            headers: {'Authorization': 'Bearer $token'},
-          )
-          .timeout(const Duration(seconds: 10));
-      if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) return res.bodyBytes;
-    } catch (_) {}
-    return null;
-  }
+  // NOTE: WH21 (GET /v1/women/home-enterprise/export) was removed 2026-12-19 —
+  // the endpoint serves CSV only and the user requires a PDF export, so the
+  // app now generates the PDF client-side (lib/utils/ledger_pdf.dart).
 
   // ==========================================
   // FARM LANDLORD MODULE (docs/05) — /v1/land/* landlord console
@@ -6529,8 +6556,9 @@ class ApiService {
         '$_milk/clients${clientId != null ? '/$clientId' : ''}', payload);
   }
 
-  static Future<void> milkClientAction(String clientId, String action) async =>
-      _sendJson('POST', '$_milk/clients/$clientId/$action');
+  static Future<void> milkClientAction(String clientId, String action,
+          {Map<String, dynamic>? body}) async =>
+      _sendJson('POST', '$_milk/clients/$clientId/$action', body);
 
   static Future<List<Map<String, dynamic>>> getMilkClientCalendar(String clientId) async {
     try {
@@ -6558,36 +6586,90 @@ class ApiService {
     }
   }
 
-  static Future<void> addMilkDelivery(Map<String, dynamic> payload) async =>
-      _sendJson('POST', '$_milk/deliveries', payload);
+  /// MV7. Add one delivery — POST /v1/milk-vendor/deliveries.
+  /// Live-verified contract 2026-12-19: the server IGNORES `liters` and
+  /// requires `quantityMilliLitres` (> 0 for delivered), `productId` (one of
+  /// the vendor's own products → INVALID_PRODUCT), and a rate — either a
+  /// product rate rule (Milk & Rates) or an explicit `ratePaisaPerUnit`
+  /// (→ RATE_REQUIRED). `status: 'skipped'` with quantity 0 is accepted.
+  /// Duplicate client+date+shift → 409 DUPLICATE_DELIVERY ("edit it
+  /// instead" — use the correction PATCH). Returns the new delivery id.
+  static Future<String> addMilkDelivery(Map<String, dynamic> payload) async {
+    final d = await _sendJson('POST', '$_milk/deliveries', payload);
+    String idOf(dynamic node) {
+      if (node is Map) {
+        final v = node['id'] ?? node['deliveryId'];
+        if (v != null && v.toString().isNotEmpty) return v.toString();
+        final inner = node['data'];
+        if (inner is Map) return idOf(inner);
+      }
+      return '';
+    }
 
-  static Future<void> bulkSaveMilkDeliveries(List<Map<String, dynamic>> entries, {String? date}) async {
+    return idOf(d);
+  }
+
+  /// MV8. Bulk save — POST /deliveries/bulk (idempotent). Live-verified
+  /// shape: {'entries': [{clientId, productId, quantityMilliLitres,
+  /// ratePaisaPerUnit, status?}], 'date': 'YYYY-MM-DD', 'shift'}.
+  static Future<void> bulkSaveMilkDeliveries(List<Map<String, dynamic>> entries, {String? date, String? shift}) async {
     final payload = <String, dynamic>{'entries': entries};
     if (date != null) payload['date'] = date;
+    if (shift != null) payload['shift'] = shift;
     await _sendJson('POST', '$_milk/deliveries/bulk', payload);
   }
 
+  /// MV9. Correction — PATCH /deliveries/{id}. Live-verified payload:
+  /// {quantityMilliLitres, ratePaisaPerUnit, correctionReason} — `reason`
+  /// alone is rejected (REASON_REQUIRED: "correctionReason is required").
   static Future<void> correctMilkDelivery(String deliveryId, Map<String, dynamic> payload) async =>
       _sendJson('PATCH', '$_milk/deliveries/$deliveryId', payload);
 
   /// MV10-MV13. Bills & Payments — GET /bills, POST /bills/preview,
   /// POST /bills (generate), GET /bills/{id}; revise / cancel / share-link /
   /// share-event; payments GET|POST + void.
-  static Future<List<Map<String, dynamic>>> getMilkBills() async {
+  static Future<List<Map<String, dynamic>>> getMilkBills({String? clientId}) async {
     try {
-      return _listOf(await _sendJson('GET', '$_milk/bills'), ['data', 'items', 'bills']);
+      final q = clientId != null ? '?clientId=$clientId' : '';
+      return _listOf(await _sendJson('GET', '$_milk/bills$q'), ['data', 'items', 'bills']);
     } catch (_) {
       return [];
     }
   }
 
+  /// MV11. Bill preview — POST /v1/milk-vendor/bills/preview.
+  /// Live-verified 2026-12-19: `periodStart` + `periodEnd` (YYYY-MM-DD) are
+  /// REQUIRED (INVALID_PERIOD otherwise); `month` alone is rejected.
+  /// Returns line items over the client's unbilled delivered deliveries
+  /// (skipped/zero-amount rows are excluded).
   static Future<Map<String, dynamic>> previewMilkBill(Map<String, dynamic> payload) async {
     final d = await _sendJson('POST', '$_milk/bills/preview', payload);
     return d is Map ? Map<String, dynamic>.from(d) : {};
   }
 
+  /// MV10. Generate bill — POST /v1/milk-vendor/bills. Same required period
+  /// fields as preview; NO_DELIVERIES = "no unbilled delivered deliveries
+  /// in this period" (the user's report — caused by the delivery-payload
+  /// bugs fixed the same day, which meant nothing ever got recorded).
   static Future<void> generateMilkBill(Map<String, dynamic> payload) async =>
       _sendJson('POST', '$_milk/bills', payload);
+
+  /// Derives (periodStart, periodEnd) for a YYYY-MM month — the bill
+  /// endpoints require both (INVALID_PERIOD otherwise, live-verified
+  /// 2026-12-19). Falls back to the current month on malformed input.
+  static (String, String) milkBillPeriod(String month) {
+    final parts = month.split('-');
+    var y = DateTime.now().year;
+    var m = DateTime.now().month;
+    if (parts.length == 2) {
+      y = int.tryParse(parts[0]) ?? y;
+      m = int.tryParse(parts[1]) ?? m;
+      if (m < 1 || m > 12) m = DateTime.now().month;
+    }
+    final last = DateTime(y, m + 1, 0).day;
+    String two(int v) => v.toString().padLeft(2, '0');
+    return ('$y-${two(m)}-01', '$y-${two(m)}-$last');
+  }
 
   static Future<Map<String, dynamic>> getMilkBill(String billId) async {
     try {
@@ -6639,6 +6721,29 @@ class ApiService {
     } catch (_) {
       return [];
     }
+  }
+
+  /// MV2b. Create a product — POST /v1/milk-vendor/products. Returns the new
+  /// product id (server-validated: client creation requires defaultProductId
+  /// to be one of the vendor's own products — INVALID_PRODUCT otherwise).
+  static Future<String> createMilkProduct(
+      String name, double ratePerLiterRupees) async {
+    String idOf(dynamic node) {
+      if (node is Map) {
+        final v = node['id'] ?? node['productId'];
+        if (v != null && v.toString().isNotEmpty) return v.toString();
+        final inner = node['data'];
+        if (inner is Map) return idOf(inner);
+        if (inner is List && inner.isNotEmpty) return idOf(inner.first);
+      }
+      return '';
+    }
+
+    final d = await _sendJson(
+        'POST', '$_milk/products', {'name': name, 'ratePerLiterRupees': ratePerLiterRupees});
+    final id = idOf(d);
+    if (id.isNotEmpty) return id;
+    throw ApiException('Product created but the server returned no id');
   }
 
   static Future<void> saveMilkProduct(Map<String, dynamic> payload, {String? productId}) async {

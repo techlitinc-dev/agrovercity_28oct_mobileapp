@@ -311,9 +311,20 @@ class _DeliveriesTabState extends State<_DeliveriesTab> {
                         error = null;
                       });
                       try {
+                        // Live-verified correction contract (2026-12-19):
+                        // quantityMilliLitres + ratePaisaPerUnit +
+                        // correctionReason — `liters`/`reason` are rejected.
+                        final rate = numOf(delivery, ['appliedRatePaisaPerUnit', 'resolvedRatePaisaPerUnit']);
+                        if (rate == null) {
+                          setDlg(() => error = trLang(
+                              widget.lang, 'No rate on this entry — correct it from Today\'s Schedule instead.',
+                              'इस प्रविष्टि पर भाव नहीं — इसे आज की सूची से सुधारें।', 'या नोंदीवर भाव नाही — ती आजच्या यादीतून सुधारा.'));
+                          return;
+                        }
                         await ApiService.correctMilkDelivery(id, {
-                          'liters': liters,
-                          'reason': reasonCtrl.text.trim(),
+                          'quantityMilliLitres': (liters * 1000).round(),
+                          'ratePaisaPerUnit': rate,
+                          'correctionReason': reasonCtrl.text.trim(),
                         });
                         if (ctx.mounted) Navigator.pop(ctx);
                         if (mounted) {
@@ -339,6 +350,211 @@ class _DeliveriesTabState extends State<_DeliveriesTab> {
     );
   }
 
+  /// Website-parity Record Delivery Entry (2026-12-19): Client*, Date*,
+  /// Status (Delivered / Missed / Holiday), Liters (blank = client default,
+  /// Delivered only), Note → Save Entry. The server status enum is
+  /// delivered/skipped/paused (live-probed — `missed`/`holiday` 422), so
+  /// Missed/Holiday map to `skipped`; delivered entries carry the verified
+  /// productId + ratePaisaPerUnit + quantityMilliLitres contract (notes are
+  /// stored server-side).
+  void _recordEntry() {
+    final activeClients = widget.clients
+        .where((c) => strOf(c, ['status'], 'active').toLowerCase() == 'active')
+        .toList();
+    String? clientId;
+    var status = 'delivered';
+    var date = DateTime.now().toIso8601String().substring(0, 10);
+    final litersCtrl = TextEditingController();
+    final noteCtrl = TextEditingController();
+    var busy = false;
+    String? error;
+
+    Map<String, dynamic>? clientById(String id) {
+      for (final c in activeClients) {
+        if (strOf(c, ['id', 'clientId']) == id) return c;
+      }
+      return null;
+    }
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          final selected = clientId == null ? null : clientById(clientId!);
+          final defaultLiters = numOf(selected ?? {}, ['defaultLiters', 'defaultQuantityLiters']);
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Text(trLang(widget.lang, 'Record Delivery Entry', 'डिलीवरी प्रविष्टि दर्ज करें', 'डिलिव्हरी नोंद नोंदवा'),
+                style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (activeClients.isNotEmpty)
+                    DropdownButtonFormField<String>(
+                      initialValue: clientId,
+                      isExpanded: true,
+                      decoration: farmerInputDeco(trLang(widget.lang, 'Client *', 'ग्राहक *', 'ग्राहक *')),
+                      items: [
+                        for (final c in activeClients)
+                          DropdownMenuItem(
+                            value: strOf(c, ['id', 'clientId']),
+                            child: Text(strOf(c, ['name'], '—'), style: GoogleFonts.inter(fontSize: 12)),
+                          ),
+                      ],
+                      onChanged: (v) => setDlg(() => clientId = v),
+                    )
+                  else
+                    TextField(
+                      onChanged: (_) => setDlg(() {}),
+                      decoration: farmerInputDeco(trLang(widget.lang, 'Client *', 'ग्राहक *', 'ग्राहक *')),
+                    ),
+                  const SizedBox(height: 10),
+                  Builder(
+                    builder: (inner) => InkWell(
+                      onTap: () async {
+                        final now = DateTime.now();
+                        final d = await showDatePicker(
+                            context: inner,
+                            initialDate: DateTime.tryParse(date) ?? now,
+                            firstDate: DateTime(2024),
+                            lastDate: DateTime(now.year + 2));
+                        if (d != null) {
+                          setDlg(() => date =
+                              '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}');
+                        }
+                      },
+                      borderRadius: BorderRadius.circular(10),
+                      child: InputDecorator(
+                        decoration: farmerInputDeco(
+                            trLang(widget.lang, 'Date *', 'तारीख *', 'तारीख *'),
+                            icon: Icons.calendar_month_rounded),
+                        child: Text(date, style: GoogleFonts.inter(fontSize: 12.5)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: status,
+                    isExpanded: true,
+                    decoration: farmerInputDeco(trLang(widget.lang, 'Status', 'स्थिति', 'स्थिती')),
+                    items: [
+                      DropdownMenuItem(
+                          value: 'delivered',
+                          child: Text(trLang(widget.lang, 'Delivered', 'डिलीवर्ड', 'डिलिव्हर'),
+                              style: GoogleFonts.inter(fontSize: 12))),
+                      DropdownMenuItem(
+                          value: 'missed',
+                          child: Text(trLang(widget.lang, 'Missed', 'छूटी', 'चुकली'),
+                              style: GoogleFonts.inter(fontSize: 12))),
+                      DropdownMenuItem(
+                          value: 'holiday',
+                          child: Text(trLang(widget.lang, 'Holiday', 'छुट्टी', 'सुट्टी'),
+                              style: GoogleFonts.inter(fontSize: 12))),
+                    ],
+                    onChanged: (v) => setDlg(() => status = v ?? 'delivered'),
+                  ),
+                  if (status == 'delivered') ...[
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: litersCtrl,
+                      onChanged: (_) => setDlg(() {}),
+                      keyboardType: TextInputType.number,
+                      decoration: farmerInputDeco(
+                          trLang(widget.lang, 'Liters (blank = default)', 'लीटर (खाली = डिफ़ॉल्ट)', 'लिटर (रिकामे = डिफॉल्ट)'),
+                          hint: defaultLiters != null ? '${defaultLiters.toStringAsFixed(1)} L' : '2.0',
+                          icon: Icons.water_drop_outlined),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: noteCtrl,
+                    maxLines: 2,
+                    decoration: farmerInputDeco(trLang(widget.lang, 'Note', 'नोट', 'टीप')),
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: 10),
+                    Text(error!, style: GoogleFonts.inter(fontSize: 11.5, color: Colors.red.shade700)),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: busy ? null : () => Navigator.pop(ctx),
+                  child: Text(trLang(widget.lang, 'Cancel', 'रद्द', 'रद्द करा'))),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: _accent, foregroundColor: Colors.white),
+                onPressed: busy
+                    ? null
+                    : () async {
+                        if (clientId == null || clientId!.isEmpty) {
+                          setDlg(() => error = trLang(
+                              widget.lang, 'Pick a client.', 'ग्राहक चुनें।', 'ग्राहक निवडा.'));
+                          return;
+                        }
+                        final c = clientById(clientId!) ?? {};
+                        final productId = strOf(c, ['defaultProductId']);
+                        final rate = numOf(c, ['ratePaisaPerUnit']);
+                        if (status == 'delivered' &&
+                            (productId.isEmpty || rate == null)) {
+                          setDlg(() => error = trLang(
+                              widget.lang, 'This client has no product/rate — fix it in the client or Milk & Rates first.',
+                              'इस ग्राहक का उत्पाद/भाव नहीं — पहले ग्राहक या दूध व भाव में ठीक करें।',
+                              'या ग्राहकाकडे उत्पाद/भाव नाही — आधी ग्राहक किंवा दूध व भावमध्ये दुरुस्त करा.'));
+                          return;
+                        }
+                        setDlg(() {
+                          busy = true;
+                          error = null;
+                        });
+                        // Close synchronously with the dialog's own context
+                        // (same pattern as Cancel) and save afterwards.
+                        Navigator.pop(ctx);
+                        try {
+                          final payload = <String, dynamic>{
+                            'clientId': clientId,
+                            'date': date,
+                            // server enum is delivered/skipped/paused — the
+                            // website's Missed/Holiday map to skipped.
+                            'status': status == 'delivered' ? 'delivered' : 'skipped',
+                          };
+                          if (status == 'delivered') {
+                            final entered = num.tryParse(litersCtrl.text.trim());
+                            final liters = entered ?? (numOf(c, ['defaultLiters', 'defaultQuantityLiters']) ?? 0);
+                            payload['productId'] = productId;
+                            payload['ratePaisaPerUnit'] = rate;
+                            payload['quantityMilliLitres'] = (liters * 1000).round();
+                          } else {
+                            if (productId.isNotEmpty) payload['productId'] = productId;
+                            payload['quantityMilliLitres'] = 0;
+                          }
+                          if (noteCtrl.text.trim().isNotEmpty) {
+                            payload['notes'] = noteCtrl.text.trim();
+                          }
+                          await ApiService.addMilkDelivery(payload);
+                          if (mounted) {
+                            farmerToast(
+                              context,
+                              trLang(widget.lang, 'Entry saved.', 'प्रविष्टि सहेजी गई।', 'नोंद जतन झाली.'),
+                              const Color(0xFF047857),
+                            );
+                          }
+                          await _load();
+                        } on ApiException catch (e) {
+                          if (mounted) farmerToast(context, e.message, Colors.red.shade700);
+                        }
+                      },
+                child: Text(trLang(widget.lang, 'Save Entry', 'प्रविष्टि सहेजें', 'नोंद जतन करा')),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _bulkMarkDay() async {
     final now = DateTime.now();
     var bulkDate = now.toIso8601String().substring(0, 10);
@@ -349,6 +565,8 @@ class _DeliveriesTabState extends State<_DeliveriesTab> {
               'clientId': strOf(c, ['id', 'clientId']),
               'name': strOf(c, ['name'], '—'),
               'liters': numOf(c, ['defaultLiters', 'defaultQuantityLiters']) ?? 0,
+              'productId': strOf(c, ['defaultProductId']),
+              'ratePaisaPerUnit': numOf(c, ['ratePaisaPerUnit']),
               'status': 'delivered',
             })
         .toList();
@@ -493,9 +711,26 @@ class _DeliveriesTabState extends State<_DeliveriesTab> {
                               final status = strOf(r, ['status'], 'delivered');
                               final e = <String, dynamic>{
                                 'clientId': strOf(r, ['clientId']),
-                                'status': status,
+                                // Server enum is delivered/skipped/paused
+                                // (live-probed) — the website's
+                                // Missed/Holiday map to skipped.
+                                'status': status == 'delivered' ? 'delivered' : 'skipped',
                               };
-                              if (status == 'delivered') e['liters'] = numOf(r, ['liters']) ?? 0;
+                              if (status == 'delivered') {
+                                // Live-verified contract: quantityMilliLitres
+                                // (+ productId/ratePaisaPerUnit) — `liters`
+                                // alone is rejected (2026-12-19).
+                                e['quantityMilliLitres'] =
+                                    ((numOf(r, ['liters']) ?? 0) * 1000).round();
+                                final pid = strOf(r, ['productId']);
+                                if (pid.isNotEmpty) e['productId'] = pid;
+                                final rate = numOf(r, ['ratePaisaPerUnit']);
+                                if (rate != null) e['ratePaisaPerUnit'] = rate;
+                              } else {
+                                e['quantityMilliLitres'] = 0;
+                                final pid = strOf(r, ['productId']);
+                                if (pid.isNotEmpty) e['productId'] = pid;
+                              }
                               return e;
                             }).toList();
                             await ApiService.bulkSaveMilkDeliveries(entries, date: bulkDate);
@@ -547,17 +782,39 @@ class _DeliveriesTabState extends State<_DeliveriesTab> {
               Expanded(
                 child: _dateField(trLang(widget.lang, 'To date', 'तारीख तक', 'तारखेपर्यंत'), _to, () => _pick(false)),
               ),
-              const SizedBox(width: 8),
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: _accent,
-                  side: BorderSide(color: _accent.withValues(alpha: 0.5)),
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Row(
+            children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _accent,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                  ),
+                  onPressed: _recordEntry,
+                  icon: const Icon(Icons.edit_note_rounded, size: 15),
+                  label: Text(trLang(widget.lang, 'Record Delivery Entry', 'डिलीवरी प्रविष्टि दर्ज करें', 'डिलिव्हरी नोंद नोंदवा'),
+                      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700)),
                 ),
-                onPressed: _bulkMarkDay,
-                icon: const Icon(Icons.event_available_rounded, size: 15),
-                label: Text(trLang(widget.lang, 'Bulk Mark Day', 'बल्क मार्क डे', 'बल्क मार्क डे'),
-                    style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700)),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _accent,
+                    side: BorderSide(color: _accent.withValues(alpha: 0.5)),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                  ),
+                  onPressed: _bulkMarkDay,
+                  icon: const Icon(Icons.event_available_rounded, size: 15),
+                  label: Text(trLang(widget.lang, 'Bulk Mark Day', 'बल्क मार्क डे', 'बल्क मार्क डे'),
+                      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700)),
+                ),
               ),
             ],
           ),

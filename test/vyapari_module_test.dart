@@ -176,7 +176,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets("caller\'s own open lots merge in with a Yours badge (server feed hides them)",
+    testWidgets("caller's own open lots merge in with a Yours badge (server feed hides them)",
         (tester) async {
       final mock = MockClient((req) async {
         if (req.url.path == '/v1/market/lots/browse') {

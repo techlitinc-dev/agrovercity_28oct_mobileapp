@@ -9,7 +9,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:image_picker/image_picker.dart';
+import '../../widgets/media_picker_sheet.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../services/api_service.dart';
 import '../../widgets/load_error_state.dart';
@@ -1119,12 +1119,8 @@ class _PostLotDialogState extends State<PostLotDialog> {
 
   Future<void> _pickPhoto() async {
     try {
-      final x = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 1600,
-        maxHeight: 1600,
-        imageQuality: 85,
-      );
+      // 2026-12-19: both options — system camera (field shot) or gallery.
+      final x = await pickImageWithSource(context);
       if (x == null) return;
       final bytes = await x.readAsBytes();
       if (!mounted) return;

@@ -244,7 +244,7 @@ void main() {
           return jsonRes({'data': []});
         });
 
-    testWidgets('renders crop card with stages + pending reminder; Advance Stage posts',
+    testWidgets('renders crop card with stages + pending reminder; Advance Stage posts; calendar removed',
         (tester) async {
       final log = <String>[];
       final stageBody = <String, dynamic>{};
@@ -254,8 +254,11 @@ void main() {
         gardenMock(log, postBody: stageBody),
         () async {
           expect(find.text('Spinach'), findsOneWidget);
+          // 2026-12-19 (user decision): the Śaka calendar banner was removed
+          // from the kitchen garden page even though the API still sends it.
           expect(find.textContaining('Margashirsha 16, 1948 Śaka'),
-              findsOneWidget);
+              findsNothing);
+          expect(find.textContaining('Indian calendar'), findsNothing);
           // Pending reminder visible, done one hidden.
           expect(find.text('water · due 2026-12-09'), findsOneWidget);
           expect(find.text('fertilizer · due 2026-12-05'), findsNothing);

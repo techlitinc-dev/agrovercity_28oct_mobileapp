@@ -184,10 +184,10 @@ Widget farmerTabPills({
   );
 }
 
-Widget farmerCard({required Widget child, Color borderColor = const Color(0xFFE2E8F0)}) {
+Widget farmerCard({required Widget child, Color borderColor = const Color(0xFFE2E8F0), EdgeInsetsGeometry padding = const EdgeInsets.all(14)}) {
   return Container(
     margin: const EdgeInsets.only(bottom: 12),
-    padding: const EdgeInsets.all(14),
+    padding: padding,
     decoration: BoxDecoration(
       color: Colors.white,
       borderRadius: BorderRadius.circular(16),

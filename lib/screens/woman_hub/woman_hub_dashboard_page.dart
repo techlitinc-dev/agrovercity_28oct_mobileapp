@@ -11,6 +11,7 @@ import '../../services/api_service.dart';
 import '../farmer/farmer_page_common.dart';
 import 'enterprise_income_page.dart';
 import 'garden_planner_page.dart';
+import 'indian_calendar_page.dart';
 import 'my_businesses_page.dart';
 
 class WomanHubDashboardPage extends StatefulWidget {
@@ -96,31 +97,42 @@ class _WomanHubDashboardPageState extends State<WomanHubDashboardPage> {
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Indian calendar header
+                // Indian calendar header — 2026-12-19 (user decision): tappable,
+                // opens the full-details + full-year calendar page.
                 farmerCard(
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFFBEB),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Icon(Icons.calendar_month_rounded, color: Color(0xFFB45309), size: 20),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => IndianCalendarPage(calendar: calendar, lang: widget.lang),
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(trLang(widget.lang, 'INDIAN CALENDAR', 'भारतीय कैलेंडर', 'भारतीय कॅलेंडर'),
-                                style: GoogleFonts.inter(fontSize: 8.5, fontWeight: FontWeight.bold, color: const Color(0xFF94A3B8))),
-                            Text(strOf(calendar, ['label'], '—'),
-                                style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w900, color: const Color(0xFF0F172A))),
-                          ],
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFFBEB),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(Icons.calendar_month_rounded, color: Color(0xFFB45309), size: 20),
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(trLang(widget.lang, 'INDIAN CALENDAR', 'भारतीय कैलेंडर', 'भारतीय कॅलेंडर'),
+                                  style: GoogleFonts.inter(fontSize: 8.5, fontWeight: FontWeight.bold, color: const Color(0xFF94A3B8))),
+                              Text(strOf(calendar, ['label'], '—'),
+                                  style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w900, color: const Color(0xFF0F172A))),
+                            ],
+                          ),
+                        ),
+                        Icon(Icons.chevron_right_rounded, size: 18, color: Colors.grey.shade400),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 10),

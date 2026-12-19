@@ -344,19 +344,20 @@ class _AiCropDoctorPageState extends State<AiCropDoctorPage> {
     return lines.join('\n');
   }
 
-  void _downloadPrescription() {
+  Future<void> _downloadPrescription() async {
     final r = _result;
     if (r == null) return;
-    final ok = downloadTextFile(
+    final saved = await saveTextFileToDownloads(
       'crop-doctor-prescription-${DateTime.now().millisecondsSinceEpoch}.txt',
       _prescriptionText(r),
     );
+    if (!mounted) return;
     farmerToast(
       context,
-      ok
-          ? _t(en: 'Prescription downloaded', hi: 'पर्चा डाउनलोड हुआ', mr: 'प्रिस्क्रिप्शन डाउनलोड झाले')
-          : _t(en: 'Download is available on the web app', hi: 'डाउनलोड वेब ऐप पर उपलब्ध है', mr: 'डाउनलोड वेब ॲपवर उपलब्ध आहे'),
-      ok ? _kEmerald : const Color(0xFFB45309),
+      saved != null
+          ? _t(en: 'Prescription downloaded to your phone', hi: 'पर्चा आपके फ़ोन में डाउनलोड हुआ', mr: 'प्रिस्क्रिप्शन तुमच्या फोनवर डाउनलोड झाले')
+          : _t(en: 'Download cancelled — no file was saved', hi: 'डाउनलोड रद्द — कोई फ़ाइल सहेजी नहीं गई', mr: 'डाउनलोड रद्द — फाइल सेव्ह झाली नाही'),
+      saved != null ? _kEmerald : const Color(0xFFB45309),
     );
   }
 

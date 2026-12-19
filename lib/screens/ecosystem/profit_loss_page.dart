@@ -179,11 +179,17 @@ class _ProfitLossPageState extends State<ProfitLossPage> {
       );
       return;
     }
-    downloadBytes('season-report.csv', bytes, mimeType: 'text/csv');
+    final saved = await saveBytesToDownloads('season-report.csv', bytes,
+        mimeType: 'text/csv');
+    if (!mounted) return;
     farmerToast(
       context,
-      trLang(widget.lang, 'Season report downloaded.', 'सीज़न रिपोर्ट डाउनलोड हुई।', 'हंगाम अहवाल डाउनलोड झाला.'),
-      const Color(0xFF059669),
+      saved != null
+          ? trLang(widget.lang, 'Season report downloaded to your phone.',
+              'सीज़न रिपोर्ट आपके फ़ोन में डाउनलोड हुई।', 'हंगाम अहवाल तुमच्या फोनवर डाउनलोड झाला.')
+          : trLang(widget.lang, 'Download cancelled — no file was saved.',
+              'डाउनलोड रद्द — कोई फ़ाइल सहेजी नहीं गई।', 'डाउनलोड रद्द — फाइल सेव्ह झाली नाही.'),
+      saved != null ? const Color(0xFF059669) : Colors.red.shade700,
     );
   }
 

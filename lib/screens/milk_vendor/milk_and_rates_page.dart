@@ -1,7 +1,14 @@
 // ==========================================================================
 // MILK VENDOR PAGE (docs/09) — Milk and Rates
-// Web parity: /milkSeller/vendor/rates — products (Cow/Buffalo milk) and
-// append-only rate rules with effective-from chips. API: MV14-MV15.
+// Web parity: /milkSeller/vendor/rates — products (Cow/Buffalo milk) with
+// deactivate/reactivate, and append-only rate rules with effective-from
+// chips. API: MV14-MV15.
+// 2026-12-19: the Add-rate form was rebuilt to the website's full shape
+// (Product* / Client "— Vendor default —" / Rate ₹/L* / Effective from*)
+// and posts the live-verified contract — the old {productName,
+// ratePerLiterRupees} payload crashed the server with a 500 (gapmodule0
+// #43); the server requires {productId, ratePaisaPerUnit, effectiveFrom,
+// clientId?}.
 // ==========================================================================
 
 import 'package:flutter/material.dart';
@@ -28,6 +35,7 @@ class _MilkAndRatesPageState extends State<MilkAndRatesPage> {
   bool _loading = true;
   List<Map<String, dynamic>> _products = [];
   List<Map<String, dynamic>> _rates = [];
+  List<Map<String, dynamic>> _clients = [];
   String? _busyId;
 
   @override
@@ -41,11 +49,13 @@ class _MilkAndRatesPageState extends State<MilkAndRatesPage> {
     final results = await Future.wait([
       ApiService.getMilkProducts(),
       ApiService.getMilkRates(),
+      ApiService.getMilkClients(),
     ]);
     if (!mounted) return;
     setState(() {
       _products = results[0];
       _rates = results[1];
+      _clients = results[2];
       _loading = false;
     });
   }
@@ -203,34 +213,110 @@ class _MilkAndRatesPageState extends State<MilkAndRatesPage> {
     final id = strOf(p, ['id', 'productId']);
     final name = strOf(p, ['name', 'milkType'], '—');
     final rate = numOf(p, ['ratePerLiterRupees', 'rate', 'defaultRate']);
+    final active = p['active'] != false;
     return farmerCard(
-      borderColor: _accent.withValues(alpha: 0.25),
+      borderColor: active ? _accent.withValues(alpha: 0.25) : const Color(0xFFE2E8F0),
       child: Row(
         children: [
           Container(
             width: 40,
             height: 40,
             decoration: BoxDecoration(
-              color: const Color(0xFFFFF8E1),
+              color: active ? const Color(0xFFFFF8E1) : const Color(0xFFF1F5F9),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: const Icon(Icons.water_drop_rounded, color: _accent, size: 20),
+            child: Icon(Icons.water_drop_rounded,
+                color: active ? _accent : const Color(0xFF94A3B8), size: 20),
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(name,
-                style: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w800, color: const Color(0xFF1E293B))),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(name,
+                    style: GoogleFonts.inter(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: active ? const Color(0xFF1E293B) : const Color(0xFF94A3B8))),
+                if (!active)
+                  farmerStatusChip(
+                      trLang(widget.lang, 'Deactivated', 'निष्क्रिय', 'निष्क्रिय'), Colors.red.shade600),
+              ],
+            ),
           ),
-          if (rate != null)
+          if (rate != null && active)
             Text('₹${rate.round()}/${trLang(widget.lang, 'L', 'ली', 'लि')}',
                 style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w800, color: const Color(0xFF047857))),
           IconButton(
             onPressed: _busyId == id ? null : () => _showProductForm(existing: p),
             icon: const Icon(Icons.edit_outlined, size: 17, color: Color(0xFF64748B)),
           ),
+          // 2026-12-19: product deactivate/reactivate (website parity) —
+          // PATCH /products/{id} {active} (live-verified).
+          IconButton(
+            tooltip: active
+                ? trLang(widget.lang, 'Deactivate', 'निष्क्रिय', 'निष्क्रिय')
+                : trLang(widget.lang, 'Reactivate', 'फिर सक्रिय', 'पुन्हा सक्रिय'),
+            onPressed: _busyId == id ? null : () => _toggleProductActive(p, active),
+            icon: Icon(
+              active ? Icons.block_rounded : Icons.play_circle_outline_rounded,
+              size: 17,
+              color: active ? Colors.red.shade400 : const Color(0xFF047857),
+            ),
+          ),
         ],
       ),
     );
+  }
+
+  Future<void> _toggleProductActive(Map<String, dynamic> p, bool active) async {
+    final id = strOf(p, ['id', 'productId']);
+    final name = strOf(p, ['name'], '—');
+    if (active) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Text(trLang(widget.lang, 'Deactivate product?', 'उत्पाद निष्क्रिय करें?', 'उत्पाद निष्क्रिय करायचे?'),
+              style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
+          content: Text(
+            trLang(widget.lang, '"$name" stops appearing for new deliveries and rate rules.',
+                '"$name" नई डिलीवरी व भाव नियमों में नहीं दिखेगा।', '"$name" नव्या डिलिव्हरी व भाव नियमांत दिसणार नाही.'),
+            style: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFF475569)),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(trLang(widget.lang, 'Cancel', 'रद्द', 'रद्द करा'))),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.red.shade600, foregroundColor: Colors.white),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(trLang(widget.lang, 'Deactivate', 'निष्क्रिय', 'निष्क्रिय')),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    setState(() => _busyId = id);
+    try {
+      await ApiService.saveMilkProduct({'active': !active}, productId: id);
+      if (mounted) {
+        farmerToast(
+          context,
+          !active
+              ? trLang(widget.lang, 'Product reactivated.', 'उत्पाद फिर सक्रिय।', 'उत्पाद पुन्हा सक्रिय.')
+              : trLang(widget.lang, 'Product deactivated.', 'उत्पाद निष्क्रिय।', 'उत्पाद निष्क्रिय.'),
+          !active ? const Color(0xFF047857) : Colors.red.shade600,
+        );
+      }
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) farmerToast(context, e.message, Colors.red.shade700);
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
   }
 
   Widget _buildRates() {
@@ -361,18 +447,21 @@ class _MilkAndRatesPageState extends State<MilkAndRatesPage> {
     );
   }
 
+  /// Website-parity Add rate rule form (2026-12-19 rebuild): Product*
+  /// (the vendor's own products), Client ("— Vendor default —" = omit
+  /// clientId), Rate (₹/L)*, Effective from* (date picker). Posts the
+  /// live-verified contract {productId, ratePaisaPerUnit, effectiveFrom,
+  /// clientId?} — the old {productName, ratePerLiterRupees} payload 500'd
+  /// the server (gapmodule0 #43).
   void _showRateForm() {
-    String? productName;
+    String? productId;
+    String? clientId;
     final rateCtrl = TextEditingController();
-    final effectiveCtrl = TextEditingController(
-        text: DateTime.now().toIso8601String().substring(0, 10));
+    var effectiveFrom = DateTime.now().toIso8601String().substring(0, 10);
     var busy = false;
     String? error;
 
-    final names = _products
-        .map((p) => strOf(p, ['name', 'milkType']))
-        .where((e) => e.isNotEmpty)
-        .toList();
+    final activeProducts = _products.where((p) => p['active'] != false).toList();
 
     showDialog(
       context: context,
@@ -384,36 +473,73 @@ class _MilkAndRatesPageState extends State<MilkAndRatesPage> {
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (names.isNotEmpty)
+              if (activeProducts.isNotEmpty)
                 DropdownButtonFormField<String>(
-                  initialValue: productName,
-                  decoration: farmerInputDeco(trLang(widget.lang, 'Milk *', 'दूध *', 'दूध *')),
+                  initialValue: productId,
+                  isExpanded: true,
+                  decoration: farmerInputDeco(trLang(widget.lang, 'Product *', 'उत्पाद *', 'उत्पाद *')),
                   items: [
-                    for (final n in names)
-                      DropdownMenuItem(value: n, child: Text(n, style: GoogleFonts.inter(fontSize: 12))),
+                    for (final p in activeProducts)
+                      DropdownMenuItem(
+                        value: strOf(p, ['id', 'productId']),
+                        child: Text(strOf(p, ['name'], '—'), style: GoogleFonts.inter(fontSize: 12)),
+                      ),
                   ],
-                  onChanged: (v) => productName = v,
+                  onChanged: (v) => setDlg(() => productId = v),
                 )
               else
                 TextField(
-                  onChanged: (v) => productName = v,
-                  decoration: farmerInputDeco(trLang(widget.lang, 'Milk *', 'दूध *', 'दूध *')),
+                  onChanged: (v) => setDlg(() {}),
+                  decoration: farmerInputDeco(trLang(widget.lang, 'Product *', 'उत्पाद *', 'उत्पाद *')),
                 ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                initialValue: clientId,
+                isExpanded: true,
+                decoration: farmerInputDeco(
+                    trLang(widget.lang, 'Client (leave empty for vendor default)', 'ग्राहक (खाली छोड़ें = विक्रेता डिफ़ॉल्ट)', 'ग्राहक (रिकामे = विक्रेता डिफॉल्ट)')),
+                items: [
+                  DropdownMenuItem(
+                      value: null,
+                      child: Text(trLang(widget.lang, '— Vendor default —', '— विक्रेता डिफ़ॉल्ट —', '— विक्रेता डिफॉल्ट —'),
+                          style: GoogleFonts.inter(fontSize: 12))),
+                  for (final c in _clients)
+                    DropdownMenuItem(
+                      value: strOf(c, ['id', 'clientId']),
+                      child: Text(strOf(c, ['name'], '—'), style: GoogleFonts.inter(fontSize: 12)),
+                    ),
+                ],
+                onChanged: (v) => setDlg(() => clientId = v),
+              ),
               const SizedBox(height: 10),
               TextField(
                 controller: rateCtrl,
+                onChanged: (_) => setDlg(() {}),
                 keyboardType: TextInputType.number,
                 decoration: farmerInputDeco(
-                  trLang(widget.lang, 'Rate (₹/litre) *', 'भाव (₹/लीटर) *', 'भाव (₹/लिटर) *'),
+                  trLang(widget.lang, 'Rate (₹/L) *', 'भाव (₹/ली) *', 'भाव (₹/लि) *'),
                   icon: Icons.currency_rupee_rounded,
                 ),
               ),
               const SizedBox(height: 10),
-              TextField(
-                controller: effectiveCtrl,
-                decoration: farmerInputDeco(
-                  trLang(widget.lang, 'Effective from', 'लागू तिथि', 'लागू तारीख'),
-                  icon: Icons.calendar_month_rounded,
+              Builder(
+                builder: (inner) => InkWell(
+                  onTap: () async {
+                    final now = DateTime.now();
+                    final d = await showDatePicker(
+                        context: inner, initialDate: now, firstDate: DateTime(2024), lastDate: DateTime(now.year + 2));
+                    if (d != null) {
+                      setDlg(() => effectiveFrom =
+                          '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}');
+                    }
+                  },
+                  borderRadius: BorderRadius.circular(10),
+                  child: InputDecorator(
+                    decoration: farmerInputDeco(
+                        trLang(widget.lang, 'Effective from *', 'लागू तिथि *', 'लागू तारीख *'),
+                        icon: Icons.calendar_month_rounded),
+                    child: Text(effectiveFrom, style: GoogleFonts.inter(fontSize: 12.5)),
+                  ),
                 ),
               ),
               if (error != null) ...[
@@ -432,9 +558,9 @@ class _MilkAndRatesPageState extends State<MilkAndRatesPage> {
                   ? null
                   : () async {
                       final rate = num.tryParse(rateCtrl.text.trim());
-                      if (productName == null || productName!.isEmpty || rate == null || rate <= 0) {
+                      if ((productId == null || productId!.isEmpty) || rate == null || rate <= 0) {
                         setDlg(() => error = trLang(
-                            widget.lang, 'Pick milk and a valid rate.', 'दूध व मान्य भाव चुनें।', 'दूध व वैध भाव निवडा.'));
+                            widget.lang, 'Pick a product and a valid rate.', 'उत्पाद व मान्य भाव चुनें।', 'उत्पाद व वैध भाव निवडा.'));
                         return;
                       }
                       setDlg(() {
@@ -443,12 +569,11 @@ class _MilkAndRatesPageState extends State<MilkAndRatesPage> {
                       });
                       try {
                         final payload = <String, dynamic>{
-                          'productName': productName,
-                          'ratePerLiterRupees': rate,
+                          'productId': productId,
+                          'ratePaisaPerUnit': (rate * 100).round(),
+                          'effectiveFrom': effectiveFrom,
                         };
-                        if (effectiveCtrl.text.trim().isNotEmpty) {
-                          payload['effectiveFrom'] = effectiveCtrl.text.trim();
-                        }
+                        if (clientId != null && clientId!.isNotEmpty) payload['clientId'] = clientId;
                         await ApiService.addMilkRate(payload);
                         if (ctx.mounted) Navigator.pop(ctx);
                         await _load();
@@ -459,7 +584,7 @@ class _MilkAndRatesPageState extends State<MilkAndRatesPage> {
                         });
                       }
                     },
-              child: Text(trLang(widget.lang, 'Add', 'जोड़ें', 'जोडा')),
+              child: Text(trLang(widget.lang, 'Save rate', 'भाव सहेजें', 'भाव जतन करा')),
             ),
           ],
         ),

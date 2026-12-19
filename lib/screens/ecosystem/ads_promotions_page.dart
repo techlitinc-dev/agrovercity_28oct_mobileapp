@@ -8,7 +8,37 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
+import '../../utils/upload_guard.dart';
 import '../farmer/farmer_page_common.dart';
+import '../../widgets/media_picker_sheet.dart';
+
+/// A promotion-target family offered in the Launch New Campaign form —
+/// resolved live against the caller's own listings (only families with at
+/// least one listing are offered).
+class _AdTargetFamily {
+  final String type;
+  final String label;
+  final List<Map<String, dynamic>> items;
+  final String Function(Map<String, dynamic>) itemId;
+  final String Function(Map<String, dynamic>) itemLabel;
+  final String emptyHint;
+
+  const _AdTargetFamily({
+    required this.type,
+    required this.label,
+    required this.items,
+    required this.itemId,
+    required this.itemLabel,
+    required this.emptyHint,
+  });
+}
+
+_AdTargetFamily? _adFamilyFor(List<_AdTargetFamily> families, String type) {
+  for (final f in families) {
+    if (f.type == type) return f;
+  }
+  return null;
+}
 
 class AdsPromotionsPage extends StatefulWidget {
   final String lang;
@@ -24,6 +54,9 @@ class _AdsPromotionsPageState extends State<AdsPromotionsPage> {
   bool _loading = true;
   List<Map<String, dynamic>> _rows = [];
   List<Map<String, dynamic>> _myLots = [];
+  List<Map<String, dynamic>> _myVehicles = [];
+  List<Map<String, dynamic>> _myFleet = [];
+  List<Map<String, dynamic>> _myCourses = [];
   String? _busyId;
 
   @override
@@ -34,14 +67,22 @@ class _AdsPromotionsPageState extends State<AdsPromotionsPage> {
 
   Future<void> _load() async {
     setState(() => _loading = true);
+    // Every listing family feeds the Promotion Target dropdown; each getter
+    // degrades to [] on failure/wrong persona.
     final results = await Future.wait([
       ApiService.getMyAds(),
       ApiService.getSellProduceLots(),
+      ApiService.getMyTransportVehicles(),
+      ApiService.getEquipmentFleet(),
+      ApiService.getMyCourses(),
     ]);
     if (!mounted) return;
     setState(() {
       _rows = results[0];
       _myLots = results[1];
+      _myVehicles = results[2];
+      _myFleet = results[3];
+      _myCourses = results[4];
       _loading = false;
     });
   }
@@ -354,20 +395,100 @@ class _AdsPromotionsPageState extends State<AdsPromotionsPage> {
     final headlineCtrl = TextEditingController();
     final descCtrl = TextEditingController();
     final bannerCtrl = TextEditingController();
-    String targetType = _myLots.isNotEmpty ? 'lot' : 'external';
-    String targetId = _myLots.isNotEmpty ? strOf(_myLots.first, ['id', '_id']) : '';
+    final refCtrl = TextEditingController();
     // Empty by default (2026-12-15) — validation below enforces the ₹500 min.
+
+    // Promotion-target families (2026-12-19): the server accepts
+    // lot/vehicle/equipment/course/external/… (AdTargetType); each entry
+    // below resolves live against the caller's own listings and only
+    // families WITH listings are offered.
+    final families = <_AdTargetFamily>[
+      _AdTargetFamily(
+        type: 'lot',
+        label: trLang(widget.lang, 'My Produce Lot', 'मेरा उत्पाद लॉट', 'माझा उत्पादन लॉट'),
+        items: _myLots,
+        itemId: (l) => strOf(l, ['id', '_id']),
+        itemLabel: (l) => '${strOf(l, ['crop'], 'Lot')} · ${l['quantity'] ?? l['quantityQuintal'] ?? 0} q',
+        emptyHint: trLang(widget.lang, 'No open lots — post a lot first',
+            'कोई खुला लॉट नहीं — पहले लॉट पोस्ट करें', 'खुला लॉट नाही — आधी लॉट पोस्ट करा'),
+      ),
+      _AdTargetFamily(
+        type: 'vehicle',
+        label: trLang(widget.lang, 'My Vehicle', 'मेरा वाहन', 'माझे वाहन'),
+        items: _myVehicles,
+        itemId: (v) => strOf(v, ['id', '_id']),
+        itemLabel: (v) => '${strOf(v, ['type', 'vehicleType', 'name'], 'Vehicle')}${strOf(v, ['vehicleNo', 'registrationNumber']).isNotEmpty ? ' · ${strOf(v, ['vehicleNo', 'registrationNumber'])}' : ''}',
+        emptyHint: trLang(widget.lang, 'No vehicles yet — register a vehicle first',
+            'अभी कोई वाहन नहीं — पहले वाहन जोड़ें', 'अद्याप वाहन नाही — आधी वाहन नोंदवा'),
+      ),
+      _AdTargetFamily(
+        type: 'equipment',
+        label: trLang(widget.lang, 'My Equipment', 'मेरा उपकरण', 'माझे उपकरण'),
+        items: _myFleet,
+        itemId: (e) => strOf(e, ['id', '_id']),
+        itemLabel: (e) => '${strOf(e, ['name'], 'Equipment')}${strOf(e, ['type']).isNotEmpty ? ' · ${strOf(e, ['type'])}' : ''}',
+        emptyHint: trLang(widget.lang, 'No equipment yet — list a machine first',
+            'अभी कोई उपकरण नहीं — पहले मशीन सूचीबद्ध करें', 'अद्याप उपकरण नाही — आधी यंत्र नोंदवा'),
+      ),
+      _AdTargetFamily(
+        type: 'course',
+        label: trLang(widget.lang, 'My Course', 'मेरा कोर्स', 'माझा कोर्स'),
+        items: _myCourses,
+        itemId: (c) => strOf(c, ['id', '_id']),
+        itemLabel: (c) => strOf(c, ['title', 'name'], 'Course'),
+        emptyHint: trLang(widget.lang, 'No courses yet — create a course first',
+            'अभी कोई कोर्स नहीं — पहले कोर्स बनाएं', 'अद्याप कोर्स नाही — आधी कोर्स तयार करा'),
+      ),
+    ];
+    final available = families.where((f) => f.items.isNotEmpty).toList();
+    var targetType = available.isNotEmpty ? available.first.type : 'external';
+    var targetId = available.isNotEmpty ? available.first.itemId(available.first.items.first) : '';
+
     final budgetCtrl = TextEditingController();
     var saving = false;
+    String? uploadedBannerUrl;
+    var uploading = false;
+
+    Future<void> pickBanner(StateSetter setDlg) async {
+      try {
+        // 2026-12-19: both options — system camera or gallery.
+        final picked = await pickImageWithSource(context, lang: widget.lang, imageQuality: 82);
+        if (picked == null) return;
+        setDlg(() => uploading = true);
+        var bytes = await picked.readAsBytes();
+        // Server upload cap is 5 MB — re-encode if the compressed photo is
+        // still oversized (large PNG screenshots etc.).
+        final prepared = await prepareUploadBytes(bytes, picked.name);
+        bytes = prepared.bytes;
+        if (bytes.length > uploadCapBytes) {
+          throw ApiException(trLang(widget.lang, 'Image is over 5 MB even after compressing — pick a smaller photo.',
+              'इमेज संपीड़न के बाद भी 5 MB से बड़ी है — छोटी फोटो चुनें।',
+              'प्रतिमा कॉम्प्रेसनंतरही 5 MB पेक्षा मोठी आहे — छोटी फोटो निवडा.'));
+        }
+        final url = await ApiService.uploadAvatarImage(bytes: bytes, filename: prepared.filename);
+        uploadedBannerUrl = url;
+        bannerCtrl.text = url;
+        setDlg(() => uploading = false);
+      } catch (e) {
+        setDlg(() => uploading = false);
+        if (mounted) {
+          farmerToast(context, e is ApiException ? e.message : trLang(widget.lang, 'Image upload failed — try the URL field.', 'छवि अपलोड विफल — URL फ़ील्ड आज़माएं।', 'प्रतिमा अपलोड अयशस्वी — URL तपासा.'), Colors.red.shade700);
+        }
+      }
+    }
 
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) {
-          final valid = titleCtrl.text.trim().isNotEmpty &&
-              headlineCtrl.text.trim().isNotEmpty &&
+          // Server mins (AdCampaignCreateIn, live-verified 2026-12-19):
+          // title ≥3, headline ≥5, bannerUrl ≥5 (REQUIRED), budget ≥500 here.
+          final family = _adFamilyFor(families, targetType);
+          final valid = titleCtrl.text.trim().length >= 3 &&
+              headlineCtrl.text.trim().length >= 5 &&
+              bannerCtrl.text.trim().length >= 5 &&
               (double.tryParse(budgetCtrl.text) ?? 0) >= 500 &&
-              (targetType != 'lot' || targetId.isNotEmpty);
+              (family == null || targetId.isNotEmpty);
           return AlertDialog(
             title: Text(trLang(widget.lang, 'Launch New Campaign', 'नया अभियान शुरू करें', 'नवीन मोहीम सुरू करा'),
                 style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
@@ -399,10 +520,8 @@ class _AdsPromotionsPageState extends State<AdsPromotionsPage> {
                     isExpanded: true,
                     decoration: farmerInputDeco(trLang(widget.lang, 'Promotion Target', 'प्रचार लक्ष्य', 'प्रचार लक्ष्य')),
                     items: [
-                      DropdownMenuItem(
-                          value: 'lot',
-                          child: Text(trLang(widget.lang, 'My Produce Lot', 'मेरा उत्पाद लॉट', 'माझा उत्पादन लॉट'),
-                              style: const TextStyle(fontSize: 12))),
+                      for (final f in available)
+                        DropdownMenuItem(value: f.type, child: Text(f.label, style: const TextStyle(fontSize: 12))),
                       DropdownMenuItem(
                           value: 'external',
                           child: Text(
@@ -411,42 +530,41 @@ class _AdsPromotionsPageState extends State<AdsPromotionsPage> {
                     ],
                     onChanged: (v) => setDlg(() {
                       targetType = v ?? 'external';
-                      targetId = targetType == 'lot' && _myLots.isNotEmpty
-                          ? strOf(_myLots.first, ['id', '_id'])
-                          : '';
+                      final f = _adFamilyFor(families, targetType);
+                      targetId = f != null && f.items.isNotEmpty ? f.itemId(f.items.first) : '';
+                      refCtrl.clear();
                     }),
                   ),
                   const SizedBox(height: 10),
-                  if (targetType == 'lot')
-                    DropdownButtonFormField<String>(
-                      initialValue: targetId.isEmpty ? null : targetId,
-                      isExpanded: true,
-                      decoration: farmerInputDeco(trLang(widget.lang, 'Linked Lot *', 'लिंक किया लॉट *', 'लिंक केलेला लॉट *')),
-                      items: _myLots.isEmpty
-                          ? [
-                              DropdownMenuItem(
-                                  value: '',
-                                  child: Text(
-                                      trLang(widget.lang, 'No open lots — post a lot first',
-                                          'कोई खुला लॉट नहीं — पहले लॉट पोस्ट करें',
-                                          'खुला लॉट नाही — आधी लॉट पोस्ट करा'),
-                                      style: const TextStyle(fontSize: 12)))
-                            ]
-                          : _myLots
-                              .map((l) => DropdownMenuItem(
-                                    value: strOf(l, ['id', '_id']),
-                                    child: Text(
-                                      '${strOf(l, ['crop'], 'Lot')} · ${l['quantity'] ?? l['quantityQuintal'] ?? 0} q',
+                  if (family != null)
+                    Builder(builder: (_) {
+                      // Only ids that actually exist in the user's listings —
+                      // a stale/deleted id would crash the dropdown assertion
+                      // and the server would 404 AD_TARGET_NOT_FOUND anyway.
+                      final ids = family.items
+                          .map((l) => family.itemId(l))
+                          .where((id) => id.isNotEmpty)
+                          .toList();
+                      final initial = ids.contains(targetId) ? targetId : (ids.isNotEmpty ? ids.first : null);
+                      return DropdownButtonFormField<String>(
+                        initialValue: initial,
+                        isExpanded: true,
+                        decoration: farmerInputDeco('${family.label} *'),
+                        items: family.items
+                            .map((l) => DropdownMenuItem(
+                                  value: family.itemId(l),
+                                  child: Text(family.itemLabel(l),
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontSize: 12),
-                                    ),
-                                  ))
-                              .toList(),
-                      onChanged: (v) => setDlg(() => targetId = v ?? ''),
-                    )
+                                      style: const TextStyle(fontSize: 12)),
+                                ))
+                            .where((i) => (i.value ?? '').isNotEmpty)
+                            .toList(),
+                        onChanged: (v) => setDlg(() => targetId = v ?? ''),
+                      );
+                    })
                   else
                     TextField(
-                      controller: TextEditingController(text: targetId),
+                      controller: refCtrl,
                       onChanged: (v) => targetId = v,
                       decoration: farmerInputDeco(
                         trLang(widget.lang, 'Reference (optional)', 'संदर्भ (वैकल्पिक)', 'संदर्भ (ऐच्छिक)'),
@@ -454,10 +572,44 @@ class _AdsPromotionsPageState extends State<AdsPromotionsPage> {
                       ),
                     ),
                   const SizedBox(height: 10),
-                  TextField(
-                    controller: bannerCtrl,
-                    decoration: farmerInputDeco(trLang(widget.lang, 'Banner Image URL', 'बैनर छवि URL', 'बॅनर प्रतिमा URL')),
+                  // Banner: upload an image (fills the URL) or paste a URL —
+                  // the server REQUIRES bannerUrl (min 5 chars).
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: bannerCtrl,
+                          onChanged: (_) => setDlg(() {}),
+                          decoration: farmerInputDeco(trLang(widget.lang, 'Banner Image URL *', 'बैनर छवि URL *', 'बॅनर प्रतिमा URL *')),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ElevatedButton.icon(
+                        onPressed: uploading ? null : () => pickBanner(setDlg),
+                        icon: uploading
+                            ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                            : const Icon(Icons.upload_rounded, size: 14),
+                        label: Text(uploading
+                            ? trLang(widget.lang, 'Uploading…', 'अपलोड हो रहा है…', 'अपलोड होत आहे…')
+                            : trLang(widget.lang, 'Upload', 'अपलोड', 'अपलोड')),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _accent,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+                          textStyle: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.bold),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                    ],
                   ),
+                  if (uploadedBannerUrl != null) ...[
+                    const SizedBox(height: 8),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Image.network(uploadedBannerUrl!, height: 90, fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => const SizedBox.shrink()),
+                    ),
+                  ],
                   const SizedBox(height: 10),
                   TextField(
                     controller: budgetCtrl,

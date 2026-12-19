@@ -2,7 +2,9 @@
 // MILK VENDOR PAGE (docs/09) — Clients
 // Web parity: /milkSeller/vendor/clients — client list with pause/resume/
 // deactivate pills, add/edit form, per-client calendar (green delivered /
-// rose missed dots). API: MV4-MV6.
+// rose missed dots) and the per-client History sheet (2026-12-19 user
+// request — timeline from createdAt + pauseRanges, activity from the
+// clientId-filtered deliveries/bills/payments feeds). API: MV4-MV6.
 // ==========================================================================
 
 import 'package:flutter/material.dart';
@@ -11,6 +13,7 @@ import '../../services/api_service.dart';
 import '../../widgets/load_error_state.dart';
 import '../farmer/farmer_page_common.dart';
 import 'client_form_sheet.dart';
+import 'client_history_sheet.dart';
 
 class MilkClientsPage extends StatefulWidget {
   final String lang;
@@ -263,6 +266,20 @@ class _MilkClientsPageState extends State<MilkClientsPage> {
                 ),
               ),
               const SizedBox(width: 6),
+              Expanded(
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFF334155),
+                    side: const BorderSide(color: Color(0xFFE2E8F0)),
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                  ),
+                  onPressed: _busyId == id ? null : () => ClientHistorySheet.show(context, client: c, lang: widget.lang),
+                  icon: const Icon(Icons.history_rounded, size: 15),
+                  label: Text(trLang(widget.lang, 'History', 'इतिहास', 'इतिहास'),
+                      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700)),
+                ),
+              ),
+              const SizedBox(width: 6),
               IconButton(
                 onPressed: _busyId == id ? null : () => _showClientForm(existing: c),
                 icon: const Icon(Icons.edit_outlined, size: 16, color: Color(0xFF64748B)),
@@ -271,8 +288,7 @@ class _MilkClientsPageState extends State<MilkClientsPage> {
                 TextButton(
                   onPressed: _busyId == id
                       ? null
-                      : () => _act(id, () => ApiService.milkClientAction(id, 'pause'),
-                          trLang(widget.lang, 'Client paused.', 'ग्राहक रुका।', 'ग्राहक थांबवले.'), const Color(0xFFB45309)),
+                      : () => _confirmPause(c),
                   child: Text(trLang(widget.lang, 'Pause', 'रोकें', 'थांबवा'),
                       style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700, color: const Color(0xFFB45309))),
                 )
@@ -294,6 +310,76 @@ class _MilkClientsPageState extends State<MilkClientsPage> {
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  /// Pause with an optional reason — the server stores it in
+  /// pauseRanges[].reason so it shows in the client's History timeline.
+  void _confirmPause(Map<String, dynamic> client) {
+    final id = strOf(client, ['id', 'clientId']);
+    final name = strOf(client, ['name'], '—');
+    final reasonCtrl = TextEditingController();
+    var busy = false;
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Text(trLang(widget.lang, 'Pause $name?', '$name को रोकें?', '$name ला थांबवायचे?'),
+              style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                trLang(widget.lang, 'Deliveries stop for this client until you resume.',
+                    'जब तक आप फिर शुरू न करें, इस ग्राहक की डिलीवरी बंद रहेगी।', 'तुम्ही पुन्हा सुरू करेपर्यंत या ग्राहकाची डिलिव्हरी बंद राहील.'),
+                style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF475569)),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: reasonCtrl,
+                maxLines: 2,
+                decoration: farmerInputDeco(
+                    trLang(widget.lang, 'Reason (optional — shown in history)', 'कारण (वैकल्पिक — इतिहास में दिखे)', 'कारण (ऐच्छिक — इतिहासात दिसेल)')),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: busy ? null : () => Navigator.pop(ctx),
+                child: Text(trLang(widget.lang, 'Cancel', 'रद्द', 'रद्द करा'))),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFB45309), foregroundColor: Colors.white),
+              onPressed: busy
+                  ? null
+                  : () async {
+                      setDlg(() => busy = true);
+                      try {
+                        final reason = reasonCtrl.text.trim();
+                        await ApiService.milkClientAction(id, 'pause',
+                            body: reason.isEmpty ? null : {'reason': reason});
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          farmerToast(
+                            context,
+                            trLang(widget.lang, 'Client paused.', 'ग्राहक रुका।', 'ग्राहक थांबवले.'),
+                            const Color(0xFFB45309),
+                          );
+                        }
+                        await _load();
+                      } on ApiException catch (e) {
+                        setDlg(() => busy = false);
+                        if (mounted) farmerToast(context, e.message, Colors.red.shade700);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      }
+                    },
+              child: Text(trLang(widget.lang, 'Pause', 'रोकें', 'थांबवा')),
+            ),
+          ],
+        ),
       ),
     );
   }

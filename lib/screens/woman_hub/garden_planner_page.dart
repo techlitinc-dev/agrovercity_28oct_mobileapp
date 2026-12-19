@@ -3,6 +3,8 @@
 // Web parity: /womenHub/garden (womenhub/GardenPlannerView.tsx) — crops with
 // the 5-stage growth tracker (one-tap advance), add/edit/delete crops,
 // water/fertilizer reminders (add + mark done), yield log, templates.
+// 2026-12-19 (user decision): the Śaka Indian-calendar banner was removed
+// from this page (app-only deviation — the dashboard keeps its calendar).
 // ==========================================================================
 
 import 'package:flutter/material.dart';
@@ -73,9 +75,6 @@ class _GardenPlannerPageState extends State<GardenPlannerPage> {
 
   @override
   Widget build(BuildContext context) {
-    final calendar = _data['calendar'] is Map
-        ? Map<String, dynamic>.from(_data['calendar'] as Map)
-        : <String, dynamic>{};
     return FarmerPageScaffold(
       context: context,
       onRefresh: _load,
@@ -100,14 +99,10 @@ class _GardenPlannerPageState extends State<GardenPlannerPage> {
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (strOf(calendar, ['label']).isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(
-                      '${trLang(widget.lang, 'Indian calendar', 'भारतीय कैलेंडर', 'भारतीय कॅलेंडर')}: ${strOf(calendar, ['label'])}',
-                      style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.bold, color: const Color(0xFFB45309)),
-                    ),
-                  ),
+                // 2026-12-19 (user decision): the Śaka "Indian calendar" banner
+                // was removed from the kitchen garden page (the server still
+                // sends calendar in the payload — it is simply not rendered;
+                // the Woman Hub Dashboard keeps its own calendar card).
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton.icon(

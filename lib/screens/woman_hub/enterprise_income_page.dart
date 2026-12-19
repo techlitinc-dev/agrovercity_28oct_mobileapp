@@ -3,12 +3,17 @@
 // Web parity: /womenHub/enterprise (womenhub/EnterpriseIncomeView.tsx) —
 // product lines with monthly entries (revenue − cost), expenses, from/to
 // ledger, 6-month profit graph, one-tap export.
+// 2026-12-19 (user decisions): the profit graph has its own From/To filter
+// (client-side — the graph endpoint ignores from/to, probed live), and the
+// ledger export is a client-generated PDF (the server export is CSV-only)
+// via the pure-Dart writer in lib/utils/ledger_pdf.dart.
 // ==========================================================================
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
 import '../../utils/file_download.dart';
+import '../../utils/ledger_pdf.dart';
 import '../farmer/farmer_page_common.dart';
 
 class EnterpriseIncomePage extends StatefulWidget {
@@ -28,6 +33,24 @@ class _EnterpriseIncomePageState extends State<EnterpriseIncomePage> {
   List<Map<String, dynamic>> _graph = [];
   String fromDate = '';
   String toDate = '';
+  // Graph-specific From/To filter (2026-12-19). The server graph endpoint
+  // returns a fixed 6-month series and ignores from/to (live-probed), so
+  // the filter slices the loaded monthly buckets client-side.
+  String graphFrom = '';
+  String graphTo = '';
+
+  /// Monthly bars within [graphFrom, graphTo] (inclusive, 'YYYY-MM' keys).
+  List<Map<String, dynamic>> get _filteredGraph => _graph.where((g) {
+        final m = strOf(g, ['month']);
+        final monthKey = m.length >= 7 ? m.substring(0, 7) : m;
+        if (graphFrom.length >= 7 && monthKey.compareTo(graphFrom.substring(0, 7)) < 0) {
+          return false;
+        }
+        if (graphTo.length >= 7 && monthKey.compareTo(graphTo.substring(0, 7)) > 0) {
+          return false;
+        }
+        return true;
+      }).toList();
 
   List<Map<String, dynamic>> get _lines => _enterprise['lines'] is List
       ? List<Map<String, dynamic>>.from((_enterprise['lines'] as List).whereType<Map>())
@@ -62,7 +85,7 @@ class _EnterpriseIncomePageState extends State<EnterpriseIncomePage> {
     final ledgerLines = _ledger['lines'] is List
         ? List<Map<String, dynamic>>.from((_ledger['lines'] as List).whereType<Map>())
         : <Map<String, dynamic>>[];
-    final maxProfit = _graph.fold<num>(
+    final maxProfit = _filteredGraph.fold<num>(
         1, (m, g) => (g['totalProfitPaisa'] is num && (g['totalProfitPaisa'] as num) > m) ? g['totalProfitPaisa'] as num : m);
 
     return FarmerPageScaffold(
@@ -110,7 +133,7 @@ class _EnterpriseIncomePageState extends State<EnterpriseIncomePage> {
                       child: OutlinedButton.icon(
                         onPressed: _export,
                         icon: const Icon(Icons.download_rounded, size: 15),
-                        label: Text(trLang(widget.lang, 'Export Ledger', 'लेज़र एक्सपोर्ट', 'लेजर एक्सपोर्ट')),
+                        label: Text(trLang(widget.lang, 'Export Ledger (PDF)', 'लेज़र एक्सपोर्ट (PDF)', 'लेजर एक्सपोर्ट (PDF)')),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: const Color(0xFF334155),
                           side: const BorderSide(color: Color(0xFFE2E8F0)),
@@ -218,21 +241,46 @@ class _EnterpriseIncomePageState extends State<EnterpriseIncomePage> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                // 6-month profit graph
+                // 6-month profit graph (2026-12-19: From/To filter — the server
+                // graph endpoint ignores from/to, so the filter slices the
+                // loaded monthly buckets client-side)
                 farmerCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text(trLang(widget.lang, 'Profit graph (last 6 months)', 'लाभ ग्राफ (पिछले 6 माह)', 'नफा आलेख (मागील 6 महिने)'),
                           style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A))),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(child: _dateField(trLang(widget.lang, 'From', 'से', 'पासून'), graphFrom, (v) => setState(() => graphFrom = v))),
+                          const SizedBox(width: 8),
+                          Expanded(child: _dateField(trLang(widget.lang, 'To', 'तक', 'पर्यंत'), graphTo, (v) => setState(() => graphTo = v))),
+                          const SizedBox(width: 8),
+                          ElevatedButton(
+                            onPressed: () => setState(() {}),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: _accent,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                              textStyle: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.bold),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                            ),
+                            child: Text(trLang(widget.lang, 'Apply', 'लागू करें', 'लागू करा')),
+                          ),
+                        ],
+                      ),
                       const SizedBox(height: 10),
                       if (_graph.isEmpty)
                         Text(trLang(widget.lang, 'No profit data yet.', 'अभी कोई लाभ डेटा नहीं।', 'अजून नफ्याचा डेटा नाही.'),
                             style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF94A3B8)))
+                      else if (_filteredGraph.isEmpty)
+                        Text(trLang(widget.lang, 'No bars in this date range.', 'इस तिथि सीमा में कोई स्तंभ नहीं।', 'या तारीख श्रेणीत कोणतीही रक्कम नाही.'),
+                            style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF94A3B8)))
                       else
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.end,
-                          children: _graph.map((g) {
+                          children: _filteredGraph.map((g) {
                             final v = g['totalProfitPaisa'] is num ? g['totalProfitPaisa'] as num : 0;
                             final h = 12.0 + (v / maxProfit) * 68.0;
                             return Expanded(
@@ -400,21 +448,34 @@ class _EnterpriseIncomePageState extends State<EnterpriseIncomePage> {
   }
 
   Future<void> _export() async {
-    final bytes = await ApiService.exportEnterpriseLedger(from: fromDate, to: toDate);
+    // 2026-12-19 (user decision): the ledger exports as a PDF. The backend
+    // export endpoint is CSV-only (probed live), so the PDF is generated
+    // in-app from the currently loaded (filter-applied) ledger.
+    final ledgerLines = _ledger['lines'] is List
+        ? List<Map<String, dynamic>>.from((_ledger['lines'] as List).whereType<Map>())
+        : <Map<String, dynamic>>[];
+    final bytes = LedgerPdf.build(
+      rows: ledgerLines,
+      revenueTotalPaisa: (_ledger['revenueTotalPaisa'] as num?)?.toInt() ?? 0,
+      costTotalPaisa: (_ledger['costTotalPaisa'] as num?)?.toInt() ?? 0,
+      expenseTotalPaisa: (_ledger['expenseTotalPaisa'] as num?)?.toInt() ?? 0,
+      totalProfitPaisa: (_ledger['totalProfitPaisa'] as num?)?.toInt() ?? 0,
+      from: fromDate,
+      to: toDate,
+    );
+    final name = 'home-enterprise-ledger'
+        '${fromDate.isNotEmpty ? '-from-$fromDate' : ''}'
+        '${toDate.isNotEmpty ? '-to-$toDate' : ''}.pdf';
+    final saved = await saveBytesToDownloads(name, bytes, mimeType: 'application/pdf');
     if (!mounted) return;
-    if (bytes == null) {
-      farmerToast(
-        context,
-        trLang(widget.lang, 'Export unavailable right now.', 'अभी एक्सपोर्ट उपलब्ध नहीं।', 'सध्या एक्सपोर्ट उपलब्ध नाही.'),
-        Colors.red.shade700,
-      );
-      return;
-    }
-    downloadBytes('home-enterprise-ledger.csv', bytes, mimeType: 'text/csv');
     farmerToast(
       context,
-      trLang(widget.lang, 'Ledger exported.', 'लेज़र एक्सपोर्ट हुआ।', 'लेजर एक्सपोर्ट झाला.'),
-      _accent,
+      saved != null
+          ? trLang(widget.lang, 'Ledger PDF downloaded to your phone.',
+              'लेज़र PDF आपके फ़ोन में डाउनलोड हुआ।', 'लेजर PDF तुमच्या फोनवर डाउनलोड झाला.')
+          : trLang(widget.lang, 'Export cancelled — no file was saved.',
+              'एक्सपोर्ट रद्द — कोई फ़ाइल सहेजी नहीं गई।', 'एक्सपोर्ट रद्द — फाइल सेव्ह झाली नाही.'),
+      saved != null ? _accent : Colors.red.shade700,
     );
   }
 

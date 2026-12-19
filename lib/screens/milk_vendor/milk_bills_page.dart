@@ -485,98 +485,342 @@ class _MilkBillsPageState extends State<MilkBillsPage> {
     );
   }
 
+  /// Website-parity Create bill (2026-12-19 rebuild): Client*, Cycle
+  /// (read-only from the client), Adjustment/discount ₹, Period start/end
+  /// date pickers, Notes, and a live Preview block fed by POST /bills/preview
+  /// (periodStart/periodEnd are server-required — gapmodule0 #42; the
+  /// adjustment ships as adjustmentsPaisa and IS honored by the server,
+  /// live-verified).
   void _showGenerateBill() {
     String? clientId;
-    final monthCtrl = TextEditingController(
-        text: DateTime.now().toIso8601String().substring(0, 7));
+    final adjustCtrl = TextEditingController(text: '0');
+    final notesCtrl = TextEditingController();
+    final now = DateTime.now();
+    var periodStart = '${now.year}-${now.month.toString().padLeft(2, '0')}-01';
+    var periodEnd = now.toIso8601String().substring(0, 10);
+    Map<String, dynamic>? preview;
+    var previewBusy = false;
     var busy = false;
     String? error;
+
+    Future<void> refreshPreview(StateSetter setDlg) async {
+      if (clientId == null || clientId!.isEmpty) return;
+      setDlg(() => previewBusy = true);
+      try {
+        final p = await ApiService.previewMilkBill({
+          'clientId': clientId,
+          'month': periodStart.substring(0, 7),
+          'periodStart': periodStart,
+          'periodEnd': periodEnd,
+          'adjustmentsPaisa': ((num.tryParse(adjustCtrl.text.trim()) ?? 0) * 100).round(),
+        });
+        setDlg(() {
+          preview = p;
+          previewBusy = false;
+        });
+      } on ApiException catch (_) {
+        setDlg(() => previewBusy = false);
+      }
+    }
+
+    // Cycle label resolves from the preview's client first, then the
+    // selected client map (both live inside the dialog builder).
+    String cycleLabel(Map<String, dynamic>? clientMap) {
+      final cyc = strOf(clientMap ?? {}, ['billingCycle']);
+      if (cyc.isEmpty) return trLang(widget.lang, '—', '—', '—');
+      const map = {
+        'weekly': 'Weekly', 'fifteenDays': 'Fifteen days', 'monthly': 'Monthly', 'custom': 'Custom',
+      };
+      return map[cyc] ?? cyc;
+    }
 
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text(trLang(widget.lang, 'Generate monthly bill', 'मासिक बिल बनाएं', 'मासिक बिल बनवा'),
-              style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (_clients.isNotEmpty)
-                DropdownButtonFormField<String>(
-                  initialValue: clientId,
-                  decoration: farmerInputDeco(trLang(widget.lang, 'Client *', 'ग्राहक *', 'ग्राहक *')),
-                  items: [
-                    for (final c in _clients)
-                      DropdownMenuItem(
-                        value: strOf(c, ['id', 'clientId']),
-                        child: Text(strOf(c, ['name'], '—'), style: GoogleFonts.inter(fontSize: 12)),
-                      ),
-                  ],
-                  onChanged: (v) => clientId = v,
-                ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: monthCtrl,
-                decoration: farmerInputDeco(trLang(widget.lang, 'Month (YYYY-MM)', 'माह (YYYY-MM)', 'महिना (YYYY-MM)'),
-                    icon: Icons.calendar_month_rounded),
-              ),
-              if (error != null) ...[
-                const SizedBox(height: 10),
-                Text(error!, style: GoogleFonts.inter(fontSize: 11.5, color: Colors.red.shade700)),
-              ],
-            ],
-          ),
-          actions: [
-            TextButton(
-                onPressed: busy ? null : () => Navigator.pop(ctx),
-                child: Text(trLang(widget.lang, 'Cancel', 'रद्द', 'रद्द करा'))),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: _accent, foregroundColor: Colors.white),
-              onPressed: busy
-                  ? null
-                  : () async {
-                      if (clientId == null || monthCtrl.text.trim().isEmpty) {
-                        setDlg(() => error = trLang(
-                            widget.lang, 'Pick a client and month.', 'ग्राहक व माह चुनें।', 'ग्राहक व महिना निवडा.'));
-                        return;
-                      }
-                      setDlg(() {
-                        busy = true;
-                        error = null;
-                      });
-                      try {
-                        await ApiService.generateMilkBill({
-                          'clientId': clientId,
-                          'month': monthCtrl.text.trim(),
-                        });
-                        if (ctx.mounted) Navigator.pop(ctx);
-                        if (mounted) {
-                          farmerToast(
-                            context,
-                            trLang(widget.lang, 'Bill generated.', 'बिल बना।', 'बिल तयार.'),
-                            const Color(0xFF047857),
-                          );
-                        }
-                        await _load();
-                      } on ApiException catch (e) {
+        builder: (ctx, setDlg) {
+          final selected = clientId == null
+              ? null
+              : () {
+                  for (final c in _clients) {
+                    if (strOf(c, ['id', 'clientId']) == clientId) return c;
+                  }
+                  return null;
+                }();
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Text(trLang(widget.lang, 'Create bill', 'बिल बनाएं', 'बिल बनवा'),
+                style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_clients.isNotEmpty)
+                    DropdownButtonFormField<String>(
+                      initialValue: clientId,
+                      isExpanded: true,
+                      decoration: farmerInputDeco(trLang(widget.lang, 'Client *', 'ग्राहक *', 'ग्राहक *')),
+                      items: [
+                        for (final c in _clients)
+                          DropdownMenuItem(
+                            value: strOf(c, ['id', 'clientId']),
+                            child: Text(strOf(c, ['name'], '—'), style: GoogleFonts.inter(fontSize: 12)),
+                          ),
+                      ],
+                      onChanged: (v) async {
                         setDlg(() {
-                          busy = false;
-                          error = e.message;
+                          clientId = v;
+                          preview = null;
                         });
-                      }
-                    },
-              child: Text(trLang(widget.lang, 'Generate', 'बनाएं', 'बनवा')),
+                        await refreshPreview(setDlg);
+                      },
+                    )
+                  else
+                    TextField(
+                      onChanged: (v) => setDlg(() {}),
+                      decoration: farmerInputDeco(trLang(widget.lang, 'Client *', 'ग्राहक *', 'ग्राहक *')),
+                    ),
+                  const SizedBox(height: 10),
+                  InputDecorator(
+                    decoration: farmerInputDeco(trLang(widget.lang, 'Cycle', 'चक्र', 'चक्र')),
+                    child: Text(
+                      cycleLabel(preview?['client'] is Map
+                          ? Map<String, dynamic>.from(preview!['client'] as Map)
+                          : selected),
+                      style: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFF64748B)),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: adjustCtrl,
+                    onChanged: (_) async => refreshPreview(setDlg),
+                    keyboardType: TextInputType.number,
+                    decoration: farmerInputDeco(
+                      trLang(widget.lang, 'Adjustment / discount (₹, − for discount)',
+                          'समायोजन / छूट (₹, − छूट के लिए)', 'समायोजन / सूट (₹, − सूटसाठी)'),
+                      icon: Icons.currency_rupee_rounded,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Builder(
+                          builder: (inner) => InkWell(
+                            onTap: () async {
+                              final d = await showDatePicker(
+                                  context: inner,
+                                  initialDate: DateTime.tryParse(periodStart) ?? now,
+                                  firstDate: DateTime(2024),
+                                  lastDate: DateTime(now.year + 2));
+                              if (d != null) {
+                                setDlg(() {
+                                  periodStart =
+                                      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+                                  preview = null;
+                                });
+                                await refreshPreview(setDlg);
+                              }
+                            },
+                            borderRadius: BorderRadius.circular(10),
+                            child: InputDecorator(
+                              decoration: farmerInputDeco(
+                                  trLang(widget.lang, 'Period start *', 'अवधि प्रारंभ *', 'कालावधी सुरुवात *'),
+                                  icon: Icons.calendar_month_rounded),
+                              child: Text(periodStart, style: GoogleFonts.inter(fontSize: 12)),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Builder(
+                          builder: (inner) => InkWell(
+                            onTap: () async {
+                              final d = await showDatePicker(
+                                  context: inner,
+                                  initialDate: DateTime.tryParse(periodEnd) ?? now,
+                                  firstDate: DateTime(2024),
+                                  lastDate: DateTime(now.year + 2));
+                              if (d != null) {
+                                setDlg(() {
+                                  periodEnd =
+                                      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+                                  preview = null;
+                                });
+                                await refreshPreview(setDlg);
+                              }
+                            },
+                            borderRadius: BorderRadius.circular(10),
+                            child: InputDecorator(
+                              decoration: farmerInputDeco(
+                                  trLang(widget.lang, 'Period end *', 'अवधि समाप्ति *', 'कालावधी समाप्ती *'),
+                                  icon: Icons.calendar_month_rounded),
+                              child: Text(periodEnd, style: GoogleFonts.inter(fontSize: 12)),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: notesCtrl,
+                    maxLines: 2,
+                    decoration: farmerInputDeco(
+                        trLang(widget.lang, 'Notes (shown on bill)', 'नोट्स (बिल पर दिखें)', 'नोट्स (बिलावर दिसतील)')),
+                  ),
+                  const SizedBox(height: 12),
+                  // ---- Live preview (website parity) ----
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: previewBusy
+                        ? const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 10),
+                            child: Center(
+                                child: CircularProgressIndicator(color: _accent, strokeWidth: 2)),
+                          )
+                        : preview == null
+                            ? Text(
+                                trLang(widget.lang, 'Pick a client to preview the bill.',
+                                    'बिल देखने के लिए ग्राहक चुनें।', 'बिल पाहण्यासाठी ग्राहक निवडा.'),
+                                style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF94A3B8)),
+                              )
+                            : Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Text(trLang(widget.lang, 'PREVIEW', 'पूर्वावलोकन', 'पूर्वावलोकन'),
+                                      style: GoogleFonts.inter(
+                                          fontSize: 8.5,
+                                          fontWeight: FontWeight.bold,
+                                          color: const Color(0xFF94A3B8))),
+                                  const SizedBox(height: 6),
+                                  for (final (label, value) in [
+                                    (
+                                      trLang(widget.lang, 'Deliveries', 'डिलीवरी', 'डिलिव्हरी'),
+                                      trLang(widget.lang, '${(preview!['lineItems'] as List? ?? []).length} entries',
+                                          '${(preview!['lineItems'] as List? ?? []).length} प्रविष्टियां', '${(preview!['lineItems'] as List? ?? []).length} नोंदी')
+                                    ),
+                                    (
+                                      trLang(widget.lang, 'Delivery total', 'डिलीवरी योग', 'डिलिव्हरी बेरीज'),
+                                      '₹${((numOf(preview!, ['deliveryTotalPaisa']) ?? 0) / 100).round()}'
+                                    ),
+                                    (
+                                      trLang(widget.lang, 'Adjustments', 'समायोजन', 'समायोजन'),
+                                      '₹${((numOf(preview!, ['adjustmentsPaisa']) ?? 0) / 100).round()}'
+                                    ),
+                                    (
+                                      trLang(widget.lang, 'Opening balance', 'प्रारंभिक शेष', 'सुरुवातीची शिल्लक'),
+                                      '₹${((numOf(preview!, ['openingBalancePaisa']) ?? 0) / 100).round()}'
+                                    ),
+                                    (
+                                      trLang(widget.lang, 'Payments recorded', 'दर्ज भुगतान', 'नोंदलेली देयके'),
+                                      '− ₹${((numOf(preview!, ['paymentsAppliedPaisa']) ?? 0) / 100).round()}'
+                                    ),
+                                    (
+                                      trLang(widget.lang, 'Balance', 'शेष', 'शिल्लक'),
+                                      '₹${((numOf(preview!, ['balancePaisa']) ?? 0) / 100).round()}'
+                                    ),
+                                  ])
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(vertical: 2),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(label,
+                                                style: GoogleFonts.inter(
+                                                    fontSize: 10.5, color: const Color(0xFF64748B))),
+                                          ),
+                                          Text(value,
+                                              style: GoogleFonts.inter(
+                                                  fontSize: 10.5,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: const Color(0xFF0F172A))),
+                                        ],
+                                      ),
+                                    ),
+                                ],
+                              ),
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: 10),
+                    Text(error!, style: GoogleFonts.inter(fontSize: 11.5, color: Colors.red.shade700)),
+                  ],
+                ],
+              ),
             ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                  onPressed: busy ? null : () => Navigator.pop(ctx),
+                  child: Text(trLang(widget.lang, 'Cancel', 'रद्द', 'रद्द करा'))),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: _accent, foregroundColor: Colors.white),
+                onPressed: busy
+                    ? null
+                    : () async {
+                        if (clientId == null || clientId!.isEmpty) {
+                          setDlg(() => error = trLang(
+                              widget.lang, 'Pick a client.', 'ग्राहक चुनें।', 'ग्राहक निवडा.'));
+                          return;
+                        }
+                        setDlg(() {
+                          busy = true;
+                          error = null;
+                        });
+                        try {
+                          await ApiService.generateMilkBill({
+                            'clientId': clientId,
+                            'month': periodStart.substring(0, 7),
+                            'periodStart': periodStart,
+                            'periodEnd': periodEnd,
+                            'adjustmentsPaisa':
+                                ((num.tryParse(adjustCtrl.text.trim()) ?? 0) * 100).round(),
+                            if (notesCtrl.text.trim().isNotEmpty) 'notes': notesCtrl.text.trim(),
+                          });
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          if (mounted) {
+                            farmerToast(
+                              context,
+                              trLang(widget.lang, 'Bill generated.', 'बिल बना।', 'बिल तयार.'),
+                              const Color(0xFF047857),
+                            );
+                          }
+                          await _load();
+                        } on ApiException catch (e) {
+                          setDlg(() {
+                            busy = false;
+                            error = e.message;
+                          });
+                        }
+                      },
+                child: Text(trLang(widget.lang, 'Generate', 'बनाएं', 'बनवा')),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 
+  /// Website-parity Record payment (2026-12-19 rebuild): disclaimer, Client*,
+  /// Amount ₹*, Date* picker, Method (Cash/UPI/Bank), External reference,
+  /// Notes. Contract fix: the server REQUIRES `amountPaisa` (the old
+  /// `amountRupees` failed live with INVALID_AMOUNT — gapmodule0 #42/#43);
+  /// stored shape {amountPaisa, paymentDate, method, externalReference,
+  /// notes} verified 201.
   void _showRecordPayment() {
     String? clientId;
     final amountCtrl = TextEditingController();
+    final refCtrl = TextEditingController();
+    final notesCtrl = TextEditingController();
+    final now = DateTime.now();
+    var paymentDate = now.toIso8601String().substring(0, 10);
+    var method = 'cash';
     var busy = false;
     String? error;
 
@@ -587,34 +831,107 @@ class _MilkBillsPageState extends State<MilkBillsPage> {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Text(trLang(widget.lang, 'Record payment', 'भुगतान दर्ज करें', 'देयक नोंदवा'),
               style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (_clients.isNotEmpty)
-                DropdownButtonFormField<String>(
-                  initialValue: clientId,
-                  decoration: farmerInputDeco(trLang(widget.lang, 'Client *', 'ग्राहक *', 'ग्राहक *')),
-                  items: [
-                    for (final c in _clients)
-                      DropdownMenuItem(
-                        value: strOf(c, ['id', 'clientId']),
-                        child: Text(strOf(c, ['name'], '—'), style: GoogleFonts.inter(fontSize: 12)),
-                      ),
-                  ],
-                  onChanged: (v) => clientId = v,
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  trLang(
+                    widget.lang,
+                    'This records money the customer paid you directly (cash/UPI/bank), outside Agrovercity. It is never marked "verified".',
+                    'यह ग्राहक द्वारा सीधे दी गई राशि (कैश/UPI/बैंक) दर्ज करता है — Agrovercity के बाहर। इसे कभी "सत्यापित" नहीं माना जाता।',
+                    'हे ग्राहकाने थेट दिलेली रक्कम (रोख/UPI/बँक) नोंदवते — Agrovercity च्या बाहेर. ही कधीही "सत्यापित" मानली जात नाही.',
+                  ),
+                  style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF64748B), height: 1.4),
                 ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: amountCtrl,
-                keyboardType: TextInputType.number,
-                decoration: farmerInputDeco(trLang(widget.lang, 'Amount (₹) *', 'राशि (₹) *', 'रक्कम (₹) *'),
-                    icon: Icons.currency_rupee_rounded),
-              ),
-              if (error != null) ...[
+                const SizedBox(height: 12),
+                if (_clients.isNotEmpty)
+                  DropdownButtonFormField<String>(
+                    initialValue: clientId,
+                    isExpanded: true,
+                    decoration: farmerInputDeco(trLang(widget.lang, 'Client *', 'ग्राहक *', 'ग्राहक *')),
+                    items: [
+                      for (final c in _clients)
+                        DropdownMenuItem(
+                          value: strOf(c, ['id', 'clientId']),
+                          child: Text(strOf(c, ['name'], '—'), style: GoogleFonts.inter(fontSize: 12)),
+                        ),
+                    ],
+                    onChanged: (v) => setDlg(() => clientId = v),
+                  )
+                else
+                  TextField(
+                    onChanged: (v) => setDlg(() {}),
+                    decoration: farmerInputDeco(trLang(widget.lang, 'Client *', 'ग्राहक *', 'ग्राहक *')),
+                  ),
                 const SizedBox(height: 10),
-                Text(error!, style: GoogleFonts.inter(fontSize: 11.5, color: Colors.red.shade700)),
+                TextField(
+                  controller: amountCtrl,
+                  onChanged: (_) => setDlg(() {}),
+                  keyboardType: TextInputType.number,
+                  decoration: farmerInputDeco(trLang(widget.lang, 'Amount (₹) *', 'राशि (₹) *', 'रक्कम (₹) *'),
+                      icon: Icons.currency_rupee_rounded),
+                ),
+                const SizedBox(height: 10),
+                Builder(
+                  builder: (inner) => InkWell(
+                    onTap: () async {
+                      final d = await showDatePicker(
+                          context: inner,
+                          initialDate: DateTime.tryParse(paymentDate) ?? now,
+                          firstDate: DateTime(2024),
+                          lastDate: DateTime(now.year + 2));
+                      if (d != null) {
+                        setDlg(() => paymentDate =
+                            '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}');
+                      }
+                    },
+                    borderRadius: BorderRadius.circular(10),
+                    child: InputDecorator(
+                      decoration: farmerInputDeco(
+                          trLang(widget.lang, 'Date *', 'तारीख *', 'तारीख *'),
+                          icon: Icons.calendar_month_rounded),
+                      child: Text(paymentDate, style: GoogleFonts.inter(fontSize: 12.5)),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: method,
+                  isExpanded: true,
+                  decoration: farmerInputDeco(trLang(widget.lang, 'Method', 'तरीका', 'पद्धत')),
+                  items: [
+                    for (final (val, en, hi, mr) in [
+                      ('cash', 'Cash', 'नकद', 'रोख'),
+                      ('upi', 'UPI', 'UPI', 'UPI'),
+                      ('bank', 'Bank', 'बैंक', 'बँक'),
+                    ])
+                      DropdownMenuItem(
+                          value: val,
+                          child: Text(trLang(widget.lang, en, hi, mr),
+                              style: GoogleFonts.inter(fontSize: 12))),
+                  ],
+                  onChanged: (v) => setDlg(() => method = v ?? 'cash'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: refCtrl,
+                  decoration: farmerInputDeco(
+                      trLang(widget.lang, 'External reference (optional)', 'बाहरी संदर्भ (वैकल्पिक)', 'बाह्य संदर्भ (ऐच्छिक)')),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: notesCtrl,
+                  maxLines: 2,
+                  decoration: farmerInputDeco(trLang(widget.lang, 'Notes', 'नोट्स', 'नोट्स')),
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 10),
+                  Text(error!, style: GoogleFonts.inter(fontSize: 11.5, color: Colors.red.shade700)),
+                ],
               ],
-            ],
+            ),
           ),
           actions: [
             TextButton(
@@ -636,10 +953,19 @@ class _MilkBillsPageState extends State<MilkBillsPage> {
                         error = null;
                       });
                       try {
-                        await ApiService.addMilkPayment({
+                        final payload = <String, dynamic>{
                           'clientId': clientId,
-                          'amountRupees': amount,
-                        });
+                          'amountPaisa': (amount * 100).round(),
+                          'paymentDate': paymentDate,
+                          'method': method,
+                        };
+                        if (refCtrl.text.trim().isNotEmpty) {
+                          payload['externalReference'] = refCtrl.text.trim();
+                        }
+                        if (notesCtrl.text.trim().isNotEmpty) {
+                          payload['notes'] = notesCtrl.text.trim();
+                        }
+                        await ApiService.addMilkPayment(payload);
                         if (ctx.mounted) Navigator.pop(ctx);
                         if (mounted) {
                           farmerToast(
@@ -656,7 +982,7 @@ class _MilkBillsPageState extends State<MilkBillsPage> {
                         });
                       }
                     },
-              child: Text(trLang(widget.lang, 'Record', 'दर्ज', 'नोंदवा')),
+              child: Text(trLang(widget.lang, 'Record payment', 'भुगतान दर्ज', 'देयक नोंदवा')),
             ),
           ],
         ),

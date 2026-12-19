@@ -77,13 +77,25 @@ class _CoinsRewardsPageState extends State<CoinsRewardsPage> {
   String get _referralCode =>
       strOf(_referral, ['code', 'referralCode', 'inviteCode'], '—');
 
+  num _rewardCost(Map<String, dynamic> r) =>
+      r['coinsCost'] is num ? r['coinsCost'] as num : (r['cost'] is num ? r['cost'] as num : (r['coins'] is num ? r['coins'] as num : 0));
+
+  /// Only rewards the server marks available render (2026-12-19 user
+  /// decision): the seeded catalog rows are static server data (all
+  /// available:false) with no delete API — docs/gapmodule0.md #31.
+  List<Map<String, dynamic>> get _availableRewards =>
+      _rewards.where((r) => r['available'] == true).toList();
+
   Future<void> _redeem(Map<String, dynamic> r) async {
-    final id = strOf(r, ['id', 'rewardId']);
     final title = strOf(r, ['title', 'name'], trLang(widget.lang, 'Reward', 'इनाम', 'बक्षीस'));
-    final cost = r['cost'] is num ? r['cost'] as num : (r['coins'] is num ? r['coins'] as num : 0);
-    setState(() => _busyId = id);
+    final cost = _rewardCost(r);
+    final rewardType = strOf(r, ['type', 'rewardType']);
+    setState(() => _busyId = rewardType.isNotEmpty ? rewardType : title);
     try {
-      await ApiService.redeemGamificationReward(id);
+      // Server (RedeemRequest) requires {rewardType, coins} — the old
+      // {rewardId} payload failed validation before 2026-12-19.
+      await ApiService.redeemGamificationReward(
+          rewardType: rewardType, coins: cost.round());
       if (mounted) {
         farmerToast(
           context,
@@ -101,7 +113,17 @@ class _CoinsRewardsPageState extends State<CoinsRewardsPage> {
   }
 
   Future<void> _invite() async {
+    final name = _inviteNameCtrl.text.trim();
     final phone = _invitePhoneCtrl.text.trim();
+    if (name.isEmpty) {
+      farmerToast(
+        context,
+        trLang(widget.lang, "Enter the farmer's name to send an invite.",
+            'आमंत्रण भेजने के लिए किसान का नाम लिखें।', 'आमंत्रण पाठवण्यासाठी शेतकऱ्याचे नाव लिहा.'),
+        Colors.red.shade700,
+      );
+      return;
+    }
     if (phone.length != 10) {
       farmerToast(
         context,
@@ -112,13 +134,13 @@ class _CoinsRewardsPageState extends State<CoinsRewardsPage> {
     }
     setState(() => _busyId = 'invite');
     try {
-      await ApiService.sendReferralInvite(phone: phone);
+      await ApiService.sendReferralInvite(name: name, phone: phone);
       if (mounted) {
         farmerToast(
           context,
-          trLang(widget.lang, 'Invite sent to +91 $phone — you both earn 50 coins on registration!',
-              '+91 $phone को आमंत्रण भेजा गया — रजिस्ट्रेशन पर दोनों को 50 कॉइन्स!',
-              '+91 $phone ला आमंत्रण पाठवले — नोंदणीनंतर दोघांनाही 50 कॉइन्स!'),
+          trLang(widget.lang, 'Invite sent to +91 $phone.',
+              '+91 $phone को आमंत्रण भेजा गया।',
+              '+91 $phone ला आमंत्रण पाठवले.'),
           const Color(0xFF059669),
         );
         _inviteNameCtrl.clear();
@@ -135,8 +157,6 @@ class _CoinsRewardsPageState extends State<CoinsRewardsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final tier = strOf(_status, ['tier', 'level'], strOf(_status['level'] is Map ? Map<String, dynamic>.from(_status['level'] as Map) : {}, ['tier', 'title']));
-    final badge = strOf(_status, ['badge', 'reputationBadge'], 'Kisan');
     final referralCount = _referral['totalReferrals'] is num
         ? _referral['totalReferrals'] as num
         : (_referral['stats'] is Map && (_referral['stats'] as Map)['joined'] is num
@@ -178,9 +198,7 @@ class _CoinsRewardsPageState extends State<CoinsRewardsPage> {
                         child: _stat(
                             trLang(widget.lang, 'Current Balance', 'वर्तमान बैलेंस', 'सध्याची शिल्लक'),
                             '${_balance.toInt()} ${trLang(widget.lang, 'Coins', 'कॉइन्स', 'कॉइन्स')}',
-                            tier.isNotEmpty
-                                ? '${trLang(widget.lang, 'Tier', 'टियर', 'टियर')}: $tier'
-                                : trLang(widget.lang, 'Redeemable across the platform', 'पूरे प्लेटफ़ॉर्म पर रिडीम करें', 'संपूर्ण प्लॅटफॉर्मवर रिडीम करा'))),
+                            trLang(widget.lang, 'Redeemable across the platform', 'पूरे प्लेटफ़ॉर्म पर रिडीम करें', 'संपूर्ण प्लॅटफॉर्मवर रिडीम करा'))),
                     const SizedBox(width: 8),
                     Expanded(
                         child: _stat(
@@ -188,13 +206,7 @@ class _CoinsRewardsPageState extends State<CoinsRewardsPage> {
                             '$referralCount ${trLang(widget.lang, 'Farmers', 'किसान', 'शेतकरी')}',
                             coinsEarned > 0
                                 ? trLang(widget.lang, '$coinsEarned coins earned from referrals', '$coinsEarned कॉइन्स रेफरल से', '$coinsEarned कॉइन्स रेफरलने')
-                                : trLang(widget.lang, '50 coins earned per active joining', 'प्रति सक्रिय जॉइन 50 कॉइन्स', 'प्रति सक्रिय जॉइन 50 कॉइन्स'))),
-                    const SizedBox(width: 8),
-                    Expanded(
-                        child: _stat(
-                            trLang(widget.lang, 'Farmer Reputation Badge', 'किसान प्रतिष्ठा बैज', 'शेतकरी प्रतिष्ठा बॅज'),
-                            badge,
-                            trLang(widget.lang, 'Earned via fulfillments & community trust', 'पूर्ती और समुदाय भरोसे से अर्जित', 'पूर्ती व समुदाय विश्वासाने मिळवलेले'))),
+                                : trLang(widget.lang, 'Credits when your invitees join', 'आपके आमंत्रित लोग जुड़ने पर क्रेडिट', 'तुमचे आमंत्रित लोक जोडल्यावर क्रेडिट'))),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -259,9 +271,10 @@ class _CoinsRewardsPageState extends State<CoinsRewardsPage> {
           Text(value,
               style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w900, color: const Color(0xFF0F172A)),
               maxLines: 1, overflow: TextOverflow.ellipsis),
-          Text(subtitle,
-              style: GoogleFonts.inter(fontSize: 8, color: const Color(0xFF64748B)),
-              maxLines: 2, overflow: TextOverflow.ellipsis),
+          if (subtitle.isNotEmpty)
+            Text(subtitle,
+                style: GoogleFonts.inter(fontSize: 8, color: const Color(0xFF64748B)),
+                maxLines: 2, overflow: TextOverflow.ellipsis),
         ],
       ),
     );
@@ -338,9 +351,11 @@ class _CoinsRewardsPageState extends State<CoinsRewardsPage> {
     );
   }
 
-  // 2. Rewards Store
+  // 2. Rewards Store — only server-available rewards render; the seeded
+  // static catalog rows (available:false) stay hidden (2026-12-19).
   Widget _rewardsTab() {
-    if (_rewards.isEmpty) {
+    final rewards = _availableRewards;
+    if (rewards.isEmpty) {
       return farmerCard(
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 16),
@@ -355,9 +370,9 @@ class _CoinsRewardsPageState extends State<CoinsRewardsPage> {
       );
     }
     return Column(
-      children: _rewards.map((r) {
-        final id = strOf(r, ['id', 'rewardId']);
-        final cost = r['cost'] is num ? r['cost'] as num : (r['coins'] is num ? r['coins'] as num : 0);
+      children: rewards.map((r) {
+        final id = strOf(r, ['type', 'id', 'rewardId']);
+        final cost = _rewardCost(r);
         return farmerCard(
           borderColor: const Color(0xFFFDE68A),
           child: Row(
@@ -414,18 +429,18 @@ class _CoinsRewardsPageState extends State<CoinsRewardsPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                trLang(widget.lang, 'Invite Neighboring Farmers & Earn 50 Coins',
-                    'पड़ोसी किसानों को आमंत्रित करें और 50 कॉइन्स पाएं',
-                    'शेजारच्या शेतकऱ्यांना आमंत्रित करा व 50 कॉइन्स मिळवा'),
+                trLang(widget.lang, 'Invite Neighboring Farmers & Earn Kisan Coins',
+                    'पड़ोसी किसानों को आमंत्रित करें और किसान कॉइन्स कमाएं',
+                    'शेजारच्या शेतकऱ्यांना आमंत्रित करा व किसान कॉइन्स कमवा'),
                 style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white),
               ),
               const SizedBox(height: 4),
               Text(
                 trLang(
                   widget.lang,
-                  'Share your unique invite code. When they register their 7/12 land record, both of you receive 50 bonus Kisan Coins!',
-                  'अपना यूनीक कोड साझा करें। 7/12 रिकॉर्ड रजिस्टर होने पर दोनों को 50 बोनस कॉइन्स!',
-                  'तुमचा युनिक कोड शेअर करा. 7/12 उतारा नोंदवल्यावर दोघांनाही 50 बोनस कॉइन्स!',
+                  'Share your unique invite code. When they join Agrovercity with your code or download the app, both of you receive bonus Kisan Coins!',
+                  'अपना यूनीक कोड साझा करें। आपके कोड से जुड़ने या ऐप डाउनलोड करने पर दोनों को बोनस किसान कॉइन्स मिलेंगे!',
+                  'तुमचा युनिक कोड शेअर करा. तुमच्या कोडने जॉइन करताच किंवा ॲप डाउनलोड करताच दोघांनाही बोनस किसान कॉइन्स मिळतील!',
                 ),
                 style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFFA7F3D0)),
               ),
@@ -440,9 +455,13 @@ class _CoinsRewardsPageState extends State<CoinsRewardsPage> {
                         border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: Text(_referralCode,
-                          style: GoogleFonts.robotoMono(
-                              fontSize: 12.5, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 1.1)),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(_referralCode,
+                            style: GoogleFonts.robotoMono(
+                                fontSize: 12.5, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 1.1)),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -488,7 +507,7 @@ class _CoinsRewardsPageState extends State<CoinsRewardsPage> {
               TextField(
                 controller: _inviteNameCtrl,
                 decoration: farmerInputDeco(
-                    trLang(widget.lang, 'Farmer name (optional)', 'किसान का नाम (वैकल्पिक)', 'शेतकऱ्याचे नाव (ऐच्छिक)')),
+                    trLang(widget.lang, "Farmer's name *", 'किसान का नाम *', 'शेतकऱ्याचे नाव *')),
               ),
               const SizedBox(height: 8),
               Row(

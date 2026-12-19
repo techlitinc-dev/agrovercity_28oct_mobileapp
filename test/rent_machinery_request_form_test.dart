@@ -8,7 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:agrovercity_mobile/screens/farmer/rent_machinery_page.dart';
 
-/// Farmer "Request <machine>" sheet (2026-12-17) — website form parity:
+/// Farmer "Request `<machine>`" sheet (2026-12-17) — website form parity:
 /// indicative-rate note, Required Date picker driving GET /slots?date=,
 /// server time windows (slotName + ₹price + availability), Work Type,
 /// Work Quantity + Unit, Farm Location, Notes, verbatim disclaimer terms,

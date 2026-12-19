@@ -1,9 +1,17 @@
 // ==========================================================================
 // ECOSYSTEM PAGE (docs/01 §2.3) — AI Crop Scanner
 // Web parity: /community/scan (DiseaseScanView.tsx) — upload canvas,
-// optional Plot ID, multipart scan, confidence + action protocol card,
-// Previous Scans history. (The farmer-menu AI Doctor desk is a separate,
-// richer surface on the web.)
+// multipart scan, confidence + action protocol card, Previous Scans
+// history. (The farmer-menu AI Doctor desk is a separate, richer surface
+// on the web.)
+//
+// 2026-12-19: the server persists every scan (POST stores, GET lists,
+// DELETE removes — all live-verified). Result/history rendering was
+// reading legacy key names, so cards showed "Unidentified pathogen" and
+// rows looked un-stored; keys now match the API (diseaseName /
+// chemicalTreatment / organicTreatment / dosage / severity), the Plot ID
+// field and Scan ID line are removed, and the inline list gained a full
+// Scan History view with per-scan delete.
 // ==========================================================================
 
 import 'dart:typed_data';
@@ -14,6 +22,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart' as ph;
 import '../../services/api_service.dart';
+import '../../utils/upload_guard.dart';
 import '../farmer/farmer_page_common.dart';
 
 class AiCropScannerPage extends StatefulWidget {
@@ -29,7 +38,6 @@ class _AiCropScannerPageState extends State<AiCropScannerPage> {
 
   XFile? _file;
   Uint8List? _bytes;
-  final _plotCtrl = TextEditingController();
   bool _scanning = false;
   Map<String, dynamic>? _scan; // normalized result
   List<Map<String, dynamic>> _history = [];
@@ -38,12 +46,6 @@ class _AiCropScannerPageState extends State<AiCropScannerPage> {
   void initState() {
     super.initState();
     _loadHistory();
-  }
-
-  @override
-  void dispose() {
-    _plotCtrl.dispose();
-    super.dispose();
   }
 
   Future<void> _loadHistory() async {
@@ -118,10 +120,12 @@ class _AiCropScannerPageState extends State<AiCropScannerPage> {
     if (_bytes == null || _scanning) return;
     setState(() => _scanning = true);
     try {
+      // Keep the multipart under the server's 5 MB upload cap (photos are
+      // re-encoded smaller when needed).
+      final prepared = await prepareUploadBytes(_bytes!, _file?.name ?? 'leaf.jpg');
       final payload = await ApiService.scanLeafPhoto(
-        bytes: _bytes!,
-        filename: _file?.name ?? 'leaf.jpg',
-        plotId: _plotCtrl.text,
+        bytes: prepared.bytes,
+        filename: prepared.filename,
       );
       final gate = payload['gate'] is Map ? Map<String, dynamic>.from(payload['gate'] as Map) : <String, dynamic>{};
       final results = payload['results'] is List
@@ -130,7 +134,6 @@ class _AiCropScannerPageState extends State<AiCropScannerPage> {
       if (!mounted) return;
       setState(() {
         _scan = {
-          'scanId': strOf(payload, ['scanId', 'id']),
           'passed': gate['passed'] == true || (gate.isEmpty && results.isNotEmpty),
           'retake': strOf(payload, ['retake']),
           'demo': payload['demo'] == true,
@@ -143,6 +146,18 @@ class _AiCropScannerPageState extends State<AiCropScannerPage> {
     } finally {
       if (mounted) setState(() => _scanning = false);
     }
+  }
+
+  void _openHistory() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => _ScanHistoryPage(
+          lang: widget.lang,
+          initial: _history,
+          onChanged: _loadHistory,
+        ),
+      ),
+    );
   }
 
   @override
@@ -278,20 +293,6 @@ class _AiCropScannerPageState extends State<AiCropScannerPage> {
             ),
           ),
           const SizedBox(height: 12),
-          // Optional plot tag
-          TextField(
-            controller: _plotCtrl,
-            decoration: farmerInputDeco(
-              trLang(
-                widget.lang,
-                'Plot ID (optional — links the scan to your farm plot)',
-                'प्लॉट ID (वैकल्पिक — स्कैन को आपके खेत से जोड़ता है)',
-                'प्लॉट ID (ऐच्छिक — स्कॅन तुमच्या शेताशी जोडते)',
-              ),
-              hint: 'e.g. plot_8f31',
-            ),
-          ),
-          const SizedBox(height: 12),
           // Retake gate
           if (_scan != null && !passed)
             Container(
@@ -342,13 +343,27 @@ class _AiCropScannerPageState extends State<AiCropScannerPage> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    strOf(top, ['disease', 'name', 'label', 'title'],
+                    strOf(top, ['diseaseName', 'disease', 'name', 'label', 'title'],
                         trLang(widget.lang, 'Unidentified pathogen', 'अज्ञात रोगजनक', 'अओळखीचा रोगजनक')),
                     style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.w900, color: const Color(0xFF0F172A)),
                   ),
-                  if (strOf(_scan!, ['scanId']).isNotEmpty)
-                    Text('Scan ID: ${strOf(_scan!, ['scanId'])}',
-                        style: GoogleFonts.robotoMono(fontSize: 9.5, color: const Color(0xFF94A3B8))),
+                  if (strOf(top, ['crop']).isNotEmpty ||
+                      strOf(top, ['severity']).isNotEmpty)
+                    Text(
+                      [
+                        if (strOf(top, ['crop']).isNotEmpty) strOf(top, ['crop']),
+                        if (strOf(top, ['severity']).isNotEmpty)
+                          '${trLang(widget.lang, 'Severity', 'गंभीरता', 'गंभीरता')}: ${strOf(top, ['severity'])}',
+                      ].join(' · '),
+                      style: GoogleFonts.inter(fontSize: 9.5, color: const Color(0xFF94A3B8)),
+                    ),
+                  if (strOf(top, ['symptoms']).isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      '${trLang(widget.lang, 'Symptoms', 'लक्षण', 'लक्षणे')}: ${strOf(top, ['symptoms'])}',
+                      style: GoogleFonts.inter(fontSize: 10.5, height: 1.4, color: const Color(0xFF475569)),
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   Container(
                     width: double.infinity,
@@ -368,26 +383,19 @@ class _AiCropScannerPageState extends State<AiCropScannerPage> {
                               style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: const Color(0xFF0F172A))),
                         ]),
                         const SizedBox(height: 5),
-                        if (strOf(top, ['organic', 'organicControl', 'organicRemedy']).isNotEmpty)
-                          _bullet('${trLang(widget.lang, 'Organic control', 'जैविक नियंत्रण', 'सेंद्रिय नियंत्रण')}: ${strOf(top, ['organic', 'organicControl', 'organicRemedy'])}'),
-                        if (strOf(top, ['treatment', 'chemicalControl', 'chemical']).isNotEmpty)
-                          _bullet('${trLang(widget.lang, 'Chemical spray', 'रासायनिक फवारणी', 'रासायनिक फवारणी')}: ${strOf(top, ['treatment', 'chemicalControl', 'chemical'])}'),
-                        if (strOf(top, ['remedy', 'recommendation', 'advice']).isNotEmpty)
-                          _bullet(strOf(top, ['remedy', 'recommendation', 'advice'])),
-                        if (strOf(top, ['organic', 'organicControl', 'organicRemedy']).isEmpty &&
-                            strOf(top, ['treatment', 'chemicalControl', 'chemical']).isEmpty &&
-                            strOf(top, ['remedy', 'recommendation', 'advice']).isEmpty)
-                          _bullet(trLang(
-                            widget.lang,
-                            'Consult a local agronomist for a spray schedule matched to your crop stage.',
-                            'अपनी फसल अवस्था के अनुसार फवारणी कार्यक्रम के लिए स्थानीय कृषि विशेषज्ञ से सलाह लें।',
-                            'तुमच्या पीक अवस्थेनुसार फवारणी वेळापत्रकासाठी स्थानिक कृषी तज्ज्ञांचा सल्ला घ्या.',
-                          )),
+                        if (strOf(top, ['organicTreatment', 'organic', 'organicControl', 'organicRemedy']).isNotEmpty)
+                          _bullet('${trLang(widget.lang, 'Organic control', 'जैविक नियंत्रण', 'सेंद्रिय नियंत्रण')}: ${strOf(top, ['organicTreatment', 'organic', 'organicControl', 'organicRemedy'])}'),
+                        if (strOf(top, ['chemicalTreatment', 'treatment', 'chemicalControl', 'chemical']).isNotEmpty)
+                          _bullet('${trLang(widget.lang, 'Chemical spray', 'रासायनिक फवारणी', 'रासायनिक फवारणी')}: ${strOf(top, ['chemicalTreatment', 'treatment', 'chemicalControl', 'chemical'])}'),
+                        if (strOf(top, ['dosage']).isNotEmpty)
+                          _bullet('${trLang(widget.lang, 'Dosage', 'खुराक', 'मात्रा')}: ${strOf(top, ['dosage'])}'),
+                        if (strOf(top, ['preventiveCare']).isNotEmpty)
+                          _bullet('${trLang(widget.lang, 'Prevention', 'बचाव', 'प्रतिबंध')}: ${strOf(top, ['preventiveCare'])}'),
                         if (results.length > 1)
                           Padding(
                             padding: const EdgeInsets.only(top: 4),
                             child: Text(
-                              '${trLang(widget.lang, 'Also matched', 'इससे भी मेल खाता', 'याशीही जुळणी')}: ${results.skip(1).map((r) => strOf(r, ['disease', 'name', 'label'])).join(', ')}',
+                              '${trLang(widget.lang, 'Also matched', 'इससे भी मेल खाता', 'याशीही जुळणी')}: ${results.skip(1).map((r) => strOf(r, ['diseaseName', 'disease', 'name', 'label'])).join(', ')}',
                               style: GoogleFonts.inter(fontSize: 9.5, color: const Color(0xFF94A3B8)),
                             ),
                           ),
@@ -407,8 +415,17 @@ class _AiCropScannerPageState extends State<AiCropScannerPage> {
                 Row(children: [
                   const Icon(Icons.history_rounded, size: 15, color: Color(0xFF94A3B8)),
                   const SizedBox(width: 6),
-                  Text(trLang(widget.lang, 'Previous Scans', 'पिछले स्कैन', 'मागील स्कॅन'),
-                      style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A))),
+                  Expanded(
+                    child: Text(trLang(widget.lang, 'Previous Scans', 'पिछले स्कैन', 'मागील स्कॅन'),
+                        style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A))),
+                  ),
+                  GestureDetector(
+                    onTap: _openHistory,
+                    child: Text(
+                      trLang(widget.lang, 'View all', 'सभी देखें', 'सर्व पाहा'),
+                      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: const Color(0xFF0369A1)),
+                    ),
+                  ),
                 ]),
                 const SizedBox(height: 8),
                 if (_history.isEmpty)
@@ -419,44 +436,48 @@ class _AiCropScannerPageState extends State<AiCropScannerPage> {
                     style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF94A3B8)),
                   )
                 else
-                  ..._history.take(8).map((h) {
-                    final diagnosis = h['diagnosis'] is Map
-                        ? Map<String, dynamic>.from(h['diagnosis'] as Map)
-                        : <String, dynamic>{};
-                    final confidence = h['confidence'] is num ? h['confidence'] as num : 0;
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 6),
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF8FAFC),
-                        border: Border.all(color: const Color(0xFFF1F5F9)),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(strOf(diagnosis, ['disease', 'name', 'label'],
-                                        trLang(widget.lang, 'Scan result', 'स्कैन परिणाम', 'स्कॅन निकाल')),
-                                    style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.bold, color: const Color(0xFF1E293B))),
-                                Text(
-                                  '${strOf(h, ['createdAt'], '—').replaceAll('T', ' ').split('.').first}${strOf(h, ['plotId']).isNotEmpty ? ' · Plot ${strOf(h, ['plotId'])}' : ''}',
-                                  style: GoogleFonts.inter(fontSize: 9, color: const Color(0xFF94A3B8)),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Text('${(confidence * 100).toStringAsFixed(0)}%',
-                              style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w900, color: _accent)),
-                        ],
-                      ),
-                    );
-                  }),
+                  ..._history.take(3).map(_historyRow),
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _historyRow(Map<String, dynamic> h) {
+    final diagnosis = h['diagnosis'] is Map
+        ? Map<String, dynamic>.from(h['diagnosis'] as Map)
+        : h;
+    final confidence = h['confidence'] is num
+        ? h['confidence'] as num
+        : (diagnosis['confidence'] is num ? diagnosis['confidence'] as num : 0);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        border: Border.all(color: const Color(0xFFF1F5F9)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(strOf(diagnosis, ['diseaseName', 'disease', 'name', 'label'],
+                        trLang(widget.lang, 'Scan result', 'स्कैन परिणाम', 'स्कॅन निकाल')),
+                    style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.bold, color: const Color(0xFF1E293B))),
+                Text(
+                  '${strOf(h, ['createdAt'], '—').replaceAll('T', ' ').split('.').first}${strOf(h, ['plotId']).isNotEmpty ? ' · Plot ${strOf(h, ['plotId'])}' : ''}',
+                  style: GoogleFonts.inter(fontSize: 9, color: const Color(0xFF94A3B8)),
+                ),
+              ],
+            ),
+          ),
+          Text('${(confidence * 100).toStringAsFixed(0)}%',
+              style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w900, color: _accent)),
         ],
       ),
     );
@@ -473,6 +494,226 @@ class _AiCropScannerPageState extends State<AiCropScannerPage> {
             child: Text(text, style: GoogleFonts.inter(fontSize: 10.5, height: 1.4, color: const Color(0xFF475569))),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ==========================================================================
+// Full scan history — every stored scan with its protocol, deletable.
+// ==========================================================================
+class _ScanHistoryPage extends StatefulWidget {
+  final String lang;
+  final List<Map<String, dynamic>> initial;
+  final Future<void> Function() onChanged;
+  const _ScanHistoryPage({required this.lang, required this.initial, required this.onChanged});
+
+  @override
+  State<_ScanHistoryPage> createState() => _ScanHistoryPageState();
+}
+
+class _ScanHistoryPageState extends State<_ScanHistoryPage> {
+  late List<Map<String, dynamic>> _rows;
+  String? _busyId;
+
+  @override
+  void initState() {
+    super.initState();
+    _rows = List<Map<String, dynamic>>.from(widget.initial);
+  }
+
+  Future<void> _refresh() async {
+    final rows = await ApiService.getDiseaseScans();
+    if (!mounted) return;
+    setState(() => _rows = rows);
+  }
+
+  Future<void> _delete(Map<String, dynamic> row) async {
+    final id = strOf(row, ['scanId', 'id']);
+    if (id.isEmpty) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          trLang(widget.lang, 'Delete this scan report?', 'यह स्कैन रिपोर्ट हटाएं?', 'ही स्कॅन अहवाल हटवायची?'),
+          style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.bold),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(trLang(widget.lang, 'Cancel', 'रद्द', 'रद्द करा'))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFE11D48), foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(trLang(widget.lang, 'Delete', 'हटाएं', 'हटवा')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _busyId = id);
+    try {
+      await ApiService.deleteDiseaseScan(id);
+      if (!mounted) return;
+      farmerToast(
+        context,
+        trLang(widget.lang, 'Scan report deleted.', 'स्कैन रिपोर्ट हटाया गया।', 'स्कॅन अहवाल हटवला.'),
+        const Color(0xFF059669),
+      );
+      await _refresh();
+      await widget.onChanged();
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
+  }
+
+  void _openDetail(Map<String, dynamic> row) {
+    final diagnosis = row['diagnosis'] is Map
+        ? Map<String, dynamic>.from(row['diagnosis'] as Map)
+        : row;
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 44, height: 5,
+                  decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(3)),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                strOf(diagnosis, ['diseaseName', 'disease', 'name', 'label'],
+                    trLang(widget.lang, 'Scan result', 'स्कैन परिणाम', 'स्कॅन निकाल')),
+                style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.w900, color: const Color(0xFF0F172A)),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                strOf(row, ['createdAt'], '—').replaceAll('T', ' ').split('.').first,
+                style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF94A3B8)),
+              ),
+              const SizedBox(height: 10),
+              for (final entry in [
+                (trLang(widget.lang, 'Crop', 'फसल', 'पीक'), strOf(diagnosis, ['crop'])),
+                (trLang(widget.lang, 'Confidence', 'विश्वास', 'विश्वास'), diagnosis['confidence'] is num
+                    ? '${((diagnosis['confidence'] as num) * 100).toStringAsFixed(0)}%'
+                    : ''),
+                (trLang(widget.lang, 'Symptoms', 'लक्षण', 'लक्षणे'), strOf(diagnosis, ['symptoms'])),
+                (trLang(widget.lang, 'Organic control', 'जैविक नियंत्रण', 'सेंद्रिय नियंत्रण'), strOf(diagnosis, ['organicTreatment', 'organic', 'organicControl'])),
+                (trLang(widget.lang, 'Chemical spray', 'रासायनिक फवारणी', 'रासायनिक फवारणी'), strOf(diagnosis, ['chemicalTreatment', 'treatment', 'chemicalControl'])),
+                (trLang(widget.lang, 'Dosage', 'खुराक', 'मात्रा'), strOf(diagnosis, ['dosage'])),
+                (trLang(widget.lang, 'Prevention', 'बचाव', 'प्रतिबंध'), strOf(diagnosis, ['preventiveCare'])),
+              ])
+                if (entry.$2.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 110,
+                          child: Text(entry.$1,
+                              style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.bold, color: const Color(0xFF64748B))),
+                        ),
+                        Expanded(child: Text(entry.$2, style: GoogleFonts.inter(fontSize: 10.5, height: 1.4, color: const Color(0xFF1E293B)))),
+                      ],
+                    ),
+                  ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF8FAFC),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        leading: const BackButton(color: Color(0xFF0F172A)),
+        title: Text(trLang(widget.lang, 'Scan History', 'स्कैन इतिहास', 'स्कॅन इतिहास'),
+            style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold, color: const Color(0xFF0F172A))),
+      ),
+      body: RefreshIndicator(
+        onRefresh: _refresh,
+        child: _rows.isEmpty
+            ? ListView(
+                children: [
+                  const SizedBox(height: 120),
+                  Icon(Icons.history_rounded, size: 40, color: Colors.grey.shade300),
+                  const SizedBox(height: 10),
+                  Text(
+                    trLang(widget.lang, 'No scans yet — scan a leaf to build your history.',
+                        'अभी कोई स्कैन नहीं — इतिहास बनाने के लिए पत्ती स्कैन करें।',
+                        'अजून स्कॅन नाहीत — इतिहास तयार करण्यासाठी पान स्कॅन करा.'),
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF94A3B8)),
+                  ),
+                ],
+              )
+            : ListView.builder(
+                padding: const EdgeInsets.all(14),
+                itemCount: _rows.length,
+                itemBuilder: (ctx, i) {
+                  final row = _rows[i];
+                  final diagnosis = row['diagnosis'] is Map
+                      ? Map<String, dynamic>.from(row['diagnosis'] as Map)
+                      : row;
+                  final confidence = row['confidence'] is num
+                      ? row['confidence'] as num
+                      : (diagnosis['confidence'] is num ? diagnosis['confidence'] as num : 0);
+                  final id = strOf(row, ['scanId', 'id']);
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      border: Border.all(color: const Color(0xFFF1F5F9)),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: ListTile(
+                        onTap: () => _openDetail(row),
+                      title: Text(
+                        strOf(diagnosis, ['diseaseName', 'disease', 'name', 'label'],
+                            trLang(widget.lang, 'Scan result', 'स्कैन परिणाम', 'स्कॅन निकाल')),
+                        style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.bold, color: const Color(0xFF1E293B)),
+                      ),
+                      subtitle: Text(
+                        '${strOf(row, ['createdAt'], '—').replaceAll('T', ' ').split('.').first}${strOf(diagnosis, ['crop']).isNotEmpty ? ' · ${strOf(diagnosis, ['crop'])}' : ''}',
+                        style: GoogleFonts.inter(fontSize: 9.5, color: const Color(0xFF94A3B8)),
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('${(confidence * 100).toStringAsFixed(0)}%',
+                              style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w900, color: const Color(0xFFE11D48))),
+                          const SizedBox(width: 4),
+                          if (_busyId == id)
+                            const SizedBox(
+                              width: 16, height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFE11D48)),
+                            )
+                          else
+                            GestureDetector(
+                              onTap: () => _delete(row),
+                              child: const Icon(Icons.delete_outline_rounded, size: 18, color: Color(0xFF94A3B8)),
+                            ),
+                        ],
+                      ),
+                      ),
+                    ),
+                  );
+                },
+              ),
       ),
     );
   }

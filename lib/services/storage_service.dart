@@ -231,6 +231,44 @@ class StorageService {
     await prefs.remove(_keyOwnLotsCache);
   }
 
+  static const String _keyLandRecordMeta = 'agrovercity_land_record_meta';
+
+  /// Per-user metadata for uploaded 7/12 vault documents (village/taluka/
+  /// district/gat/place), keyed by vault document id. The vault upload API
+  /// accepts only file+docType, so record location lives here for in-app
+  /// display AND in the uploaded file name (server/admin-visible). Cleared
+  /// on logout so records never leak across accounts.
+  static Future<void> saveLandRecordMeta(String docId, Map<String, dynamic> meta) async {
+    final prefs = await SharedPreferences.getInstance();
+    final all = await getAllLandRecordMeta();
+    all[docId] = meta;
+    await prefs.setString(_keyLandRecordMeta, jsonEncode(all));
+  }
+
+  static Future<Map<String, Map<String, dynamic>>> getAllLandRecordMeta() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyLandRecordMeta);
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        return decoded.map((k, v) => MapEntry(
+            k.toString(),
+            v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{}));
+      }
+    } catch (_) {
+      // Corrupt cache — behave as empty.
+    }
+    return {};
+  }
+
+  static Future<void> removeLandRecordMeta(String docId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final all = await getAllLandRecordMeta();
+    all.remove(docId);
+    await prefs.setString(_keyLandRecordMeta, jsonEncode(all));
+  }
+
   static Future<void> clearAll() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_keyAccessToken);
@@ -238,6 +276,7 @@ class StorageService {
     await prefs.remove(_keyUser);
     await prefs.remove(_keyLoginTime);
     await prefs.remove(_keyOwnLotsCache);
+    await prefs.remove(_keyLandRecordMeta);
     // Record when this session ended (kept across logins by design)
     await prefs.setString(
         _keyLastLogoutTime, DateTime.now().toIso8601String());

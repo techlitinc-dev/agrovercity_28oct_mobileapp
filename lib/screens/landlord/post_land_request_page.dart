@@ -17,10 +17,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:image_picker/image_picker.dart';
 import '../../services/api_service.dart';
 import '../../widgets/load_error_state.dart';
 import '../farmer/farmer_page_common.dart';
+import '../../widgets/media_picker_sheet.dart';
 
 class PostLandRequestPage extends StatefulWidget {
   final String lang;
@@ -439,7 +439,8 @@ class _AddLandSheetState extends State<_AddLandSheet> {
   }
 
   Future<void> _pickPhoto(StateSetter setSheet) async {
-    final picked = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1400);
+    // 2026-12-19: both options — system camera or gallery.
+    final picked = await pickImageWithSource(context, maxWidth: 1400, maxHeight: 1400);
     if (picked == null) return;
     setSheet(() => _uploading = true);
     try {
