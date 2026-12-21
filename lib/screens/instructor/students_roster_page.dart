@@ -8,6 +8,8 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
 import '../farmer/farmer_page_common.dart';
+import 'student_chat_desk_page.dart';
+import 'instructor_chat_navigation.dart';
 
 class StudentsRosterPage extends StatefulWidget {
   final String lang;
@@ -142,6 +144,15 @@ class _StudentsRosterPageState extends State<StudentsRosterPage> {
                   ],
                 ),
               ),
+            
+              IconButton(
+                tooltip: trLang(widget.lang, 'Student chat', 'छात्र चैट', 'विद्यार्थी चॅट'),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => StudentChatDeskPage(lang: widget.lang)),
+                ),
+                icon: const Icon(Icons.chat_bubble_rounded, color: Colors.white, size: 21),
+              ),
             ],
           ),
         ),
@@ -150,11 +161,16 @@ class _StudentsRosterPageState extends State<StudentsRosterPage> {
   }
 
   Widget _card(Map<String, dynamic> s) {
-    final id = strOf(s, ['id', 'studentId', 'userId']);
-    final name = strOf(s, ['name'], '—');
+    final id = strOf(s, ['studentId', 'userId', 'id']);
+    final name = strOf(s, ['studentName', 'name'], '—');
     final courseTitle = strOf(s, ['courseTitle', 'course'], '');
-    final progress = numOf(s, ['progressPct', 'progress']);
-    final certified = s['certificateIssued'] == true || s['hasCertificate'] == true;
+    final progress = numOf(s, ['progressPercent', 'progress', 'progressPct']);
+    final certified = strOf(s, ['certificateId']).isNotEmpty ||
+        s['certificateIssued'] == true ||
+        s['hasCertificate'] == true;
+    final rowCourseId = strOf(s, ['courseId']);
+    final courseLive = rowCourseId.isEmpty ||
+        _courses.any((c) => strOf(c, ['id', 'courseId']) == rowCourseId);
 
     return farmerCard(
       borderColor: _accent.withValues(alpha: 0.25),
@@ -189,10 +205,26 @@ class _StudentsRosterPageState extends State<StudentsRosterPage> {
               ],
             ),
           ),
-          if (!certified && _courses.isNotEmpty)
+          if (strOf(s, ['studentId', 'userId', 'id']).isNotEmpty)
+            IconButton(
+              tooltip: trLang(widget.lang, 'Chat with student', 'छात्र से चैट करें', 'विद्यार्थ्याशी चॅट करा'),
+              onPressed: () => openInstructorStudentChatWindow(
+                context,
+                title: name,
+                subtitle: courseTitle,
+                lang: widget.lang,
+                studentId: strOf(s, ['studentId', 'userId', 'id']),
+                courseId: rowCourseId,
+                accent: _accent,
+              ),
+              icon: const Icon(Icons.chat_bubble_outline_rounded, size: 19, color: Color(0xFF0097A7)),
+            ),
+          if (!certified && _courses.isNotEmpty && courseLive)
             IconButton(
               tooltip: trLang(widget.lang, 'Issue certificate', 'प्रमाणपत्र दें', 'प्रमाणपत्र द्या'),
-              onPressed: _busyId == id ? null : () => _pickCourseAndIssue(id, name),
+              onPressed: _busyId == id
+                  ? null
+                  : () => _pickCourseAndIssue(id, name, preselectCourseId: rowCourseId.isNotEmpty ? rowCourseId : null),
               icon: const Icon(Icons.workspace_premium_outlined, size: 18, color: Color(0xFFB45309)),
             ),
         ],
@@ -200,10 +232,12 @@ class _StudentsRosterPageState extends State<StudentsRosterPage> {
     );
   }
 
-  void _pickCourseAndIssue(String studentId, String name) {
-    // Single-course teachers get the course pre-selected.
-    String? courseId =
-        _courses.length == 1 ? strOf(_courses.first, ['id', 'courseId']) : null;
+  void _pickCourseAndIssue(String studentId, String name, {String? preselectCourseId}) {
+    // Single-course teachers (or a row's own course) get the course pre-selected.
+    final liveIds = {for (final c in _courses) strOf(c, ['id', 'courseId'])};
+    String? courseId = _courses.length == 1
+        ? strOf(_courses.first, ['id', 'courseId'])
+        : (preselectCourseId != null && liveIds.contains(preselectCourseId) ? preselectCourseId : null);
 
     showDialog(
       context: context,

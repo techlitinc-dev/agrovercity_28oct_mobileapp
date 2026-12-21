@@ -307,6 +307,14 @@ class _MyEquipmentPageState extends State<MyEquipmentPage> {
               ),
               const SizedBox(width: 8),
               IconButton(
+                onPressed: _busyId == id ? null : () => _toggleActive(m),
+                icon: Icon(active ? Icons.power_settings_new_rounded : Icons.check_circle_outline_rounded,
+                    size: 17, color: active ? const Color(0xFFB45309) : const Color(0xFF047857)),
+                tooltip: active
+                    ? trLang(widget.lang, 'Deactivate', 'निष्क्रिय करें', 'निष्क्रिय करा')
+                    : trLang(widget.lang, 'Activate', 'सक्रिय करें', 'सक्रिय करा'),
+              ),
+              IconButton(
                 onPressed: _busyId == id ? null : () => _showPricingRules(m),
                 icon: const Icon(Icons.rule_rounded, size: 17, color: _accent),
                 tooltip: trLang(widget.lang, 'Pricing rules', 'मूल्य नियम', 'भाव नियम'),
@@ -316,6 +324,46 @@ class _MyEquipmentPageState extends State<MyEquipmentPage> {
         ],
       ),
     );
+  }
+
+  Future<void> _toggleActive(Map<String, dynamic> m) async {
+    final id = strOf(m, ['id', 'equipmentId']);
+    final nextActive = !(m['active'] != false && m['isActive'] != false);
+    setState(() => _busyId = id);
+    try {
+      await ApiService.saveEquipment({
+        'name': strOf(m, ['name', 'model']),
+        'type': strOf(m, ['type']),
+        'hourlyRate': numOf(m, ['hourlyRate']) ?? 0,
+        'location': strOf(m, ['location']),
+        'operatorOption': strOf(m, ['operatorOption'], 'withoutOperator'),
+        'capacity': strOf(m, ['capacity']),
+        'pricingUnit': strOf(m, ['pricingUnit'], 'perHour'),
+        if (numOf(m, ['perAcreRate']) != null) 'perAcreRate': numOf(m, ['perAcreRate']),
+        if (numOf(m, ['ratePerDay']) != null) 'ratePerDay': numOf(m, ['ratePerDay']),
+        if (m['fuelIncluded'] != null) 'fuelIncluded': m['fuelIncluded'],
+        'travelCharge': strOf(m, ['travelCharge']),
+        if (numOf(m, ['minBookingQty']) != null) 'minBookingQty': numOf(m, ['minBookingQty']),
+        'notes': strOf(m, ['notes']),
+        'photos': m['photos'] is List ? m['photos'] : <String>[],
+        if (m['slotTemplate'] is List) 'slotTemplate': m['slotTemplate'],
+        'active': nextActive,
+      }, equipmentId: id);
+      if (mounted) {
+        farmerToast(
+          context,
+          nextActive
+              ? trLang(widget.lang, 'Listing activated.', 'लिस्टिंग सक्रिय हुई।', 'यादी सक्रिय झाली.')
+              : trLang(widget.lang, 'Listing deactivated.', 'लिस्टिंग निष्क्रिय हुई।', 'यादी निष्क्रिय झाली.'),
+          _accent,
+        );
+      }
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) farmerToast(context, e.message, Colors.red.shade700);
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
   }
 
   Widget _chip(IconData icon, String text) {
@@ -346,7 +394,7 @@ class _MyEquipmentPageState extends State<MyEquipmentPage> {
     final typeCtrl = TextEditingController(text: strOf(existing ?? {}, ['type']));
     final locationCtrl = TextEditingController(text: strOf(existing ?? {}, ['location']));
     final hourlyCtrl = TextEditingController(
-        text: numOf(existing ?? {}, ['hourlyRate'])?.toString() ?? (isEdit ? '' : '600'));
+        text: numOf(existing ?? {}, ['hourlyRate'])?.toString() ?? '');
     final ratePerDayCtrl =
         TextEditingController(text: numOf(existing ?? {}, ['ratePerDay'])?.toString() ?? '');
     final capacityCtrl = TextEditingController(text: strOf(existing ?? {}, ['capacity']));
@@ -468,6 +516,7 @@ class _MyEquipmentPageState extends State<MyEquipmentPage> {
                   decoration: farmerInputDeco(
                     trLang(widget.lang, 'Rate (₹) *', 'भाव (₹) *', 'भाव (₹) *'),
                     icon: Icons.currency_rupee_rounded,
+                    hint: trLang(widget.lang, 'Enter your rate', 'अपना भाव दर्ज करें', 'तुमचा दर टाका'),
                   ),
                 ),
                 const SizedBox(height: 10),

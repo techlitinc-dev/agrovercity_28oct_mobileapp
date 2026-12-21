@@ -2,7 +2,7 @@
 // GURUKUL INSTRUCTOR PAGE (docs/10) — Dashboard
 // Web parity: /instructor/dashboard — three stat cards (My courses,
 // Students, Open enquiries) + a "Go to" quick-link grid (Academic Studio,
-// Course Builder, Batches & Questions). No earnings block (website
+// Course Builder, Questions Desk student chat). No earnings block (website
 // dashboard has none; earnings live under separate routed pages).
 // API: GET /v1/teachers/courses/mine (I2), /students (I6), /enquiries (I5).
 // ==========================================================================
@@ -12,8 +12,8 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
 import '../farmer/farmer_page_common.dart';
 import 'academic_studio_page.dart';
-import 'batches_questions_page.dart';
 import 'course_builder_page.dart';
+import 'student_chat_desk_page.dart';
 
 class InstructorDashboardPage extends StatefulWidget {
   final String lang;
@@ -126,10 +126,10 @@ class _InstructorDashboardPageState extends State<InstructorDashboardPage> {
                           ),
                           _goToTile(
                             Icons.forum_rounded,
-                            trLang(widget.lang, 'Batches & Questions', 'बैच और प्रश्न', 'बॅच व प्रश्न'),
-                            trLang(widget.lang, 'Questions desk & live sessions', 'प्रश्न डेस्क व लाइव सत्र', 'प्रश्न डेस्क व थेटर सत्र'),
+                            trLang(widget.lang, 'Questions Desk', 'प्रश्न डेस्क', 'प्रश्न डेस्क'),
+                            trLang(widget.lang, '1:1 student doubt chat', '1:1 छात्र संदेह चैट', '1:1 विद्यार्थी संशय चॅट'),
                             () => Navigator.push(context,
-                                MaterialPageRoute(builder: (_) => BatchesQuestionsPage(lang: widget.lang))),
+                                MaterialPageRoute(builder: (_) => StudentChatDeskPage(lang: widget.lang))),
                           ),
                         ],
                       ),
@@ -189,6 +189,15 @@ class _InstructorDashboardPageState extends State<InstructorDashboardPage> {
                     ),
                   ],
                 ),
+              ),
+            
+              IconButton(
+                tooltip: trLang(widget.lang, 'Student chat', 'छात्र चैट', 'विद्यार्थी चॅट'),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => StudentChatDeskPage(lang: widget.lang)),
+                ),
+                icon: const Icon(Icons.chat_bubble_rounded, color: Colors.white, size: 21),
               ),
             ],
           ),

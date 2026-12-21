@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
 import '../../utils/location_helper.dart';
+import '../../widgets/media_picker_sheet.dart';
 import '../chat/chat_thread_page.dart';
 import '../farmer/farmer_page_common.dart';
 
@@ -421,7 +422,9 @@ class _EquipmentProgressStatusPageState extends State<EquipmentProgressStatusPag
   Widget _buildClaimCard(Map<String, dynamic> c) {
     final id = strOf(c, ['id', 'claimId']);
     final title = strOf(c, ['title', 'description', 'reason'], '—');
-    final amount = numOf(c, ['amountRupees', 'amount', 'estimatedAmount']);
+    final paisa = numOf(c, ['claimPaisa']);
+    final amount = numOf(c, ['amountRupees', 'estimatedRepairCostRupees', 'amount', 'estimatedAmount']) ??
+        (paisa != null && paisa > 0 ? paisa / 100 : null);
     final status = strOf(c, ['status'], 'open').toLowerCase();
     final open = status == 'open' || status == 'pending';
 
@@ -846,9 +849,8 @@ class _EquipmentProgressStatusPageState extends State<EquipmentProgressStatusPag
   Future<void> _openChat(String bookingId, String title) async {
     setState(() => _busyId = bookingId);
     try {
-      final room = await ApiService.getEquipmentBookingChatRoom(bookingId);
+      final roomId = await ApiService.openEquipmentBookingChat(bookingId);
       if (!mounted) return;
-      final roomId = strOf(room, ['chatRoomId', 'roomId', 'id']);
       if (roomId.isEmpty) {
         farmerToast(
           context,
@@ -860,7 +862,14 @@ class _EquipmentProgressStatusPageState extends State<EquipmentProgressStatusPag
       }
       await Navigator.push(
         context,
-        MaterialPageRoute(builder: (_) => ChatThreadPage(roomId: roomId, title: title, accent: _accent)),
+        MaterialPageRoute(
+          builder: (_) => ChatThreadPage(
+            roomId: roomId,
+            title: title,
+            lang: widget.lang,
+            accent: _accent,
+          ),
+        ),
       );
     } on ApiException catch (e) {
       if (mounted) farmerToast(context, e.message, Colors.red.shade700);
@@ -869,89 +878,303 @@ class _EquipmentProgressStatusPageState extends State<EquipmentProgressStatusPag
     }
   }
 
-  void _showAddClaim() {
-    final titleCtrl = TextEditingController();
-    final amountCtrl = TextEditingController();
-    var busy = false;
-    String? error;
-
-    showDialog(
+  Future<void> _showAddClaim() async {
+    // DamageClaimIn requires bookingId + equipmentId + incidentDate +
+    // description + estimatedRepairCostRupees (live Swagger 2026-12-21).
+    final results = await Future.wait([
+      ApiService.getEquipmentOwnerRequests(),
+      ApiService.getEquipmentFleet(),
+    ]);
+    if (!mounted) return;
+    final bookings = results[0];
+    final fleet = results[1];
+    await showDialog<bool>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text(trLang(widget.lang, 'File damage claim', 'नुकसान दावा दर्ज करें', 'नुकसानी दावा नोंदवा'),
-              style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: titleCtrl,
-                maxLines: 2,
-                decoration: farmerInputDeco(
-                  trLang(widget.lang, 'What happened? *', 'क्या हुआ? *', 'काय झाले? *'),
-                  hint: trLang(widget.lang, 'Broken blade during operation…', 'चलते समय ब्लेड टूटा…', 'चालू स्थितीत ब्लेड तुटला…'),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: amountCtrl,
-                keyboardType: TextInputType.number,
-                decoration: farmerInputDeco(
-                  trLang(widget.lang, 'Estimated amount (₹, optional)', 'अनुमानित राशि (₹, वैकल्पिक)', 'अंदाजे रक्कम (₹, ऐच्छिक)'),
-                  icon: Icons.currency_rupee_rounded,
-                ),
-              ),
-              if (error != null) ...[
-                const SizedBox(height: 10),
-                Text(error!, style: GoogleFonts.inter(fontSize: 11.5, color: Colors.red.shade700)),
+      builder: (_) => _DamageClaimDialog(
+        lang: widget.lang,
+        bookings: bookings,
+        fleet: fleet,
+      ),
+    ).then((filed) async {
+      if (filed == true && mounted) {
+        farmerToast(context, trLang(widget.lang, 'Claim filed.', 'दावा दर्ज हुआ।', 'दावा नोंदला.'), _accent);
+        await _load();
+      }
+    });
+  }
+}
+
+class _DamageClaimDialog extends StatefulWidget {
+  final String lang;
+  final List<Map<String, dynamic>> bookings;
+  final List<Map<String, dynamic>> fleet;
+
+  const _DamageClaimDialog({
+    required this.lang,
+    required this.bookings,
+    required this.fleet,
+  });
+
+  @override
+  State<_DamageClaimDialog> createState() => _DamageClaimDialogState();
+}
+
+class _DamageClaimDialogState extends State<_DamageClaimDialog> {
+  static const Color _accent = Color(0xFF7B1FA2);
+
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _amountCtrl;
+  late String _incidentDate;
+  String _bookingId = '';
+  String _equipmentId = '';
+  String _photoUrl = '';
+  bool _uploading = false;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _titleCtrl = TextEditingController();
+    _amountCtrl = TextEditingController();
+    final now = DateTime.now();
+    _incidentDate =
+        '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    if (widget.bookings.isNotEmpty) {
+      _selectBooking(strOf(widget.bookings.first, ['id', 'bookingId']));
+    }
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _amountCtrl.dispose();
+    super.dispose();
+  }
+
+  String _bookingLabel(Map<String, dynamic> b) {
+    final machine = strOf(b, ['equipmentName', 'machineName', 'machineType'], '—');
+    final farmer = strOf(b, ['farmerName', 'customerName'], '');
+    final date = strOf(b, ['date']);
+    return [machine, if (farmer.isNotEmpty) farmer, if (date.isNotEmpty) date].join(' · ');
+  }
+
+  void _selectBooking(String id) {
+    _bookingId = id;
+    _equipmentId = '';
+    for (final b in widget.bookings) {
+      if (strOf(b, ['id', 'bookingId']) != id) continue;
+      _equipmentId = strOf(b, ['equipmentId', 'machineId']);
+      if (_equipmentId.isEmpty) {
+        final name = strOf(b, ['equipmentName', 'machineName']);
+        for (final f in widget.fleet) {
+          if (strOf(f, ['name', 'model']) == name) {
+            _equipmentId = strOf(f, ['id', 'equipmentId']);
+            break;
+          }
+        }
+      }
+      if (_equipmentId.isEmpty && widget.fleet.isNotEmpty) {
+        _equipmentId = strOf(widget.fleet.first, ['id', 'equipmentId']);
+      }
+      break;
+    }
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: DateTime.tryParse(_incidentDate) ?? DateTime.now(),
+      firstDate: DateTime(2024),
+      lastDate: DateTime.now(),
+    );
+    if (picked != null) {
+      setState(() => _incidentDate =
+          '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}');
+    }
+  }
+
+  Future<void> _uploadPhoto() async {
+    final picked = await pickImageWithSource(context, maxWidth: 1400, maxHeight: 1400);
+    if (picked == null || !mounted) return;
+    setState(() => _uploading = true);
+    try {
+      final bytes = await picked.readAsBytes();
+      final url = await ApiService.uploadAvatarImage(bytes: bytes, filename: picked.name);
+      if (mounted) setState(() => _photoUrl = url);
+    } on ApiException catch (e) {
+      if (mounted) farmerToast(context, e.message, Colors.red.shade700);
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  Future<void> _submit() async {
+    final desc = _titleCtrl.text.trim();
+    final amt = num.tryParse(_amountCtrl.text.trim());
+    if (_bookingId.isEmpty || _equipmentId.isEmpty) {
+      setState(() => _error = trLang(widget.lang, 'Select the booking / machine.',
+          'बुकिंग / मशीन चुनें।', 'बुकिंग / यंत्र निवडा.'));
+      return;
+    }
+    if (desc.isEmpty) {
+      setState(() => _error = trLang(widget.lang, 'Describe the damage.', 'नुकसान लिखें।', 'नुकसानी लिहा.'));
+      return;
+    }
+    if (amt == null || amt <= 0) {
+      setState(() => _error = trLang(widget.lang, 'Enter estimated repair cost more than 0.',
+          '0 से अधिक अनुमानित मरम्मत लागत दर्ज करें।', '0 पेक्षा जास्त अंदाजे दुरुस्ती खर्च टाका.'));
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ApiService.addEquipmentDamageClaim({
+        'bookingId': _bookingId,
+        'equipmentId': _equipmentId,
+        'incidentDate': _incidentDate,
+        'description': desc,
+        'estimatedRepairCostRupees': amt,
+        if (amt > 0) 'claimPaisa': (amt * 100).round(),
+        'photoEvidenceUrls': _photoUrl.isNotEmpty ? [_photoUrl] : <String>[],
+      });
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = e.message;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = 'Could not file claim — please try again.';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = widget.lang;
+    final hasBooking = widget.bookings.any((b) => strOf(b, ['id', 'bookingId']) == _bookingId);
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: Text(trLang(lang, 'File damage claim', 'नुकसान दावा दर्ज करें', 'नुकसानी दावा नोंदवा'),
+          style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DropdownButtonFormField<String>(
+              key: const ValueKey('damageClaimBooking'),
+              initialValue: hasBooking ? _bookingId : '',
+              isExpanded: true,
+              decoration: farmerInputDeco(trLang(lang, 'Booking / Machine *', 'बुकिंग / मशीन *', 'बुकिंग / यंत्र *')),
+              items: [
+                DropdownMenuItem(value: '', child: Text(trLang(lang, 'Select…', 'चुनें…', 'निवडा…'),
+                    style: GoogleFonts.inter(fontSize: 12))),
+                for (final b in widget.bookings)
+                  DropdownMenuItem(
+                    value: strOf(b, ['id', 'bookingId']),
+                    child: Text(_bookingLabel(b), maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(fontSize: 11.5)),
+                  ),
               ],
-            ],
-          ),
-          actions: [
-            TextButton(
-                onPressed: busy ? null : () => Navigator.pop(ctx),
-                child: Text(trLang(widget.lang, 'Cancel', 'रद्द', 'रद्द करा'))),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: _accent, foregroundColor: Colors.white),
-              onPressed: busy
-                  ? null
-                  : () async {
-                      if (titleCtrl.text.trim().isEmpty) {
-                        setDlg(() => error = trLang(
-                            widget.lang, 'Describe the damage.', 'नुकसान लिखें।', 'नुकसानी लिहा.'));
-                        return;
-                      }
-                      setDlg(() {
-                        busy = true;
-                        error = null;
-                      });
-                      try {
-                        final payload = <String, dynamic>{'description': titleCtrl.text.trim()};
-                        final amt = num.tryParse(amountCtrl.text.trim());
-                        if (amt != null) payload['estimatedAmountRupees'] = amt;
-                        await ApiService.addEquipmentDamageClaim(payload);
-                        if (ctx.mounted) Navigator.pop(ctx);
-                        if (mounted) {
-                          farmerToast(
-                            context,
-                            trLang(widget.lang, 'Claim filed.', 'दावा दर्ज हुआ।', 'दावा नोंदला.'),
-                            _accent,
-                          );
-                        }
-                        await _load();
-                      } on ApiException catch (e) {
-                        setDlg(() {
-                          busy = false;
-                          error = e.message;
-                        });
-                      }
-                    },
-              child: Text(trLang(widget.lang, 'File', 'दर्ज करें', 'नोंदवा')),
+              onChanged: _busy ? null : (v) => setState(() => _selectBooking(v ?? '')),
             ),
+            if (widget.bookings.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  trLang(lang, 'No bookings yet — a damage claim is linked to a booking.',
+                      'अभी कोई बुकिंग नहीं — नुकसान दावा किसी बुकिंग से जुड़ा होता है।',
+                      'अजून बुकिंग नाही — नुकसानी दावा एखाद्या बुकिंगशी जोडलेला असतो.'),
+                  style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF64748B)),
+                ),
+              ),
+            const SizedBox(height: 10),
+            InkWell(
+              onTap: _busy ? null : _pickDate,
+              borderRadius: BorderRadius.circular(10),
+              child: InputDecorator(
+                decoration: farmerInputDeco(trLang(lang, 'Incident Date *', 'घटना की तारीख *', 'घटनेची तारीख *'),
+                    icon: Icons.event_rounded),
+                child: Text(_incidentDate, style: GoogleFonts.inter(fontSize: 12.5)),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _titleCtrl,
+              maxLines: 2,
+              decoration: farmerInputDeco(
+                trLang(lang, 'What happened? *', 'क्या हुआ? *', 'काय झाले? *'),
+                hint: trLang(lang, 'Broken blade during operation…', 'चलते समय ब्लेड टूटा…', 'चालू स्थितीत ब्लेड तुटला…'),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _amountCtrl,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: farmerInputDeco(
+                trLang(lang, 'Estimated repair cost (₹) *', 'अनुमानित मरम्मत लागत (₹) *', 'अंदाजे दुरुस्ती खर्च (₹) *'),
+                icon: Icons.currency_rupee_rounded,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _uploading || _busy ? null : _uploadPhoto,
+                    icon: _uploading
+                        ? const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.photo_outlined, size: 15),
+                    label: Text(
+                      _uploading
+                          ? trLang(lang, 'Uploading…', 'अपलोड हो रहा…', 'अपलोड होत आहे…')
+                          : _photoUrl.isEmpty
+                              ? trLang(lang, 'Add photo evidence', 'फोटो सबूत जोड़ें', 'फोटो पुरावा जोडा')
+                              : trLang(lang, 'Photo added', 'फोटो जोड़ी गई', 'फोटो जोडली'),
+                      style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+                if (_photoUrl.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.network(_photoUrl, width: 38, height: 38, fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) =>
+                            const Icon(Icons.image_outlined, size: 20, color: Color(0xFF94A3B8))),
+                  ),
+                ],
+              ],
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Text(_error!, style: GoogleFonts.inter(fontSize: 11.5, color: Colors.red.shade700)),
+            ],
           ],
         ),
       ),
+      actions: [
+        TextButton(
+            onPressed: _busy ? null : () => Navigator.pop(context, false),
+            child: Text(trLang(lang, 'Cancel', 'रद्द', 'रद्द करा'))),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(backgroundColor: _accent, foregroundColor: Colors.white),
+          onPressed: _busy || _uploading ? null : _submit,
+          child: Text(_busy
+              ? trLang(lang, 'Filing…', 'दर्ज हो रहा…', 'नोंदवत आहे…')
+              : trLang(lang, 'File', 'दर्ज करें', 'नोंदवा')),
+        ),
+      ],
     );
   }
 }

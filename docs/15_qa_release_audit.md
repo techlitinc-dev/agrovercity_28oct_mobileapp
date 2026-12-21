@@ -43,7 +43,7 @@ Superadmin (gateway) · anonymous (public surfaces).
 | Milk Vendor (desks) | Dashboard · Vendor Desk (Today/Clients/Bills/Milk & Rates/Settings) · Punch Sheet / Milk Seller Desk (4 tabs) |
 | Woman Hub (4) | Dashboard · My Business & Management · Kitchen Garden Planner · Home Enterprise Income |
 | Agri Market Seller (8) | Dashboard · Shop Profile · My Products · Stock Management · Orders Received · Enquiry Management · Quotation Management · Offers & Discounts |
-| Gurukul Instructor (4+console) | Dashboard · Academic Studio · Course Builder · Batches & Questions (+ enrollment/assignments/certificates inside the studio) |
+| Gurukul Instructor (4 blocks 3+1 + 4 console modules) | Dashboard · Academic Studio · Course Builder · Batches & Questions (app: 4th block opens student chat) + Studio Console Modules Enrollment Requests / Course Learners / Questions Desk (1:1 chat) / Certificates (2026-12-21: Assignments, Live Sessions, Batches removed) |
 | Ecosystem (16) | All Tools hubs (AI Analysis, AI Crop Scanner, Courses, Agri Market, News & Audio, Schemes, Climate, Land Records, Diary, Trees, Ads, Coins, P&L, Ratings, Saved, Invite) |
 | Account & shell | Splash, onboarding, permissions onboarding, auth (OTP/MPIN/quick-login), registration wizard, persona switch/link/unlink, profile & settings, KYC, document vault, notifications |
 

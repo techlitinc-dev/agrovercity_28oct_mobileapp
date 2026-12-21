@@ -14,7 +14,6 @@ import 'package:agrovercity_mobile/screens/ecosystem/invite_earn_page.dart';
 import 'package:agrovercity_mobile/screens/ecosystem/land_records_page.dart';
 import 'package:agrovercity_mobile/services/api_service.dart';
 import 'package:agrovercity_mobile/services/storage_service.dart';
-import 'package:agrovercity_mobile/utils/upload_guard.dart';
 
 /// 2026-12-19 round-2 contracts (user reports):
 /// 1. AI Crop Scanner renders the SERVER field names (diseaseName /
@@ -23,8 +22,8 @@ import 'package:agrovercity_mobile/utils/upload_guard.dart';
 ///    every scan — POST/GET/DELETE all live-verified) with detail + delete.
 /// 2. Land-record downloads save to the phone (native save dialog) and tell
 ///    the user where — the old mobile downloadBytes() was a no-op stub.
-/// 3. Uploads are kept under the server 5 MB cap before leaving the app
-///    (images shrink; oversized PDFs are rejected with a clear message).
+/// 3. Uploads have NO client-side MB/GB limit (2026-12-21 user decision) —
+///    original bytes are sent as-is to the server.
 /// 4. Invite & Earn uses the server's real invited/joined model — no 7/12
 ///    verification fiction anywhere, share link rendered as a link.
 /// 5. Coins & Rewards shows real server data only — no tier block, no
@@ -274,19 +273,37 @@ void main() {
     });
   });
 
-  group('upload cap guard', () {
-    test('PDFs over the cap are flagged; images are not', () {
-      const sixMb = 6 * 1024 * 1024;
-      expect(isOversizedNonImage(sixMb, '712_record.pdf'), isTrue);
-      expect(isOversizedNonImage(sixMb, 'photo.jpg'), isFalse);
-      expect(isOversizedNonImage(1024, '712_record.pdf'), isFalse);
-    });
-
-    test('bytes under the cap pass through unchanged', () async {
-      final bytes = Uint8List.fromList(List<int>.generate(2048, (i) => i % 256));
-      final prepared = await prepareUploadBytes(bytes, 'photo.jpg');
-      expect(prepared.filename, 'photo.jpg');
-      expect(prepared.bytes.length, bytes.length);
+  group('upload size limit removed (2026-12-21)', () {
+    test('6 MB PDF uploads to vault with full original byte count (no client cap)', () async {
+      final sixMbBytes = List<int>.generate(6 * 1024 * 1024, (i) => i % 256);
+      var sentLen = 0;
+      final mock = MockClient((req) async {
+        expect(req.url.path, '/v1/vault/documents');
+        sentLen = req.bodyBytes.length;
+        return http.Response.bytes(
+          utf8.encode(jsonEncode({
+            'id': 'doc-big',
+            'title': '712_record.pdf',
+            'docType': '712',
+            'fileName': '712_record.pdf',
+            'sizeBytes': 6 * 1024 * 1024,
+          })),
+          201,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      const fakeAccess =
+          'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ0ZXN0LXVzZXIiLCJ0eXBlIjoiYWNjZXNzIiwiZXhwIjo0MDAwMDAwMDAwLCJpYXQiOjE3MDAwMDAwMDB9.testsig';
+      await http.runWithClient(() async {
+        SharedPreferences.setMockInitialValues({'agrovercity_access_token': fakeAccess});
+        final doc = await ApiService.uploadVaultDocument(
+          docType: '712',
+          fileName: '712_record.pdf',
+          fileBytes: sixMbBytes,
+        );
+        expect(doc.id, 'doc-big');
+        expect(sentLen, greaterThan(6 * 1024 * 1024));
+      }, () => mock);
     });
   });
 

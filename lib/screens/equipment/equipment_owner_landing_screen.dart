@@ -40,6 +40,7 @@ import '../vyapari/vyapari_landing_screen.dart';
 import '../woman_hub/woman_hub_landing_screen.dart';
 import 'equipment_dashboard_page.dart';
 import 'booking_requests_page.dart';
+import 'equipment_chat_page.dart';
 import 'equipment_schedule_page.dart';
 import 'my_equipment_page.dart';
 import 'progress_status_page.dart';
@@ -795,14 +796,14 @@ class _EquipmentOwnerLandingScreenState extends State<EquipmentOwnerLandingScree
               ),
               const SizedBox(width: 10),
               card(
-                iconData: Icons.build_rounded,
+                iconData: Icons.forum_rounded,
                 iconColor: const Color(0xFF4A148C),
                 bgColor: const Color(0xFFF3E5F5),
-                badgeText: 'Pro',
-                titleEn: 'Maintenance\n& TDS',
-                titleHi: 'रखरखाव\nव TDS',
-                titleMr: 'देखभाल\nव TDS',
-                onTap: () => _openPage(EquipmentDashboardPage(lang: _currentLanguage)),
+                badgeText: 'Chat',
+                titleEn: 'My\nChat',
+                titleHi: 'मेरी\nचैट',
+                titleMr: 'माझी\nचॅट',
+                onTap: () => _openPage(EquipmentChatPage(lang: _currentLanguage)),
               ),
             ],
           ),
@@ -1379,14 +1380,14 @@ class _EquipmentOwnerLandingScreenState extends State<EquipmentOwnerLandingScree
     );
   }
 
-  // See all → the 5 Equipment Owner services (farmer all-services sheet pattern)
+  // See all → the 5 canonical Equipment Owner surfaces + My Chat
   void _showAllServicesSheet() {
     final services = <(IconData, Color, String, String, void Function())>[
       (
         Icons.speed_rounded,
         _accent,
         _loc(en: 'Dashboard', hi: 'डैशबोर्ड', mr: 'डॅशबोर्ड'),
-        _loc(en: 'Fleet, income & upkeep', hi: 'फ़्लीट, आय व रखरखाव', mr: 'फ्लीट, उत्पन्न व देखभाल'),
+        _loc(en: 'Fleet, income & bookings', hi: 'फ़्लीट, आय व बुकिंग', mr: 'फ्लीट, उत्पन्न व बुकिंग'),
         () => _openPage(EquipmentDashboardPage(lang: _currentLanguage)),
       ),
       (
@@ -1414,8 +1415,15 @@ class _EquipmentOwnerLandingScreenState extends State<EquipmentOwnerLandingScree
         Icons.trending_up_rounded,
         const Color(0xFF4A148C),
         _loc(en: 'Progress Status', hi: 'प्रगति स्थिति', mr: 'प्रगती स्थिती'),
-        _loc(en: 'Job tracking & claims', hi: 'जॉब ट्रैकिंग व दावे', mr: 'जॉब ट्रॅकिंग व दावे'),
+        _loc(en: 'Job tracking & claims', hi: 'जॉब ट्रॅकिंग व दावे', mr: 'जॉब ट्रॅकिंग व दावे'),
         () => _openPage(EquipmentProgressStatusPage(lang: _currentLanguage)),
+      ),
+      (
+        Icons.forum_rounded,
+        _accent,
+        _loc(en: 'My Chat', hi: 'मेरी चैट', mr: 'माझी चॅट'),
+        _loc(en: 'Chat with farmers & renters', hi: 'किसानों और किरायेदारों से चैट', mr: 'शेतकरी व भाडेकरूंशी चॅट'),
+        () => _openPage(EquipmentChatPage(lang: _currentLanguage)),
       ),
     ];
     showModalBottomSheet(

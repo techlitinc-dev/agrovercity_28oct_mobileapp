@@ -169,7 +169,9 @@ class _TodayTabState extends State<_TodayTab> {
     }
     final results = await Future.wait([
       ApiService.getMilkToday(date: _isoDate(), shift: _shift),
-      ApiService.getMilkClients(),
+      // status=all: server default is active-only, which hid paused/inactive
+      // clients from the All/Paused/Deactivated filter pills (2026-12-21 fix).
+      ApiService.getMilkClients(status: 'all'),
     ]);
     if (!mounted) return;
     final today = results[0] as Map<String, dynamic>;
@@ -333,13 +335,14 @@ class _TodayTabState extends State<_TodayTab> {
     }
   }
 
-  /// 2026-12-19 status filter (All / Active / Paused / Deactivated).
+  /// 2026-12-19 status filter (All / Active / Paused / Deactivated); 2026-12-21
+  /// fix: deactivated clients carry server status 'inactive' (not 'deactivated').
   List<Map<String, dynamic>> get _visibleClients => _clients.where((c) {
         final s = _statuses[strOf(c, ['id', 'clientId'])] ?? 'active';
         return _statusFilter == 'all' ||
             (_statusFilter == 'active' && s == 'active') ||
             (_statusFilter == 'paused' && s == 'paused') ||
-            (_statusFilter == 'deactivated' && s == 'deactivated');
+            (_statusFilter == 'deactivated' && (s == 'inactive' || s == 'deactivated'));
       }).toList();
 
   bool _isActive(Map<String, dynamic> c) =>
@@ -388,7 +391,7 @@ class _TodayTabState extends State<_TodayTab> {
       await ApiService.bulkSaveMilkDeliveries(entries, date: _isoDate(), shift: _shift);
       if (mounted) {
         setState(() {
-          for (final c in _clients) {
+          for (final c in pending) {
             _saved.add(strOf(c, ['id', 'clientId']));
           }
         });
@@ -410,8 +413,12 @@ class _TodayTabState extends State<_TodayTab> {
 
   @override
   Widget build(BuildContext context) {
-    final savedCount = _saved.length;
-    final scheduled = _summary['requiredCount'] ?? _clients.length;
+    final activeClients = _clients.where(_isActive).toList();
+    final activeTotal = activeClients.length;
+    final savedCount = activeClients
+        .where((c) => _saved.contains(strOf(c, ['id', 'clientId'])))
+        .length;
+    final scheduled = _summary['requiredCount'] ?? activeTotal;
     final delivered = _summary['deliveredCount'] ?? savedCount;
     return _loading
         ? const Center(child: CircularProgressIndicator(color: _accent))
@@ -505,6 +512,7 @@ class _TodayTabState extends State<_TodayTab> {
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(
+                      key: const ValueKey('todayStatusFilter'),
                       children: [
                         for (final (key, labelEn, labelHi, labelMr) in [
                           ('all', 'All', 'सभी', 'सर्व'),
@@ -574,8 +582,8 @@ class _TodayTabState extends State<_TodayTab> {
                                 child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                             : const Icon(Icons.save_rounded, size: 18),
                         label: Text(
-                          trLang(_lang, 'Save Day → ($savedCount/${_clients.length})',
-                              'दिन सहेजें → ($savedCount/${_clients.length})', 'दिवस जतन करा → ($savedCount/${_clients.length})'),
+                          trLang(_lang, 'Save Day → ($savedCount/$activeTotal)',
+                              'दिन सहेजें → ($savedCount/$activeTotal)', 'दिवस जतन करा → ($savedCount/$activeTotal)'),
                           style: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w800),
                         ),
                       ),

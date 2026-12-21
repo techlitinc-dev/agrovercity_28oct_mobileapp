@@ -728,6 +728,67 @@ class ApiService {
     return null;
   }
 
+  /// Upload any course media file (video / audio / PDF / cover image) —
+  /// POST /v1/uploads (multipart field `files`, explicit MIME type). Sends
+  /// original bytes with no client-side size limit (2026-12-21 user decision).
+  /// Returns the absolute URL of the first uploaded file.
+  static Future<String> uploadCourseFile({
+    required List<int> bytes,
+    required String filename,
+    required String mimeType,
+  }) async {
+    final token = await ensureAuth();
+    try {
+      final request = http.MultipartRequest('POST', Uri.parse('$baseUrl/v1/uploads'));
+      request.headers['Authorization'] = 'Bearer $token';
+      request.files.add(
+        http.MultipartFile.fromBytes(
+          'files',
+          bytes,
+          filename: filename,
+          contentType: MediaType.parse(mimeType),
+        ),
+      );
+      final streamed =
+          await request.send().timeout(const Duration(seconds: 60));
+      final response = await http.Response.fromStream(streamed);
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final decoded = jsonDecode(response.body);
+        dynamic payload = decoded;
+        if (decoded is Map && decoded['data'] != null) payload = decoded['data'];
+        Map<String, dynamic>? firstMap;
+        if (payload is List && payload.isNotEmpty && payload.first is Map) {
+          firstMap = Map<String, dynamic>.from(payload.first as Map);
+        } else if (payload is Map) {
+          firstMap = Map<String, dynamic>.from(payload);
+        }
+        if (firstMap != null) {
+          final raw = firstMap['url'] ?? firstMap['fileUrl'] ?? firstMap['downloadUrl'] ?? firstMap['path'];
+          final url = raw?.toString() ?? '';
+          if (url.isNotEmpty) return absoluteMediaUrl(url);
+        }
+        throw ApiException('Upload succeeded but returned no URL');
+      }
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        throw UnauthorizedException();
+      }
+      String msg = 'File upload failed (${response.statusCode})';
+      try {
+        final err = jsonDecode(response.body);
+        if (err is Map && err['error'] is Map && err['error']['message'] != null) {
+          msg = err['error']['message'].toString();
+        }
+      } catch (_) {}
+      throw ApiException(msg);
+    } on UnauthorizedException {
+      rethrow;
+    } on ApiException {
+      rethrow;
+    } catch (e) {
+      throw ApiException('File upload failed: $e');
+    }
+  }
+
   /// Upload an image — POST /v1/uploads (multipart field `files`).
   /// Returns the absolute URL of the first uploaded file.
   /// Throws [UnauthorizedException] when the token is scoped out
@@ -5198,6 +5259,39 @@ class ApiService {
     }
   }
 
+  /// E56j. Paid-course "Contact Instructor to Enroll" unlock —
+  /// POST /v1/courses/{id}/contact-requests (`CourseContactRequestIn`:
+  /// `termsAccepted: true`, `termsVersion` (website uses `'2026-11-01'`), 4-digit
+  /// `mpin`). Server gates in order: published paid course (not own) → verified
+  /// learner KYC → verified instructor KYC → termsAccepted → MPIN. On success
+  /// (201/200) unlocks contact details and OPENS the chat room; response
+  /// carries `chatRoomId`, `instructorContact`, `request`, `status`.
+  static Future<Map<String, dynamic>> requestCourseContact(
+    String courseId, {
+    required String mpin,
+    String termsVersion = '2026-11-01',
+  }) async {
+    final d = await _sendJson('POST', '/v1/courses/$courseId/contact-requests', {
+      'termsAccepted': true,
+      'termsVersion': termsVersion,
+      'mpin': mpin,
+    });
+    return d is Map ? Map<String, dynamic>.from(d) : {};
+  }
+
+  /// E56k. Learner's own contact-request state — GET
+  /// `/v1/courses/{id}/contact-requests/mine` → `{request, status,
+  /// instructorContact, chatRoomId}`. Returns `{}` on network/server failure
+  /// so callers can fall back to opening the unlock dialog.
+  static Future<Map<String, dynamic>> getCourseContactRequestMine(String courseId) async {
+    try {
+      final d = await _sendJson('GET', '/v1/courses/$courseId/contact-requests/mine');
+      return d is Map ? Map<String, dynamic>.from(d) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
   /// E56f. Chat room info — GET /v1/chat/rooms/{id}
   static Future<Map<String, dynamic>> getChatRoom(String roomId) async {
     final d = await _getJson('/v1/chat/rooms/$roomId');
@@ -6310,9 +6404,10 @@ class ApiService {
 
   // ==========================================
   // EQUIPMENT OWNER MODULE (docs/08) — /v1/equipment/*
-  // Note: /owner/maintenance + /owner/analytics are 402 (free plan) —
-  // degrade. /v1/equipment/my-bookings is 403 for owners (renter-side) —
+  // Note: /v1/equipment/my-bookings is 403 for owners (renter-side) —
   // not used; owners read /owner/requests + /bookings/pending.
+  // Subscription/plan-gated analytics & maintenance calls removed
+  // (2026-12-21 user decision — no plan/upgrade linking in app).
   // ==========================================
 
   static const String _equipment = '/v1/equipment';
@@ -6327,26 +6422,6 @@ class ApiService {
       return d is Map ? Map<String, dynamic>.from(d) : {};
     } catch (_) {
       return {};
-    }
-  }
-
-  /// E2. Owner analytics — GET /v1/equipment/owner/analytics
-  /// (402 ENTITLEMENT_EXCEEDED on the free plan — degrades to {}).
-  static Future<Map<String, dynamic>> getEquipmentOwnerAnalytics() async {
-    try {
-      final d = await _sendJson('GET', '$_equipment/owner/analytics');
-      return d is Map ? Map<String, dynamic>.from(d) : {};
-    } catch (_) {
-      return {};
-    }
-  }
-
-  /// E3. Maintenance log — GET /v1/equipment/owner/maintenance (402-degraded).
-  static Future<List<Map<String, dynamic>>> getEquipmentOwnerMaintenance() async {
-    try {
-      return _listOf(await _sendJson('GET', '$_equipment/owner/maintenance'), ['data', 'items', 'entries']);
-    } catch (_) {
-      return [];
     }
   }
 
@@ -6398,14 +6473,52 @@ class ApiService {
     }
   }
 
-  static Future<void> approveEquipmentBooking(String bookingId) async =>
-      _sendJson('POST', '$_equipment/bookings/$bookingId/approve');
+  /// E9. Approve booking — POST /v1/equipment/bookings/{id}/approve
+  /// `AcceptBookingIn {termsAccepted, mpin?}`. Requires a still-pending
+  /// (`requested`) booking, direct-connect terms and the owner's MPIN when
+  /// set; returns the updated booking incl. `chatRoomId` & `farmerContact`.
+  static Future<Map<String, dynamic>> approveEquipmentBooking(
+    String bookingId, {
+    bool termsAccepted = true,
+    String? mpin,
+  }) async {
+    final d = await _sendJson('POST', '$_equipment/bookings/$bookingId/approve', {
+      'termsAccepted': termsAccepted,
+      if (mpin != null && mpin.trim().isNotEmpty) 'mpin': mpin.trim(),
+    });
+    return d is Map ? Map<String, dynamic>.from(d) : <String, dynamic>{};
+  }
 
   static Future<void> rejectEquipmentBooking(String bookingId, String reason) async =>
       _sendJson('POST', '$_equipment/bookings/$bookingId/reject', {'reason': reason});
 
-  static Future<void> counterEquipmentBooking(String bookingId, Map<String, dynamic> payload) async =>
-      _sendJson('POST', '$_equipment/bookings/$bookingId/counter', payload);
+  static Future<Map<String, dynamic>> counterEquipmentBooking(
+      String bookingId, Map<String, dynamic> payload) async {
+    final d = await _sendJson('POST', '$_equipment/bookings/$bookingId/counter', payload);
+    return d is Map ? Map<String, dynamic>.from(d) : <String, dynamic>{};
+  }
+
+  /// Farmer accepts the owner's counter rate — booking confirms at that rate.
+  static Future<Map<String, dynamic>> acceptEquipmentCounter(String bookingId) async {
+    final d = await _sendJson('POST', '$_equipment/bookings/$bookingId/counter/accept');
+    return d is Map ? Map<String, dynamic>.from(d) : <String, dynamic>{};
+  }
+
+  /// Farmer declines the counter-offer — booking closes and slot is released.
+  static Future<Map<String, dynamic>> declineEquipmentCounter(String bookingId) async {
+    final d = await _sendJson('POST', '$_equipment/bookings/$bookingId/counter/decline');
+    return d is Map ? Map<String, dynamic>.from(d) : <String, dynamic>{};
+  }
+
+  /// Raw `GET /v1/users/me` `hasMpin` flag (UserModel does not map it).
+  static Future<bool> getMyHasMpin() async {
+    try {
+      final d = await _sendJson('GET', '/v1/users/me');
+      return d is Map && d['hasMpin'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
 
   /// E12-E15. Progress status — execution GET|POST {jobStatus, notes?...},
   /// check-in {lat, lng}, invoice GET, contract/pdf GET; chat-room GET
@@ -6444,6 +6557,33 @@ class ApiService {
     } catch (_) {
       return {};
     }
+  }
+
+  /// Opens (or returns) the 1:1 chat room for an equipment booking:
+  /// tries GET `/equipment/bookings/{id}/chat-room` first, then falls back
+  /// to POST `/v1/chat/direct {bookingId}`. Throws ApiException on failure.
+  static Future<String> openEquipmentBookingChat(String bookingId) async {
+    final direct = await _sendJson('GET', '$_equipment/bookings/$bookingId/chat-room');
+    var roomId = '';
+    if (direct is Map) {
+      final m = Map<String, dynamic>.from(direct);
+      roomId = (m['chatRoomId'] ?? m['roomId'] ?? m['id'] ?? '').toString();
+      if (roomId.isEmpty && m['data'] is Map) {
+        final inner = Map<String, dynamic>.from(m['data'] as Map);
+        roomId = (inner['chatRoomId'] ?? inner['roomId'] ?? inner['id'] ?? '').toString();
+      }
+    }
+    if (roomId.isNotEmpty) return roomId;
+    final opened = await _sendJson('POST', '/v1/chat/direct', {'bookingId': bookingId});
+    if (opened is Map) {
+      final m = Map<String, dynamic>.from(opened);
+      roomId = (m['chatRoomId'] ?? m['roomId'] ?? m['id'] ?? '').toString();
+      if (roomId.isEmpty && m['data'] is Map) {
+        final inner = Map<String, dynamic>.from(m['data'] as Map);
+        roomId = (inner['chatRoomId'] ?? inner['roomId'] ?? inner['id'] ?? '').toString();
+      }
+    }
+    return roomId;
   }
 
   /// E16-E17. Damage claims — GET|POST /v1/equipment/owner/damage-claims,
@@ -6535,14 +6675,18 @@ class ApiService {
   static Future<void> saveMilkVendorProfile(Map<String, dynamic> payload) async =>
       _sendJson('PUT', '$_milk/profile', payload);
 
-  /// MV4-MV6. Clients — GET|POST /clients; GET|PATCH /clients/{id};
+  /// MV4-MV6. Clients — GET|POST /clients (server default status=active; pass
+  /// status: 'all' to include paused/inactive); GET|PATCH /clients/{id};
   /// pause / resume / deactivate; calendar GET .../calendar.
   static const String tagMilkClients = 'milk.clients';
 
-  static Future<List<Map<String, dynamic>>> getMilkClients() async {
+  static Future<List<Map<String, dynamic>>> getMilkClients({String status = 'active'}) async {
     try {
-      final rows =
-          _listOf(await _sendJson('GET', '$_milk/clients'), ['data', 'items', 'clients']);
+      final q = status == 'active' || status.isEmpty
+          ? ''
+          : '?status=${Uri.encodeQueryComponent(status)}';
+      final rows = _listOf(
+          await _sendJson('GET', '$_milk/clients$q'), ['data', 'items', 'clients']);
       _loadOk(tagMilkClients);
       return rows;
     } catch (e) {
@@ -6763,6 +6907,383 @@ class ApiService {
       _sendJson('POST', '$_milk/rates', payload);
 
   // ==========================================
+  // MILK SELLER DESK (MilkSellerDesk — /v1/milk-seller/*)
+  // Separate store from /v1/milk-vendor/* (mcl_ clients, mdlv_ deliveries,
+  // mbill_ bills). Used by Punch Sheet / Customer Passbook / Monthly Billing
+  // and Pay / Delivery Analytics. Not KYC-gated; statuses delivered|missed|
+  // holiday natively; deliveries upsert by client+date; client DELETE archives
+  // (no hard delete exists); bills have no delete/cancel API.
+  // ==========================================
+  static const String _milkSeller = '/v1/milk-seller';
+
+  static Future<List<Map<String, dynamic>>> getMilkSellerClients({
+    String status = 'active',
+  }) async {
+    try {
+      final q = status == 'active' || status.isEmpty
+          ? ''
+          : '?status=${Uri.encodeQueryComponent(status)}';
+      return _listOf(await _sendJson('GET', '$_milkSeller/clients$q'), [
+        'data',
+        'items',
+        'clients',
+      ]);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<Map<String, dynamic>> saveMilkSellerClient(
+    Map<String, dynamic> payload, {
+    String? clientId,
+  }) async {
+    final d = await _sendJson(
+      clientId == null ? 'POST' : 'PUT',
+      '$_milkSeller/clients${clientId != null ? '/$clientId' : ''}',
+      payload,
+    );
+    return d is Map ? Map<String, dynamic>.from(d) : <String, dynamic>{};
+  }
+
+  static Future<void> removeMilkSellerClient(String clientId) async =>
+      _sendJson('DELETE', '$_milkSeller/clients/$clientId');
+
+  static Future<Map<String, dynamic>> getMilkSellerClientCalendar(
+    String clientId,
+    String month,
+  ) async {
+    try {
+      final d = await _sendJson(
+        'GET',
+        '$_milkSeller/clients/$clientId/calendar?month=${Uri.encodeQueryComponent(month)}',
+      );
+      return d is Map ? Map<String, dynamic>.from(d) : <String, dynamic>{};
+    } catch (_) {
+      return <String, dynamic>{};
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> getMilkSellerDeliveries({
+    String? clientId,
+    String? status,
+    String? fromDate,
+    String? toDate,
+    bool throwOnError = false,
+  }) async {
+    try {
+      final q = <String>[];
+      if (clientId != null && clientId.isNotEmpty) {
+        q.add('clientId=${Uri.encodeQueryComponent(clientId)}');
+      }
+      if (status != null && status.isNotEmpty) {
+        q.add('status=${Uri.encodeQueryComponent(status)}');
+      }
+      if (fromDate != null && fromDate.isNotEmpty) {
+        q.add('fromDate=${Uri.encodeQueryComponent(fromDate)}');
+      }
+      if (toDate != null && toDate.isNotEmpty) {
+        q.add('toDate=${Uri.encodeQueryComponent(toDate)}');
+      }
+      final qs = q.isEmpty ? '' : '?${q.join('&')}';
+      return _listOf(await _sendJson('GET', '$_milkSeller/deliveries$qs'), [
+        'data',
+        'items',
+        'deliveries',
+      ]);
+    } catch (_) {
+      if (throwOnError) rethrow;
+      return [];
+    }
+  }
+
+  static Future<void> removeMilkSellerDelivery(String entryId) async =>
+      _sendJson('DELETE', '$_milkSeller/deliveries/$entryId');
+
+  static Future<Map<String, dynamic>> recordMilkSellerDelivery(
+    Map<String, dynamic> payload,
+  ) async {
+    final d = await _sendJson('POST', '$_milkSeller/deliveries', payload);
+    return d is Map ? Map<String, dynamic>.from(d) : <String, dynamic>{};
+  }
+
+  static Future<Map<String, dynamic>> bulkRecordMilkSellerDeliveries({
+    required String date,
+    required bool markUnlistedMissed,
+    required List<Map<String, dynamic>> entries,
+  }) async {
+    final d = await _sendJson('POST', '$_milkSeller/deliveries/bulk', {
+      'date': date,
+      'markUnlistedMissed': markUnlistedMissed,
+      'entries': entries,
+    });
+    return d is Map ? Map<String, dynamic>.from(d) : <String, dynamic>{};
+  }
+
+  static Future<List<Map<String, dynamic>>> getMilkSellerBills({
+    String? month,
+    String? clientId,
+  }) async {
+    try {
+      final q = <String>[];
+      if (month != null && month.isNotEmpty) {
+        q.add('month=${Uri.encodeQueryComponent(month)}');
+      }
+      if (clientId != null && clientId.isNotEmpty) {
+        q.add('clientId=${Uri.encodeQueryComponent(clientId)}');
+      }
+      final qs = q.isEmpty ? '' : '?${q.join('&')}';
+      return _listOf(await _sendJson('GET', '$_milkSeller/bills$qs'), [
+        'data',
+        'items',
+        'bills',
+      ]);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// Single milk-seller bill detail — GET /v1/milk-seller/bills/{id}
+  /// (route verified 2026-12-21; throws ApiException on error, handles direct
+  /// bill map or nested `bill`/`data` envelope).
+  static Future<Map<String, dynamic>> getMilkSellerBill(String billId) async {
+    final d = await _sendJson('GET', '$_milkSeller/bills/$billId');
+    if (d is Map) {
+      final m = Map<String, dynamic>.from(d);
+      for (final k in ['bill', 'data']) {
+        if (m[k] is Map) {
+          final inner = Map<String, dynamic>.from(m[k] as Map);
+          if (inner.containsKey('id') || inner.containsKey('summary') || inner.containsKey('lineItems')) {
+            return inner;
+          }
+        }
+      }
+      if (m.containsKey('id') || m.containsKey('summary') || m.containsKey('lineItems')) {
+        return m;
+      }
+      return <String, dynamic>{};
+    }
+    return <String, dynamic>{};
+  }
+
+  static Future<Map<String, dynamic>> generateMilkSellerBill(
+    Map<String, dynamic> payload,
+  ) async {
+    final d = await _sendJson('POST', '$_milkSeller/bills/generate', payload);
+    return d is Map ? Map<String, dynamic>.from(d) : <String, dynamic>{};
+  }
+
+  static Future<void> sendMilkSellerBill(String billId) async =>
+      _sendJson('POST', '$_milkSeller/bills/$billId/send');
+
+  static Future<void> recordMilkSellerBillPayment(
+    String billId,
+    Map<String, dynamic> payload,
+  ) async => _sendJson('POST', '$_milkSeller/bills/$billId/payments', payload);
+
+  /// Vendor bill public token link — POST /v1/milk-vendor/bills/{id}/share-link
+  /// (`milk-vendor` store, vendor KYC required; regenerates token server-side
+  /// and returns `{url}`). Returns `url` string or `''` when not present.
+  static String _milkStr(Map<String, dynamic> m, List<String> keys, [String fallback = '']) {
+    for (final k in keys) {
+      final v = m[k];
+      if (v != null && v.toString().isNotEmpty) return v.toString();
+    }
+    return fallback;
+  }
+
+  static num? _milkNum(Map<String, dynamic> m, List<String> keys) {
+    for (final k in keys) {
+      final v = m[k];
+      if (v is num) return v;
+      final p = num.tryParse('${v ?? ''}');
+      if (p != null) return p;
+    }
+    return null;
+  }
+
+  static Future<String> getMilkVendorBillShareLink(String billId) async {
+    final d = await _sendJson('POST', '$_milk/bills/$billId/share-link', <String, dynamic>{});
+    if (d is Map) {
+      final m = Map<String, dynamic>.from(d);
+      var url = _milkStr(m, ['url', 'link']);
+      if (url.isEmpty && m['data'] is Map) {
+        url = _milkStr(Map<String, dynamic>.from(m['data'] as Map), ['url', 'link']);
+      }
+      return url;
+    }
+    return '';
+  }
+
+  // Idempotent client bridge (Option A, user decision 2026-12-21): mirror
+  // existing `milk-vendor` clients (`mvc_`) into `milk-seller` clients (`mcl_`)
+  // so clients added in All Services Clients also appear in Punch Sheet,
+  // Monthly Billing, Bills & Payments, Passbook and Analytics.
+  // Only dedupes CONCURRENT calls (not results across loads), so later loads
+  // always re-verify server state. Never creates when source/target lists
+  // could not be read (strict GET aborts on error → no blind duplicates).
+  static Future<int>? _milkClientSyncInflight;
+
+  static Future<int> syncMilkVendorClientsToSeller() {
+    final inflight = _milkClientSyncInflight;
+    if (inflight != null) return inflight;
+    late final Future<int> fut;
+    fut = _runMilkClientSync().whenComplete(() {
+      if (identical(_milkClientSyncInflight, fut)) _milkClientSyncInflight = null;
+    });
+    _milkClientSyncInflight = fut;
+    return fut;
+  }
+
+  static String _milkSyncPhoneKey(String raw) {
+    final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length >= 10) return digits.substring(digits.length - 10);
+    return digits;
+  }
+
+  static Future<int> _runMilkClientSync() async {
+    try {
+      // Strict target fetch — abort on error so we never treat a failed load
+      // as an empty list and create duplicate clients.
+      final sellerRaw = await _sendJson('GET', '$_milkSeller/clients?status=all');
+      final sellerClients = _listOf(sellerRaw, ['data', 'items', 'clients']);
+
+      List<Map<String, dynamic>> vendorClients;
+      try {
+        final vRaw = await _sendJson('GET', '$_milk/clients?status=all');
+        vendorClients = _listOf(vRaw, ['data', 'items', 'clients']);
+      } catch (_) {
+        // KYC-gated / unavailable vendor store — nothing safe to mirror.
+        return 0;
+      }
+      if (vendorClients.isEmpty) return 0;
+
+      var rates = <Map<String, dynamic>>[];
+      try {
+        final rRaw = await _sendJson('GET', '$_milk/rates');
+        rates = _listOf(rRaw, ['data', 'items', 'rates']);
+      } catch (_) {
+        rates = [];
+      }
+
+      final tagRe = RegExp(r'\[src:([^\]]+)\]');
+      final linkedTags = <String>{};
+      final knownPhones = <String>{};
+      final knownNames = <String>{};
+      for (final s in sellerClients) {
+        final notes = _milkStr(s, ['notes']);
+        for (final m in tagRe.allMatches(notes)) {
+          final g = m.group(1);
+          if (g != null) linkedTags.add(g);
+        }
+        final ph = _milkSyncPhoneKey(_milkStr(s, ['phone']));
+        if (ph.isNotEmpty) knownPhones.add(ph);
+        final nm = _milkStr(s, ['name']).trim().toLowerCase();
+        if (nm.isNotEmpty) knownNames.add(nm);
+      }
+
+      num rateForVendorClient(Map<String, dynamic> vc, String vcId) {
+        final direct = _milkNum(vc, ['ratePerLiter']);
+        if (direct != null && direct > 0) return direct;
+        final prodId = _milkStr(vc, ['defaultProductId']);
+        num bestClientRate = 0;
+        num bestProdDefault = 0;
+        num anyDefault = 0;
+        for (final r in rates) {
+          final rPaisa = _milkNum(r, ['ratePaisaPerUnit']) ?? 0;
+          if (rPaisa <= 0) continue;
+          final cid = _milkStr(r, ['clientId']);
+          final pid = _milkStr(r, ['productId']);
+          if (cid == vcId && rPaisa / 100 > bestClientRate) {
+            bestClientRate = rPaisa / 100;
+          } else if (cid.isEmpty) {
+            if (prodId.isNotEmpty && pid == prodId && rPaisa / 100 > bestProdDefault) {
+              bestProdDefault = rPaisa / 100;
+            }
+            if (rPaisa / 100 > anyDefault) anyDefault = rPaisa / 100;
+          }
+        }
+        if (bestClientRate > 0) return bestClientRate;
+        if (bestProdDefault > 0) return bestProdDefault;
+        return anyDefault;
+      }
+
+      var created = 0;
+      for (final vc in vendorClients) {
+        final vcId = _milkStr(vc, ['id']);
+        final name = _milkStr(vc, ['name']).trim();
+        if (vcId.isEmpty || name.isEmpty) continue;
+        final phone = _milkStr(vc, ['whatsappNumber', 'phone']).trim();
+        final phKey = _milkSyncPhoneKey(phone);
+        final nameKey = name.toLowerCase();
+        if (linkedTags.contains(vcId)) continue;
+        if (phKey.isNotEmpty && knownPhones.contains(phKey)) continue;
+        if (nameKey.isNotEmpty && knownNames.contains(nameKey)) continue;
+
+        final rate = rateForVendorClient(vc, vcId);
+        if (rate <= 0) continue; // Never invent a customer rate.
+
+        final ml = _milkNum(vc, ['defaultQuantityMilliLitres']);
+        var qty = ml != null ? ml / 1000.0 : (_milkNum(vc, ['defaultQuantityLiters', 'defaultLiters']) ?? 1.0);
+        if (qty <= 0) qty = 1.0;
+        if (qty > 100) qty = 100.0;
+
+        final shift = _milkStr(vc, ['defaultShift'], 'morning').toLowerCase();
+        final slot = shift.contains('even') ? 'Evening' : 'Morning';
+        final rawMilk = _milkStr(vc, ['milkType'], 'Cow').toLowerCase();
+        final milkType = rawMilk.contains('buff') ? 'Buffalo' : (rawMilk.contains('mix') ? 'Mixed' : 'Cow');
+        var startDate = _milkStr(vc, ['scheduleStartDate']);
+        if (startDate.isEmpty) {
+          final createdAt = _milkStr(vc, ['createdAt']);
+          if (createdAt.length >= 10) startDate = createdAt.substring(0, 10);
+        }
+        final baseNote = _milkStr(vc, ['deliveryNotes', 'notes']).trim();
+        var notes = '${baseNote.isEmpty ? '' : '$baseNote '} [src:$vcId]'.trim();
+        if (notes.length > 480) notes = '${notes.substring(0, 465)}... [src:$vcId]';
+
+        final payload = <String, dynamic>{
+          'name': name,
+          'address': _milkStr(vc, ['address', 'area']),
+          'deliverySlot': slot,
+          'milkType': milkType,
+          'defaultQuantityLiters': double.parse(qty.toStringAsFixed(2)),
+          'ratePerLiter': double.parse(rate.toStringAsFixed(2)),
+          'notes': notes,
+          if (phone.isNotEmpty) 'phone': phone,
+          if (RegExp(r'^\d{4}-\d{2}-\d{2}').hasMatch(startDate)) 'startDate': startDate.substring(0, 10),
+        };
+
+        try {
+          final d = await _sendJson('POST', '$_milkSeller/clients', payload);
+          var newId = '';
+          if (d is Map) {
+            final m = Map<String, dynamic>.from(d);
+            newId = _milkStr(m, ['id', 'clientId']);
+            if (newId.isEmpty && m['data'] is Map) {
+              newId = _milkStr(Map<String, dynamic>.from(m['data'] as Map), ['id']);
+            }
+          }
+          final st = _milkStr(vc, ['status'], 'active').toLowerCase();
+          if (newId.isNotEmpty && st != 'active' && st.isNotEmpty) {
+            try {
+              await _sendJson('PUT', '$_milkSeller/clients/$newId', {'status': 'archived'});
+            } catch (_) {}
+          }
+          linkedTags.add(vcId);
+          if (phKey.isNotEmpty) knownPhones.add(phKey);
+          knownNames.add(nameKey);
+          created++;
+        } catch (_) {
+          // Per-client failure does not block remaining mirrors; next load retries.
+        }
+      }
+      return created;
+    } catch (_) {
+      // Target store read failed — never create blind duplicates.
+      return 0;
+    }
+  }
+
+  // ==========================================
   // GURUKUL INSTRUCTOR MODULE (docs/10) — /v1/teachers/* (+ /v1/courses/*
   // builder ops). All probed 200 on the dev instructor account.
   // ==========================================
@@ -6808,8 +7329,13 @@ class ApiService {
     return d is Map ? Map<String, dynamic>.from(d) : {};
   }
 
-  /// Publish lifecycle — PUT /v1/courses/{id} {status}. CourseStatus enum:
-  /// draft | pendingReview | published | unpublished | rejected | archived.
+  /// Status update — PUT /v1/courses/{id} {status}. Verified live 2026-12-21:
+  /// teacher `status: 'published'` is silently ignored (stays `pendingReview`)
+  /// and `archived` resets to `pendingReview`; `draft`, `pendingReview` and
+  /// `unpublished` stick. Publishing requires admin review
+  /// (`POST /v1/admin/courses/{id}/review` `{action: 'publish'}` — the Approve
+  /// button on admin panel 65.20.92.22:5272). Always re-read `getCourseById`
+  /// to learn the real resulting status.
   static Future<void> setCourseStatus(String courseId, String status) async =>
       _sendJson('PUT', '/v1/courses/$courseId', {'status': status});
 
@@ -6821,6 +7347,49 @@ class ApiService {
 
   static Future<void> duplicateCourse(String courseId) async =>
       _sendJson('POST', '/v1/courses/$courseId/duplicate');
+
+  /// Single course record — GET /v1/courses/{id}. Carries the real `modules`
+  /// list with nested `lessons` (verified live 2026-12-21: `/curriculum` does
+  /// NOT contain `modules`).
+  static Future<Map<String, dynamic>> getCourseById(String courseId) async {
+    final d = await _sendJson('GET', '/v1/courses/$courseId');
+    return d is Map ? Map<String, dynamic>.from(d) : {};
+  }
+
+  /// Learner-facing course certificate record — GET /v1/courses/{id}/certificate.
+  static Future<Map<String, dynamic>> getCourseCertificateInfo(String courseId) async {
+    final d = await _sendJson('GET', '/v1/courses/$courseId/certificate');
+    return d is Map ? Map<String, dynamic>.from(d) : {};
+  }
+
+  /// Course player payload — GET /v1/courses/{id}/learn (course + sorted
+  /// `modules[].lessons[]` + `userProgress {completedLessonIds,
+  /// progressPercent, certificateId}`).
+  static Future<Map<String, dynamic>> getCourseLearning(String courseId) async {
+    final d = await _sendJson('GET', '/v1/courses/$courseId/learn');
+    return d is Map ? Map<String, dynamic>.from(d) : {};
+  }
+
+  /// Enrolled learner's per-course progress — GET /v1/courses/{id}/progress
+  /// (completed vs total lessons, modules remaining, percent, certificateId).
+  static Future<Map<String, dynamic>> getCourseProgress(String courseId) async {
+    final d = await _sendJson('GET', '/v1/courses/$courseId/progress');
+    return d is Map ? Map<String, dynamic>.from(d) : {};
+  }
+
+  /// Mark a lesson complete / incomplete — POST
+  /// /v1/courses/{id}/lessons/{lessonId}/progress `LessonProgressIn
+  /// {completed}`. Returns updated `{completedLessonIds, progressPercent,
+  /// certificateId?}`.
+  static Future<Map<String, dynamic>> updateCourseLessonProgress(
+    String courseId,
+    String lessonId, {
+    required bool completed,
+  }) async {
+    final d = await _sendJson(
+        'POST', '/v1/courses/$courseId/lessons/$lessonId/progress', {'completed': completed});
+    return d is Map ? Map<String, dynamic>.from(d) : {};
+  }
 
   /// I4. Curriculum — GET .../curriculum; modules POST / PUT|DELETE
   /// .../modules[/{module_id}].
@@ -6856,6 +7425,44 @@ class ApiService {
           {Map<String, dynamic>? payload}) async =>
       _sendJson('POST', '$_teachers/enquiries/$enquiryId/$action', payload ?? {});
 
+  /// I5b. Paid-course learner contact requests (website EnrollmentRequestsPage
+  /// — NOT `/teachers/enquiries`): GET `/v1/instructor/enrollment-requests`
+  /// → `{data: [...], total, pendingCount}`. Rows carry `requestId`, `courseId`,
+  /// `courseTitle`, `learnerName`, `learnerIdentityVerified`, `learnerContact`
+  /// (`phone`/`whatsapp`), `priceRupees`, `currency`, `requestedAt`,
+  /// `accessStatus` (`none`/`accessGranted`/`accessRevoked`), `requestStatus`
+  /// (`contacted`/`dismissed`). Throws ApiException on failure (no auth-swallow).
+  static Future<Map<String, dynamic>> getInstructorEnrollmentRequestsData() async {
+    final d = await _sendJson('GET', '/v1/instructor/enrollment-requests');
+    return d is Map ? Map<String, dynamic>.from(d) : {'data': const []};
+  }
+
+  /// Grant manual off-platform course access — POST
+  /// `/v1/instructor/enrollment-requests/{requestId}/grant`
+  /// (`GrantCourseAccessIn`: `paymentReceivedAck` required by server semantics,
+  /// optional `externalPaymentRef` ≤120, `instructorNote` ≤500). Returns map
+  /// with `alreadyGranted` etc.
+  static Future<Map<String, dynamic>> grantEnrollmentRequest(
+    String requestId, {
+    bool paymentReceivedAck = true,
+    String externalPaymentRef = '',
+    String instructorNote = '',
+  }) async {
+    final body = <String, dynamic>{'paymentReceivedAck': paymentReceivedAck};
+    if (externalPaymentRef.trim().isNotEmpty) {
+      body['externalPaymentRef'] = externalPaymentRef.trim();
+    }
+    if (instructorNote.trim().isNotEmpty) body['instructorNote'] = instructorNote.trim();
+    final d = await _sendJson(
+        'POST', '/v1/instructor/enrollment-requests/$requestId/grant', body);
+    return d is Map ? Map<String, dynamic>.from(d) : {};
+  }
+
+  /// Dismiss a contacted (not-yet-granted) enrollment request — POST
+  /// `/v1/instructor/enrollment-requests/{requestId}/dismiss` (keeps history/chat).
+  static Future<void> dismissEnrollmentRequest(String requestId) async =>
+      _sendJson('POST', '/v1/instructor/enrollment-requests/$requestId/dismiss');
+
   /// I6. Students roster — GET /v1/teachers/students; per-course students
   /// GET /v1/teachers/courses/{id}/students; certificate issue POST
   /// .../students/{student_id}/certificate.
@@ -6875,8 +7482,18 @@ class ApiService {
     }
   }
 
-  static Future<void> issueStudentCertificate(String courseId, String studentId) async =>
-      _sendJson('POST', '$_teachers/courses/$courseId/students/$studentId/certificate');
+  static Future<Map<String, dynamic>> issueStudentCertificate(
+    String courseId,
+    String studentId, {
+    String? customNote,
+  }) async {
+    final payload = <String, dynamic>{
+      if (customNote != null && customNote.trim().isNotEmpty) 'customNote': customNote.trim(),
+    };
+    final d = await _sendJson(
+        'POST', '$_teachers/courses/$courseId/students/$studentId/certificate', payload);
+    return d is Map ? Map<String, dynamic>.from(d) : {};
+  }
 
   /// I7. Questions (Batches & Questions desk) — GET|POST
   /// /v1/courses/{id}/questions; answer POST .../questions/{qid}/answers.
@@ -6969,15 +7586,26 @@ class ApiService {
   static Future<void> saveTeacherProfile(Map<String, dynamic> payload) async =>
       _sendJson('PUT', '$_teachers/me', payload);
 
-  /// I12. Certificates — GET /v1/teachers/certificates/verify/{id};
-  /// revoke POST /v1/teachers/certificates/{id}/revoke.
+  /// I12. Certificates — GET /v1/teachers/certificates/verify/{id} (returns
+  /// `isValid`, `certificateId`, `recipientName`, `courseTitle`, `issuedAt`,
+  /// `credential`, `revoked`); co-branded download JSON payload GET
+  /// .../{id}/download; revoke POST .../{id}/revoke with `{reason}` (3..500 chars
+  /// required by `CertificateRevokeIn` — omitting it fails 422).
   static Future<Map<String, dynamic>> verifyTeacherCertificate(String certificateId) async {
     final d = await _sendJson('GET', '$_teachers/certificates/verify/$certificateId');
     return d is Map ? Map<String, dynamic>.from(d) : {};
   }
 
-  static Future<void> revokeTeacherCertificate(String certificateId) async =>
-      _sendJson('POST', '$_teachers/certificates/$certificateId/revoke');
+  static Future<Map<String, dynamic>> downloadTeacherCertificate(String certificateId) async {
+    final d = await _sendJson('GET', '$_teachers/certificates/$certificateId/download');
+    return d is Map ? Map<String, dynamic>.from(d) : {};
+  }
+
+  static Future<void> revokeTeacherCertificate(
+    String certificateId, {
+    String reason = 'Revoked by instructor',
+  }) async =>
+      _sendJson('POST', '$_teachers/certificates/$certificateId/revoke', {'reason': reason});
 
   // ==========================================
   // AGRI MARKET SELLER MODULE (docs/04) — /v1/agri-market-seller/*

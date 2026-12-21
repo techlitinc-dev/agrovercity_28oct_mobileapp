@@ -8,7 +8,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
-import '../../utils/upload_guard.dart';
 import '../farmer/farmer_page_common.dart';
 import '../../widgets/media_picker_sheet.dart';
 
@@ -455,17 +454,8 @@ class _AdsPromotionsPageState extends State<AdsPromotionsPage> {
         final picked = await pickImageWithSource(context, lang: widget.lang, imageQuality: 82);
         if (picked == null) return;
         setDlg(() => uploading = true);
-        var bytes = await picked.readAsBytes();
-        // Server upload cap is 5 MB — re-encode if the compressed photo is
-        // still oversized (large PNG screenshots etc.).
-        final prepared = await prepareUploadBytes(bytes, picked.name);
-        bytes = prepared.bytes;
-        if (bytes.length > uploadCapBytes) {
-          throw ApiException(trLang(widget.lang, 'Image is over 5 MB even after compressing — pick a smaller photo.',
-              'इमेज संपीड़न के बाद भी 5 MB से बड़ी है — छोटी फोटो चुनें।',
-              'प्रतिमा कॉम्प्रेसनंतरही 5 MB पेक्षा मोठी आहे — छोटी फोटो निवडा.'));
-        }
-        final url = await ApiService.uploadAvatarImage(bytes: bytes, filename: prepared.filename);
+        final bytes = await picked.readAsBytes();
+        final url = await ApiService.uploadAvatarImage(bytes: bytes, filename: picked.name);
         uploadedBannerUrl = url;
         bannerCtrl.text = url;
         setDlg(() => uploading = false);

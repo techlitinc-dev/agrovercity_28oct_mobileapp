@@ -1,12 +1,20 @@
 // ==========================================================================
 // EQUIPMENT OWNER PAGE (docs/08) — Equipment Schedule
-// Web parity: /equipment/availability — availability calendar per machine:
-// slot day chips (green booked / grey open). API: GET /v1/equipment/{id}/slots
-// (reuses the farmer module's getEquipmentSlots) + fleet picker (E4, E7).
+// Web parity: /equipment/availability — machine picker + 7-day strip of slot
+// windows (GET /v1/equipment/{id}/slots?date=YYYY-MM-DD; available = green,
+// pending = amber Requested, booked = sky Accepted).
+// 2026-12-21 (user request): manual date & time scheduling — "Set
+// Availability" lets the owner pick a date range + start/end time and save
+// an Available batch (machine `slotTemplate` via PUT /v1/equipment/{id}),
+// an Unavailable / blocked batch (`blockedDates` via PUT
+// /v1/equipment/{id}/pricing-rules), or Pause / Resume the listing.
+// Saved custom windows and blocked ranges are shown alongside live server
+// slot statuses (never fabricated bookings).
 // ==========================================================================
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+
 import '../../services/api_service.dart';
 import '../farmer/farmer_page_common.dart';
 
@@ -20,47 +28,161 @@ class EquipmentSchedulePage extends StatefulWidget {
   State<EquipmentSchedulePage> createState() => _EquipmentSchedulePageState();
 }
 
+class _DaySchedule {
+  final String date;
+  final List<Map<String, dynamic>> serverSlots;
+  final List<Map<String, dynamic>> customWindows;
+  final List<Map<String, dynamic>> blockedRanges;
+  const _DaySchedule({
+    required this.date,
+    required this.serverSlots,
+    required this.customWindows,
+    required this.blockedRanges,
+  });
+}
+
 class _EquipmentSchedulePageState extends State<EquipmentSchedulePage> {
   static const Color _accent = Color(0xFF7B1FA2);
 
   bool _loading = true;
   List<Map<String, dynamic>> _fleet = [];
-  List<Map<String, dynamic>> _slots = [];
+  Map<String, dynamic>? _machine;
+  List<_DaySchedule> _days = [];
   String? _selectedId;
-  String _selectedName = '';
+  String? _loadError;
 
   @override
   void initState() {
     super.initState();
     _selectedId = widget.machineId;
-    _selectedName = widget.machineName ?? '';
     _load();
   }
 
+  String _iso(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  String _dayLabel(String iso) {
+    final d = DateTime.tryParse(iso);
+    if (d == null) return iso;
+    const wd = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const mo = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return '${wd[d.weekday - 1]}, ${d.day} ${mo[d.month - 1]}';
+  }
+
   Future<void> _load() async {
-    setState(() => _loading = true);
+    if (mounted) setState(() => _loading = true);
     final fleet = await ApiService.getEquipmentFleet();
     if (!mounted) return;
-    var id = _selectedId;
-    if (id == null && fleet.isNotEmpty) {
-      id = strOf(fleet.first, ['id', 'equipmentId']);
-      _selectedName = strOf(fleet.first, ['name', 'model'], '—');
+    Map<String, dynamic>? machine;
+    for (final m in fleet) {
+      if (strOf(m, ['id', 'equipmentId']) == _selectedId) {
+        machine = m;
+        break;
+      }
     }
-    List<Map<String, dynamic>> slots = [];
-    if (id != null && id.isNotEmpty) {
-      slots = await ApiService.getEquipmentSlots(id);
+    machine ??= fleet.isNotEmpty ? fleet.first : null;
+    final id = machine != null ? strOf(machine, ['id', 'equipmentId']) : '';
+    final now = DateTime.now();
+    final dates = [for (var i = 0; i < 7; i++) _iso(now.add(Duration(days: i)))];
+    final days = <_DaySchedule>[];
+    if (id.isNotEmpty && machine != null) {
+      final slotsByDay = await Future.wait([
+        for (final d in dates) ApiService.getEquipmentSlots(id, date: d),
+      ]);
+      for (var i = 0; i < dates.length; i++) {
+        days.add(_buildDay(machine, dates[i], slotsByDay[i]));
+      }
     }
     if (!mounted) return;
     setState(() {
       _fleet = fleet;
-      _selectedId = id;
-      _slots = slots;
+      _machine = machine;
+      _selectedId = id.isEmpty ? null : id;
+      _days = days;
+      _loadError = ApiService.lastLoadError(ApiService.tagEquipmentList);
       _loading = false;
     });
   }
 
+  _DaySchedule _buildDay(Map<String, dynamic> machine, String iso, List<Map<String, dynamic>> serverSlots) {
+    final custom = <Map<String, dynamic>>[];
+    final blocked = <Map<String, dynamic>>[];
+    if (machine['slotTemplate'] is List) {
+      for (final raw in (machine['slotTemplate'] as List).whereType<Map>()) {
+        final m = Map<String, dynamic>.from(raw);
+        final d = strOf(m, ['date']);
+        if (d == iso) custom.add(m);
+      }
+    }
+    final pricing = machine['pricing'] is Map ? Map<String, dynamic>.from(machine['pricing'] as Map) : <String, dynamic>{};
+    final blockedRaw = machine['blockedDates'] is List ? machine['blockedDates'] : pricing['blockedDates'];
+    if (blockedRaw is List) {
+      for (final raw in blockedRaw) {
+        if (raw is String) {
+          if (raw == iso) blocked.add({'date': iso});
+        } else if (raw is Map) {
+          final m = Map<String, dynamic>.from(raw);
+          final from = strOf(m, ['fromDate', 'date', 'startDate']);
+          final to = strOf(m, ['toDate', 'endDate']).isEmpty ? from : strOf(m, ['toDate', 'endDate']);
+          if (from.isNotEmpty && iso.compareTo(from) >= 0 && iso.compareTo(to) <= 0) {
+            blocked.add(m);
+          }
+        }
+      }
+    }
+    return _DaySchedule(date: iso, serverSlots: serverSlots, customWindows: custom, blockedRanges: blocked);
+  }
+
+  Future<void> _pickCustomDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: now,
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 90)),
+    );
+    if (picked == null || !mounted) return;
+    final id = _selectedId;
+    if (id == null || _machine == null) return;
+    final dates = [for (var i = 0; i < 7; i++) _iso(picked.add(Duration(days: i)))];
+    setState(() => _loading = true);
+    final slotsByDay = await Future.wait([
+      for (final d in dates) ApiService.getEquipmentSlots(id, date: d),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _days = [
+        for (var i = 0; i < dates.length; i++) _buildDay(_machine!, dates[i], slotsByDay[i]),
+      ];
+      _loading = false;
+    });
+  }
+
+  Future<void> _openBatchEditor() async {
+    final m = _machine;
+    if (m == null) return;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => _AvailabilityBatchDialog(
+        lang: widget.lang,
+        machine: m,
+        initialDate: _days.isNotEmpty ? _days.first.date : _iso(DateTime.now()),
+      ),
+    );
+    if (saved == true && mounted) {
+      farmerToast(
+        context,
+        trLang(widget.lang, 'Availability saved.', 'उपलब्धता सहेजी गई।', 'उपलब्धता जतवली.'),
+        _accent,
+      );
+      await _load();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final m = _machine;
+    final active = m != null && m['active'] != false && m['isActive'] != false;
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       body: Column(
@@ -70,67 +192,225 @@ class _EquipmentSchedulePageState extends State<EquipmentSchedulePage> {
             child: RefreshIndicator(
               onRefresh: _load,
               color: _accent,
-              child: SingleChildScrollView(
+              child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-                child: _loading
-                    ? const Padding(
-                        padding: EdgeInsets.only(top: 60),
-                        child: Center(child: CircularProgressIndicator(color: _accent)),
-                      )
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (_fleet.isNotEmpty)
-                            farmerCard(
-                              child: DropdownButtonFormField<String>(
-                                initialValue: _selectedId,
-                                decoration: farmerInputDeco(
-                                  trLang(widget.lang, 'Machine', 'मशीन', 'यंत्र'),
-                                ),
-                                items: [
-                                  for (final m in _fleet)
-                                    DropdownMenuItem(
-                                      value: strOf(m, ['id', 'equipmentId']),
-                                      child: Text(strOf(m, ['name', 'model'], '—'),
-                                          style: GoogleFonts.inter(fontSize: 12)),
-                                    ),
-                                ],
-                                onChanged: (v) async {
-                                  if (v == null) return;
-                                  setState(() => _selectedId = v);
-                                  await _load();
-                                },
-                              ),
-                            ),
-                          if (_selectedName.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: Text(
-                                '${trLang(widget.lang, 'Schedule for', 'अनुसूची:', 'वेळापत्रक:')} $_selectedName',
-                                style: GoogleFonts.inter(
-                                    fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF334155)),
-                              ),
-                            ),
-                          if (_slots.isEmpty)
-                            farmerEmptyState(
-                              Icons.calendar_month_outlined,
-                              trLang(widget.lang, 'No slots defined', 'कोई स्लॉट नहीं', 'कोणतेही स्लॉट नाही'),
-                              trLang(
-                                widget.lang,
-                                'Booked and open slots for the selected machine appear here.',
-                                'चयनित मशीन के स्लॉट यहाँ दिखेंगे।',
-                                'निवडलेल्या यंत्राचे स्लॉट येथे दिसतील.',
-                              ),
-                              _accent,
-                            )
-                          else
-                            for (final s in _slots) _buildSlotCard(s),
-                        ],
+                children: [
+                  if (_loading)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 60),
+                      child: Center(child: CircularProgressIndicator(color: _accent)),
+                    )
+                  else if (_fleet.isEmpty)
+                    farmerEmptyState(
+                      Icons.agriculture_outlined,
+                      trLang(widget.lang, 'No equipment yet', 'अभी कोई उपकरण नहीं', 'अजून यंत्र नाही'),
+                      trLang(widget.lang, 'Add equipment under My Equipment to set its availability.',
+                          'उपलब्धता तय करने के लिए My Equipment में उपकरण जोड़ें।',
+                          'उपलब्धता ठरवण्यासाठी My Equipment मध्ये यंत्र जोडा.'),
+                      _accent,
+                    )
+                  else ...[
+                    if (_loadError != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(_loadError!, style: GoogleFonts.inter(fontSize: 11, color: Colors.red.shade700)),
                       ),
+                    farmerCard(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: _selectedId,
+                        isExpanded: true,
+                        decoration: farmerInputDeco(trLang(widget.lang, 'Machine', 'मशीन', 'यंत्र')),
+                        items: [
+                          for (final f in _fleet)
+                            DropdownMenuItem(
+                              value: strOf(f, ['id', 'equipmentId']),
+                              child: Text(strOf(f, ['name', 'model'], '—'),
+                                  style: GoogleFonts.inter(fontSize: 12)),
+                            ),
+                        ],
+                        onChanged: (v) async {
+                          if (v == null) return;
+                          _selectedId = v;
+                          await _load();
+                        },
+                      ),
+                    ),
+                    if (m != null) ...[
+                      const SizedBox(height: 10),
+                      farmerCard(
+                        borderColor: _accent.withValues(alpha: 0.25),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    strOf(m, ['name', 'model'], '—'),
+                                    style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w800, color: const Color(0xFF1E293B)),
+                                  ),
+                                ),
+                                farmerStatusChip(
+                                  active
+                                      ? trLang(widget.lang, 'Active', 'सक्रिय', 'सक्रिय')
+                                      : trLang(widget.lang, 'Inactive', 'निष्क्रिय', 'निष्क्रिय'),
+                                  active ? const Color(0xFF047857) : const Color(0xFF64748B),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              [
+                                strOf(m, ['type']),
+                                '₹${(numOf(m, ['hourlyRate']) ?? 0).round()}/${strOf(m, ['pricingUnit']) == 'perDay' ? 'day' : strOf(m, ['pricingUnit']) == 'perAcre' ? 'acre' : 'hr'}',
+                                if (strOf(m, ['location']).isNotEmpty) strOf(m, ['location']),
+                              ].join(' · '),
+                              style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: SizedBox(
+                                    height: 42,
+                                    child: ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: _accent,
+                                        foregroundColor: Colors.white,
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                      ),
+                                      onPressed: _openBatchEditor,
+                                      icon: const Icon(Icons.edit_calendar_rounded, size: 16),
+                                      label: Text(
+                                        trLang(widget.lang, 'Set Availability', 'उपलब्धता तय करें', 'उपलब्धता ठरवा'),
+                                        style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                SizedBox(
+                                  height: 42,
+                                  child: OutlinedButton(
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: const Color(0xFF475569),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                    ),
+                                    onPressed: _pickCustomDate,
+                                    child: Text(trLang(widget.lang, 'Pick date', 'तारीख चुनें', 'तारीख निवडा'),
+                                        style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      for (final d in _days) _buildDayCard(d, active),
+                    ],
+                  ],
+                ],
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDayCard(_DaySchedule d, bool machineActive) {
+    final hasContent = d.serverSlots.isNotEmpty || d.customWindows.isNotEmpty || d.blockedRanges.isNotEmpty;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: farmerCard(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(_dayLabel(d.date),
+                style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w800, color: const Color(0xFF1E293B))),
+            const SizedBox(height: 6),
+            if (!hasContent)
+              Text(
+                machineActive
+                    ? trLang(widget.lang, 'No windows published.', 'कोई समय सीमा प्रकाशित नहीं।', 'कोणतीही वेळ खिडकी प्रकाशित नाही.')
+                    : trLang(widget.lang, 'Machine inactive — not bookable.', 'मशीन निष्क्रिय — बुकिंग उपलब्ध नहीं।', 'यंत्र निष्क्रिय — बुकिंग उपलब्ध नाही.'),
+                style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF94A3B8)),
+              ),
+            for (final b in d.blockedRanges) _slotChip(
+              label: [
+                trLang(widget.lang, 'Unavailable', 'अनुपलब्ध', 'अनुपलब्ध'),
+                if (strOf(b, ['startTime']).isNotEmpty)
+                  '${strOf(b, ['startTime'])} – ${strOf(b, ['endTime'])}',
+                if (strOf(b, ['reason']).isNotEmpty) strOf(b, ['reason']),
+              ].join(' · '),
+              status: 'blocked',
+            ),
+            for (final c in d.customWindows) _slotChip(
+              label: [
+                strOf(c, ['slotName'], '${strOf(c, ['startTime'])} – ${strOf(c, ['endTime'])}'),
+                trLang(widget.lang, 'Available', 'उपलब्ध', 'उपलब्ध'),
+              ].join(' · '),
+              status: 'available',
+            ),
+            for (final s in d.serverSlots) _slotChip(
+              label: [
+                strOf(s, ['slotName', 'label', 'name'],
+                    '${strOf(s, ['fromTime', 'startTime'])} – ${strOf(s, ['toTime', 'endTime'])}'),
+                if (numOf(s, ['priceRupees']) != null) '₹${numOf(s, ['priceRupees'])!.round()}',
+              ].join(' · '),
+              status: strOf(s, ['status'], s['booked'] == true ? 'booked' : 'available').toLowerCase(),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _slotChip({required String label, required String status}) {
+    final (bg, fg, border, text) = switch (status) {
+      'available' || 'open' => (
+          const Color(0xFFECFDF5),
+          const Color(0xFF047857),
+          const Color(0xFFA7F3D0),
+          trLang(widget.lang, 'Available', 'उपलब्ध', 'उपलब्ध'),
+        ),
+      'booked' || 'accepted' || 'approved' => (
+          const Color(0xFFF0F9FF),
+          const Color(0xFF0369A1),
+          const Color(0xFFBAE6FD),
+          trLang(widget.lang, 'Accepted', 'स्वीकृत', 'स्वीकृत'),
+        ),
+      'pending' || 'requested' || 'countered' => (
+          const Color(0xFFFFFBEB),
+          const Color(0xFFB45309),
+          const Color(0xFFFDE68A),
+          trLang(widget.lang, 'Requested', 'अनुरोधित', 'विनंती'),
+        ),
+      _ => (
+          const Color(0xFFF8FAFC),
+          const Color(0xFF64748B),
+          const Color(0xFFE2E8F0),
+          trLang(widget.lang, 'Unavailable', 'अनुपलब्ध', 'अनुपलब्ध'),
+        ),
+    };
+    return Container(
+      margin: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: border),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(label,
+                style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: fg)),
+          ),
+          Text(text, style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w800, color: fg)),
         ],
       ),
     );
@@ -177,35 +457,17 @@ class _EquipmentSchedulePageState extends State<EquipmentSchedulePage> {
                     ),
                     Text(
                       trLang(widget.lang, 'Availability calendar', 'उपलब्धता कैलेंडर', 'उपलब्धता दिनदर्शिका'),
-                      style: GoogleFonts.inter(
-                          fontSize: 11, color: Colors.white.withValues(alpha: 0.85)),
+                      style: GoogleFonts.inter(fontSize: 11, color: Colors.white.withValues(alpha: 0.85)),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: const BoxDecoration(color: Color(0xFF00E676), shape: BoxShape.circle),
-                    ),
-                    const SizedBox(width: 4),
-                    Text('Live',
-                        style: GoogleFonts.inter(
-                            fontSize: 9.5, fontWeight: FontWeight.bold, color: Colors.white)),
-                  ],
-                ),
+              IconButton(
+                tooltip: trLang(widget.lang, 'Refresh', 'रीफ्रेश', 'रिफ्रेश'),
+                onPressed: _load,
+                icon: const Icon(Icons.refresh_rounded, color: Colors.white, size: 20),
               ),
             ],
           ),
@@ -213,61 +475,353 @@ class _EquipmentSchedulePageState extends State<EquipmentSchedulePage> {
       ),
     );
   }
+}
 
-  Widget _buildSlotCard(Map<String, dynamic> s) {
-    final date = strOf(s, ['date', 'day', 'slotDate'], '—');
-    final from = strOf(s, ['fromTime', 'startTime', 'from']);
-    final to = strOf(s, ['toTime', 'endTime', 'to']);
-    final booked = s['booked'] == true || s['isBooked'] == true ||
-        strOf(s, ['status']).toLowerCase() == 'booked';
-    final bookedBy = strOf(s, ['bookedBy', 'farmerName', 'customerName']);
+class _AvailabilityBatchDialog extends StatefulWidget {
+  final String lang;
+  final Map<String, dynamic> machine;
+  final String initialDate;
 
-    return farmerCard(
-      borderColor: booked ? const Color(0xFFA5D6A7) : const Color(0xFFE2E8F0),
-      child: Row(
-        children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: booked ? const Color(0xFFE8F5E9) : const Color(0xFFF3E5F5),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(
-              booked ? Icons.lock_clock_rounded : Icons.event_available_rounded,
-              color: booked ? const Color(0xFF2E7D32) : _accent,
-              size: 18,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(date,
-                    style: GoogleFonts.inter(
-                        fontSize: 12.5, fontWeight: FontWeight.w700, color: const Color(0xFF1E293B))),
-                if (from.isNotEmpty || to.isNotEmpty)
-                  Text(
-                    [from, to].where((e) => e.isNotEmpty).join(' – '),
-                    style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF64748B)),
-                  ),
-                if (bookedBy.isNotEmpty)
-                  Text(bookedBy,
-                      style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF94A3B8)),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis),
-              ],
-            ),
-          ),
-          farmerStatusChip(
-            booked
-                ? trLang(widget.lang, 'Booked', 'बुक्ड', 'बुक्ड')
-                : trLang(widget.lang, 'Open', 'खाली', 'मोकळे'),
-            booked ? const Color(0xFF047857) : const Color(0xFF64748B),
-          ),
-        ],
+  const _AvailabilityBatchDialog({
+    required this.lang,
+    required this.machine,
+    required this.initialDate,
+  });
+
+  @override
+  State<_AvailabilityBatchDialog> createState() => _AvailabilityBatchDialogState();
+}
+
+class _AvailabilityBatchDialogState extends State<_AvailabilityBatchDialog> {
+  static const Color _accent = Color(0xFF7B1FA2);
+
+  late String _mode; // available | unavailable | toggleActive
+  late String _fromDate;
+  late String _toDate;
+  late String _startTime;
+  late String _endTime;
+  late final TextEditingController _labelCtrl;
+  late final TextEditingController _reasonCtrl;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final active = widget.machine['active'] != false && widget.machine['isActive'] != false;
+    _mode = 'available';
+    _fromDate = widget.initialDate;
+    _toDate = widget.initialDate;
+    _startTime = '06:00';
+    _endTime = '18:00';
+    _labelCtrl = TextEditingController();
+    _reasonCtrl = TextEditingController();
+    if (!active) _mode = 'toggleActive';
+  }
+
+  @override
+  void dispose() {
+    _labelCtrl.dispose();
+    _reasonCtrl.dispose();
+    super.dispose();
+  }
+
+  String _iso(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  Future<void> _pickDate(bool isFrom) async {
+    final cur = DateTime.tryParse(isFrom ? _fromDate : _toDate) ?? DateTime.now();
+    final d = await showDatePicker(
+      context: context,
+      initialDate: cur,
+      firstDate: DateTime.now().subtract(const Duration(days: 1)),
+      lastDate: DateTime.now().add(const Duration(days: 180)),
+    );
+    if (d == null || !mounted) return;
+    setState(() {
+      if (isFrom) {
+        _fromDate = _iso(d);
+        if (_toDate.compareTo(_fromDate) < 0) _toDate = _fromDate;
+      } else {
+        _toDate = _iso(d);
+        if (_fromDate.compareTo(_toDate) > 0) _fromDate = _toDate;
+      }
+    });
+  }
+
+  Future<void> _pickTime(bool isStart) async {
+    final parts = (isStart ? _startTime : _endTime).split(':');
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(
+        hour: int.tryParse(parts.first) ?? 6,
+        minute: parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) : 0,
       ),
+    );
+    if (picked != null && mounted) {
+      final hm = '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+      setState(() {
+        if (isStart) {
+          _startTime = hm;
+        } else {
+          _endTime = hm;
+        }
+      });
+    }
+  }
+
+  bool get _validTimeRange {
+    final s = int.tryParse(_startTime.split(':').first)! * 60 + int.parse(_startTime.split(':')[1]);
+    final e = int.tryParse(_endTime.split(':').first)! * 60 + int.parse(_endTime.split(':')[1]);
+    return e > s;
+  }
+
+  Future<void> _save() async {
+    if (_mode != 'toggleActive' && _toDate.compareTo(_fromDate) < 0) {
+      setState(() => _error = trLang(widget.lang, 'End date must be on or after start date.',
+          'समाप्ति तारीख शुरुआत के बाद या उसी दिन होनी चाहिए।', 'शेवटची तारीख सुरुवातीच्या दिवशी किंवा नंतरची असावी.'));
+      return;
+    }
+    if (_mode == 'available' && !_validTimeRange) {
+      setState(() => _error = trLang(widget.lang, 'End time must be after start time.',
+          'समाप्ति समय शुरुआत के बाद होना चाहिए।', 'शेवटची वेळ सुरुवातीच्या नंतरची असावी.'));
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final m = widget.machine;
+    final id = strOf(m, ['id', 'equipmentId']);
+    try {
+      if (_mode == 'available') {
+        final template = <Map<String, dynamic>>[
+          if (m['slotTemplate'] is List)
+            ...(m['slotTemplate'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)),
+        ];
+        var day = DateTime.parse(_fromDate);
+        final last = DateTime.parse(_toDate);
+        final label = _labelCtrl.text.trim().isEmpty
+            ? '$_startTime – $_endTime'
+            : _labelCtrl.text.trim();
+        while (!day.isAfter(last)) {
+          final iso = _iso(day);
+          template.removeWhere((e) =>
+              strOf(e, ['date']) == iso &&
+              strOf(e, ['startTime']) == _startTime &&
+              strOf(e, ['endTime']) == _endTime);
+          template.add({
+            'date': iso,
+            'slotName': label,
+            'startTime': _startTime,
+            'endTime': _endTime,
+            'status': 'available',
+          });
+          day = day.add(const Duration(days: 1));
+        }
+        await ApiService.saveEquipment(_machinePayload(m, slotTemplate: template, active: true), equipmentId: id);
+      } else if (_mode == 'unavailable') {
+        final existing = m['pricing'] is Map ? Map<String, dynamic>.from(m['pricing'] as Map) : <String, dynamic>{};
+        final blocked = <dynamic>[
+          if (existing['blockedDates'] is List) ...existing['blockedDates'] as List,
+          if (m['blockedDates'] is List && existing['blockedDates'] == null) ...m['blockedDates'] as List,
+        ];
+        blocked.add({
+          'fromDate': _fromDate,
+          'toDate': _toDate,
+          if (strOf(m, ['reason']).isNotEmpty || _reasonCtrl.text.trim().isNotEmpty)
+            'reason': _reasonCtrl.text.trim(),
+        });
+        final rules = <String, dynamic>{
+          if (numOf(existing, ['minBillingRupees']) != null) 'minBillingRupees': numOf(existing, ['minBillingRupees']),
+          if (numOf(existing, ['travelChargePerKmRupees']) != null)
+            'travelChargePerKmRupees': numOf(existing, ['travelChargePerKmRupees']),
+          if (numOf(existing, ['idleChargePerHourRupees']) != null)
+            'idleChargePerHourRupees': numOf(existing, ['idleChargePerHourRupees']),
+          if (existing['discounts'] is List) 'discounts': existing['discounts'],
+          'blockedDates': blocked,
+        };
+        await ApiService.saveEquipmentPricingRules(id, rules);
+      } else {
+        final active = !(m['active'] != false && m['isActive'] != false);
+        await ApiService.saveEquipment(_machinePayload(m, active: active), equipmentId: id);
+      }
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = e.message;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = 'Could not save availability — please try again.';
+        });
+      }
+    }
+  }
+
+  Map<String, dynamic> _machinePayload(Map<String, dynamic> m, {List<Map<String, dynamic>>? slotTemplate, required bool active}) {
+    return {
+      'name': strOf(m, ['name', 'model']),
+      'type': strOf(m, ['type']),
+      'hourlyRate': numOf(m, ['hourlyRate']) ?? 0,
+      'location': strOf(m, ['location']),
+      'operatorOption': strOf(m, ['operatorOption'], 'withoutOperator'),
+      'capacity': strOf(m, ['capacity']),
+      'pricingUnit': strOf(m, ['pricingUnit'], 'perHour'),
+      if (numOf(m, ['perAcreRate']) != null) 'perAcreRate': numOf(m, ['perAcreRate']),
+      if (numOf(m, ['ratePerDay']) != null) 'ratePerDay': numOf(m, ['ratePerDay']),
+      if (m['fuelIncluded'] != null) 'fuelIncluded': m['fuelIncluded'],
+      'travelCharge': strOf(m, ['travelCharge']),
+      if (numOf(m, ['minBookingQty']) != null) 'minBookingQty': numOf(m, ['minBookingQty']),
+      'notes': strOf(m, ['notes']),
+      'photos': m['photos'] is List ? m['photos'] : <String>[],
+      if (slotTemplate != null)
+        'slotTemplate': slotTemplate
+      else if (m['slotTemplate'] is List)
+        'slotTemplate': m['slotTemplate'],
+      'active': active,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = widget.lang;
+    final isActive = widget.machine['active'] != false && widget.machine['isActive'] != false;
+    final canSubmit = !_busy &&
+        (_mode == 'toggleActive' || (_toDate.compareTo(_fromDate) >= 0 && (_mode != 'available' || _validTimeRange)));
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: Text(trLang(lang, 'Set Availability', 'उपलब्धता तय करें', 'उपलब्धता ठरवा'),
+          style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DropdownButtonFormField<String>(
+              key: const ValueKey('availabilityMode'),
+              initialValue: _mode,
+              isExpanded: true,
+              decoration: farmerInputDeco(trLang(lang, 'Batch type *', 'बैच प्रकार *', 'बॅच प्रकार *')),
+              items: [
+                DropdownMenuItem(
+                    value: 'available',
+                    child: Text(trLang(lang, 'Available (time window)', 'उपलब्ध (समय सीमा)', 'उपलब्ध (वेळ खिडकी)'),
+                        style: GoogleFonts.inter(fontSize: 12))),
+                DropdownMenuItem(
+                    value: 'unavailable',
+                    child: Text(trLang(lang, 'Unavailable (block dates)', 'अनुपलब्ध (तारीखें ब्लॉक करें)', 'अनुपलब्ध (तारखा ब्लॉक करा)'),
+                        style: GoogleFonts.inter(fontSize: 12))),
+                DropdownMenuItem(
+                    value: 'toggleActive',
+                    child: Text(
+                        isActive
+                            ? trLang(lang, 'Pause entire machine listing', 'पूरी मशीन लिस्टिंग रोकें', 'संपूर्ण यंत्र यादी थांबवा')
+                            : trLang(lang, 'Resume entire machine listing', 'मशीन लिस्टिंग फिर शुरू करें', 'यंत्र यादी पुन्हा सुरू करा'),
+                        style: GoogleFonts.inter(fontSize: 12))),
+              ],
+              onChanged: _busy ? null : (v) => setState(() => _mode = v ?? 'available'),
+            ),
+            if (_mode != 'toggleActive') ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      onTap: _busy ? null : () => _pickDate(true),
+                      child: InputDecorator(
+                        decoration: farmerInputDeco(trLang(lang, 'From date *', 'से तारीख *', 'पासून तारीख *')),
+                        child: Text(_fromDate, style: GoogleFonts.inter(fontSize: 12)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: InkWell(
+                      onTap: _busy ? null : () => _pickDate(false),
+                      child: InputDecorator(
+                        decoration: farmerInputDeco(trLang(lang, 'To date *', 'तक तारीख *', 'पर्यंत तारीख *')),
+                        child: Text(_toDate, style: GoogleFonts.inter(fontSize: 12)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            if (_mode == 'available') ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      key: const ValueKey('availabilityStartTime'),
+                      onTap: _busy ? null : () => _pickTime(true),
+                      child: InputDecorator(
+                        decoration: farmerInputDeco(trLang(lang, 'Start time *', 'शुरू समय *', 'सुरुवातीची वेळ *'),
+                            icon: Icons.schedule_rounded),
+                        child: Text(_startTime, style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: InkWell(
+                      key: const ValueKey('availabilityEndTime'),
+                      onTap: _busy ? null : () => _pickTime(false),
+                      child: InputDecorator(
+                        decoration: farmerInputDeco(trLang(lang, 'End time *', 'समाप्ति समय *', 'शेवटची वेळ *'),
+                            icon: Icons.schedule_rounded),
+                        child: Text(_endTime, style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _labelCtrl,
+                decoration: farmerInputDeco(
+                  trLang(lang, 'Window label (optional)', 'समय सीमा नाम (वैकल्पिक)', 'वेळ खिडकी नाव (ऐच्छिक)'),
+                  hint: trLang(lang, 'e.g. Morning slot', 'जैसे सुबह का स्लॉट', 'उदा. सकाळचा स्लॉट'),
+                ),
+              ),
+            ],
+            if (_mode == 'unavailable') ...[
+              const SizedBox(height: 10),
+              TextField(
+                controller: _reasonCtrl,
+                decoration: farmerInputDeco(
+                  trLang(lang, 'Reason (optional)', 'कारण (वैकल्पिक)', 'कारण (ऐच्छिक)'),
+                  hint: trLang(lang, 'Maintenance / personal use…', 'रखरखाव / निजी उपयोग…', 'देखभाल / वैयक्तिक वापर…'),
+                ),
+              ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Text(_error!, style: GoogleFonts.inter(fontSize: 11.5, color: Colors.red.shade700)),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.pop(context, false),
+          child: Text(trLang(lang, 'Cancel', 'रद्द', 'रद्द करा')),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(backgroundColor: _accent, foregroundColor: Colors.white),
+          onPressed: canSubmit ? _save : null,
+          child: Text(_busy
+              ? trLang(lang, 'Saving…', 'सहेज रहे हैं…', 'जतवत आहोत…')
+              : trLang(lang, 'Save batch', 'बैच सहेजें', 'बॅच जतवा')),
+        ),
+      ],
     );
   }
 }

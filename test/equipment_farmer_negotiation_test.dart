@@ -1,0 +1,335 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:agrovercity_mobile/screens/chat/chat_thread_page.dart';
+import 'package:agrovercity_mobile/screens/equipment/booking_requests_page.dart';
+import 'package:agrovercity_mobile/screens/equipment/equipment_chat_page.dart';
+import 'package:agrovercity_mobile/screens/farmer/rent_machinery_page.dart';
+
+void main() {
+  const fakeAccess =
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ0ZXN0LXVzZXIiLCJ0eXBlIjoiYWNjZXNzIiwiZXhwIjo0MDAwMDAwMDAwLCJpYXQiOjE3MDAwMDAwMDB9.testsig';
+
+  http.Response jsonResp(Object body, int status) => http.Response.bytes(
+        utf8.encode(jsonEncode(body)),
+        status,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+
+  Future<void> pumpPage(
+    WidgetTester tester,
+    Widget page,
+    MockClient mock, {
+    Future<void> Function()? act,
+  }) async {
+    SharedPreferences.setMockInitialValues({
+      'agrovercity_access_token': fakeAccess,
+      'agrovercity_user': jsonEncode({
+        'id': 'u1',
+        'name': 'Test User',
+        'phone': '+919999999999',
+        'activeProfile': 'equipmentOwner',
+      }),
+    });
+    tester.view.physicalSize = const Size(900, 2200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await http.runWithClient(() async {
+      await tester.pumpWidget(MaterialApp(home: page));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await act?.call();
+    }, () => mock);
+  }
+
+  group('EquipmentChatPage (My Chat)', () {
+    testWidgets('lists booking chats + all rooms, resolves farmer name, searches and opens ChatThreadPage',
+        (tester) async {
+      final mock = MockClient((req) async {
+        if (req.url.path == '/v1/equipment/owner/requests') {
+          return jsonResp({
+            'data': [
+              {
+                'id': 'eqb-1',
+                'farmerName': 'Ramesh Patil',
+                'equipmentName': 'Mahindra 575 DI',
+                'status': 'booked',
+                'chatRoomId': 'room-eqb-1',
+              },
+              {
+                'id': 'eqb-2',
+                'farmerName': 'Sunita Kadam',
+                'equipmentName': 'Rotavator',
+                'status': 'pending',
+              },
+            ],
+          }, 200);
+        }
+        if (req.url.path == '/v1/chat/rooms') {
+          return jsonResp({
+            'data': [
+              {'id': 'room-eqb-1', 'bookingId': 'eqb-1', 'lastMessage': 'See you at 6 AM', 'unreadCount': 2},
+            ],
+          }, 200);
+        }
+        if (req.url.path == '/v1/chat/rooms/room-eqb-1') {
+          return jsonResp({'id': 'room-eqb-1'}, 200);
+        }
+        if (req.url.path == '/v1/chat/rooms/room-eqb-1/messages') {
+          return jsonResp({'data': []}, 200);
+        }
+        if (req.url.path == '/v1/chat/rooms/room-eqb-1/read') {
+          return jsonResp({'ok': true}, 200);
+        }
+        return jsonResp({'error': 'unexpected ${req.url.path}'}, 500);
+      });
+
+      await pumpPage(tester, const EquipmentChatPage(), mock, act: () async {
+        expect(find.text('Booking chats'), findsOneWidget);
+        expect(find.text('All conversations'), findsOneWidget);
+        expect(find.text('Ramesh Patil'), findsNWidgets(2));
+        expect(find.text('Sunita Kadam'), findsOneWidget);
+        expect(find.text('See you at 6 AM'), findsOneWidget);
+        expect(find.text('2'), findsNWidgets(2)); // section count + unread badge
+
+        await tester.enterText(find.byKey(const ValueKey('equipmentChatSearch')), 'Sunita');
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.text('Ramesh Patil'), findsNothing);
+        expect(find.text('Sunita Kadam'), findsOneWidget);
+
+        await tester.enterText(find.byKey(const ValueKey('equipmentChatSearch')), '');
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.tap(find.widgetWithText(OutlinedButton, 'Chat').first);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.byType(ChatThreadPage), findsOneWidget);
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('Equipment owner Counter → Chat negotiation', () {
+    testWidgets('Counter posts EquipmentCounterQuoteIn and Open Chat opens ChatThreadPage', (tester) async {
+      Map<String, dynamic>? counterBody;
+      final mock = MockClient((req) async {
+        if (req.url.path == '/v1/equipment/owner/requests') {
+          return jsonResp({
+            'data': [
+              {
+                'id': 'eqb-1',
+                'farmerName': 'Ramesh Patil',
+                'equipmentName': 'Mahindra 575 DI',
+                'status': 'pending',
+                'priceRupees': 450,
+              },
+            ],
+          }, 200);
+        }
+        if (req.url.path == '/v1/equipment/bookings/pending') {
+          return jsonResp({'data': []}, 200);
+        }
+        if (req.url.path == '/v1/equipment/demand-posts') {
+          return jsonResp({'data': []}, 200);
+        }
+        if (req.method == 'POST' && req.url.path == '/v1/equipment/bookings/eqb-1/counter') {
+          counterBody = jsonDecode(req.body) as Map<String, dynamic>;
+          return jsonResp({'id': 'eqb-1', 'status': 'countered'}, 200);
+        }
+        if (req.url.path == '/v1/equipment/bookings/eqb-1/chat-room') {
+          return jsonResp({'chatRoomId': 'room-eqb-1'}, 200);
+        }
+        if (req.url.path == '/v1/chat/rooms/room-eqb-1') {
+          return jsonResp({'id': 'room-eqb-1'}, 200);
+        }
+        if (req.url.path == '/v1/chat/rooms/room-eqb-1/messages') {
+          return jsonResp({'data': []}, 200);
+        }
+        if (req.url.path == '/v1/chat/rooms/room-eqb-1/read') {
+          return jsonResp({'ok': true}, 200);
+        }
+        return jsonResp({'error': 'unexpected ${req.url.path}'}, 500);
+      });
+
+      await pumpPage(tester, const EquipmentBookingRequestsPage(), mock, act: () async {
+        await tester.tap(find.text('Counter'));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.enterText(find.widgetWithText(TextField, 'Revised rate (₹/hr) *'), '520');
+        await tester.enterText(find.widgetWithText(TextField, 'Reason (optional)'), 'Fuel surcharge');
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Send'));
+        await tester.pump(const Duration(milliseconds: 600));
+
+        expect(counterBody, {
+          'revisedRateRupees': 520,
+          'rateType': 'hourly',
+          'validityHours': 48,
+          'reason': 'Fuel surcharge',
+        });
+        expect(find.text('Counter sent'), findsOneWidget);
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Open Chat'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.byType(ChatThreadPage), findsOneWidget);
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('Farmer Rent Machinery — Counter tab, filters & negotiation', () {
+    Map<String, dynamic> bk(String id, String machine, String status, {num? counterRate}) => {
+          'id': id,
+          'equipmentName': machine,
+          'machineType': 'Tractor',
+          'ownerName': 'Owner $id',
+          'status': status,
+          'date': '2026-12-22',
+          'slotName': '6:00 AM – 10:00 AM',
+          'priceRupees': 800,
+          'revisedRateRupees': ?counterRate,
+          if (counterRate != null) 'counterReason': 'Diesel rate revised',
+        };
+
+    testWidgets('Counter tab filters countered bookings; Accept Counter & Decline Counter hit real endpoints',
+        (tester) async {
+      final store = <Map<String, dynamic>>[
+        bk('b-pend', 'Pending Tractor', 'pending'),
+        bk('b-cnt', 'Counter Tractor', 'countered', counterRate: 750),
+        bk('b-acc', 'Accepted Tractor', 'accepted'),
+        bk('b-app', 'Approved Tractor', 'approved'),
+        bk('b-done', 'Done Tractor', 'completed'),
+        bk('b-rej', 'Rejected Tractor', 'rejected'),
+      ];
+      final posts = <Map<String, dynamic>>[
+        {'id': 'dp-open', 'machineType': 'Open Harvester Post', 'status': 'open', 'dateFrom': '2026-12-22', 'dateTo': '2026-12-23'},
+        {'id': 'dp-closed', 'machineType': 'Closed Sprayer Post', 'status': 'closed', 'dateFrom': '2026-12-20', 'dateTo': '2026-12-21'},
+      ];
+      final calls = <String>[];
+
+      final mock = MockClient((req) async {
+        if (req.url.path == '/v1/equipment') return jsonResp({'data': []}, 200);
+        if (req.url.path == '/v1/equipment/my-bookings') return jsonResp({'data': store}, 200);
+        if (req.url.path == '/v1/equipment/demand-posts/mine') return jsonResp({'data': posts}, 200);
+        if (req.method == 'POST' && req.url.path == '/v1/equipment/bookings/b-cnt/counter/accept') {
+          calls.add('accept');
+          store.firstWhere((b) => b['id'] == 'b-cnt')['status'] = 'booked';
+          return jsonResp({'id': 'b-cnt', 'status': 'booked'}, 200);
+        }
+        if (req.method == 'POST' && req.url.path == '/v1/equipment/bookings/b-pend/counter') {
+          calls.add('farmer-counter');
+          return jsonResp({'id': 'b-pend', 'status': 'countered'}, 200);
+        }
+        return jsonResp({'error': 'unexpected ${req.method} ${req.url.path}'}, 500);
+      });
+
+      await pumpPage(tester, const RentMachineryPage(lang: 'en'), mock, act: () async {
+        await tester.tap(find.text('My Requests (6)'));
+        await tester.pump(const Duration(milliseconds: 500));
+
+        // Counter chip exists; Accept Counter confirms at the countered rate.
+        await tester.tap(find.byKey(const ValueKey('reqFilter_countered')));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Counter Tractor'), findsOneWidget);
+        expect(find.text('Pending Tractor'), findsNothing);
+        expect(find.text('Open Harvester Post'), findsNothing);
+        expect(find.text('Owner counter rate: ₹750'), findsOneWidget);
+        expect(find.text('“Diesel rate revised”'), findsOneWidget);
+
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Accept Counter'));
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(calls, ['accept']);
+
+        // Accepted / Upcoming includes both `booked` (just accepted), `accepted`, `approved`.
+        await tester.tap(find.byKey(const ValueKey('reqFilter_upcoming')));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Counter Tractor'), findsOneWidget);
+        expect(find.text('Accepted Tractor'), findsOneWidget);
+        expect(find.text('Approved Tractor'), findsOneWidget);
+        expect(find.text('Pending Tractor'), findsNothing);
+        expect(find.text('Done Tractor'), findsNothing);
+        expect(find.text('Open Harvester Post'), findsNothing);
+
+        // Pending shows pending booking + open demand post, not closed post.
+        await tester.tap(find.byKey(const ValueKey('reqFilter_pending')));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Pending Tractor'), findsOneWidget);
+        expect(find.text('Open Harvester Post'), findsOneWidget);
+        expect(find.text('Closed Sprayer Post'), findsNothing);
+        expect(find.text('Done Tractor'), findsNothing);
+
+        // Completed shows only completed bookings (no demand posts).
+        await tester.tap(find.byKey(const ValueKey('reqFilter_completed')));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Done Tractor'), findsOneWidget);
+        expect(find.text('Rate owner'), findsOneWidget);
+        expect(find.text('Open Harvester Post'), findsNothing);
+        expect(find.text('Closed Sprayer Post'), findsNothing);
+
+        // Declined / Cancelled shows rejected booking + closed demand post only.
+        await tester.tap(find.byKey(const ValueKey('reqFilter_closed')));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Rejected Tractor'), findsOneWidget);
+        expect(find.text('Closed Sprayer Post'), findsOneWidget);
+        expect(find.text('Open Harvester Post'), findsNothing);
+        expect(find.text('Pending Tractor'), findsNothing);
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('Decline Counter confirm posts /counter/decline and Chat opens thread from chatRoomId',
+        (tester) async {
+      final store = <Map<String, dynamic>>[
+        {...bk('b-cnt', 'Counter Tractor', 'countered', counterRate: 750), 'chatRoomId': 'room-b-cnt'},
+      ];
+      var declined = false;
+      final mock = MockClient((req) async {
+        if (req.url.path == '/v1/equipment') return jsonResp({'data': []}, 200);
+        if (req.url.path == '/v1/equipment/my-bookings') return jsonResp({'data': store}, 200);
+        if (req.url.path == '/v1/equipment/demand-posts/mine') return jsonResp({'data': []}, 200);
+        if (req.method == 'POST' && req.url.path == '/v1/equipment/bookings/b-cnt/counter/decline') {
+          declined = true;
+          store[0]['status'] = 'declined';
+          return jsonResp({'id': 'b-cnt', 'status': 'declined'}, 200);
+        }
+        if (req.url.path == '/v1/chat/rooms/room-b-cnt') return jsonResp({'id': 'room-b-cnt'}, 200);
+        if (req.url.path == '/v1/chat/rooms/room-b-cnt/messages') return jsonResp({'data': []}, 200);
+        if (req.url.path == '/v1/chat/rooms/room-b-cnt/read') return jsonResp({'ok': true}, 200);
+        return jsonResp({'error': 'unexpected ${req.url.path}'}, 500);
+      });
+
+      await pumpPage(tester, const RentMachineryPage(lang: 'en'), mock, act: () async {
+        await tester.tap(find.text('My Requests (1)'));
+        await tester.pump(const Duration(milliseconds: 500));
+
+        await tester.tap(find.widgetWithText(OutlinedButton, 'Chat'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.byType(ChatThreadPage), findsOneWidget);
+        Navigator.of(tester.element(find.byType(ChatThreadPage))).pop();
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump(const Duration(milliseconds: 500));
+
+        await tester.tap(find.widgetWithText(OutlinedButton, 'Decline Counter'));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(declined, isFalse);
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Decline Counter'));
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(declined, isTrue);
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('Counter Tractor'), findsOneWidget); // still visible under All with declined chip
+
+        await tester.tap(find.byKey(const ValueKey('reqFilter_countered')));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Counter Tractor'), findsNothing); // left Counter tab (now declined)
+
+        await tester.tap(find.byKey(const ValueKey('reqFilter_closed')));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Counter Tractor'), findsOneWidget);
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+}

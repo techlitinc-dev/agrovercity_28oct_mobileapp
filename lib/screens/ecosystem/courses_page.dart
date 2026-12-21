@@ -18,6 +18,9 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
 import '../chat/chat_thread_page.dart';
 import '../farmer/farmer_page_common.dart';
+import '../instructor/instructor_chat_navigation.dart';
+import 'course_contact_dialog.dart';
+import 'course_player_page.dart';
 
 class CoursesPage extends StatefulWidget {
   final String lang;
@@ -139,6 +142,31 @@ class _CoursesPageState extends State<CoursesPage> {
     return out;
   }
 
+  /// IDs of courses the learner already has access to / is enrolled in —
+  /// hidden from Course Catalog (2026-12-21 user requirement).
+  Set<String> get _enrolledIds {
+    final ids = <String>{};
+    for (final c in _enrolled) {
+      final id = strOf(c, ['id', 'courseId', '_id']);
+      if (id.isNotEmpty) ids.add(id);
+    }
+    for (final c in _courses) {
+      if (c['hasAccess'] == true || c['isPurchased'] == true || c['isEnrolled'] == true) {
+        final id = strOf(c, ['id', 'courseId', '_id']);
+        if (id.isNotEmpty) ids.add(id);
+      }
+    }
+    return ids;
+  }
+
+  List<Map<String, dynamic>> get _visibleCatalogCourses {
+    final enrolledIds = _enrolledIds;
+    if (enrolledIds.isEmpty) return _courses;
+    return _courses
+        .where((c) => !enrolledIds.contains(strOf(c, ['id', 'courseId', '_id'])))
+        .toList();
+  }
+
   Future<void> _enrollFree(Map<String, dynamic> c) async {
     final id = strOf(c, ['id', 'courseId']);
     final name = strOf(c, ['title', 'name'], 'course');
@@ -206,12 +234,13 @@ class _CoursesPageState extends State<CoursesPage> {
             'चैट रूम उपलब्ध नहीं — कृपया पुनः प्रयास करें',
             'चॅट रूम उपलब्ध नाही — कृपया पुन्हा प्रयत्न करा'));
       }
-      if (!mounted) return;
+      if (!mounted || roomId.isEmpty) return;
+      final String safeRoom = roomId;
       Navigator.push(
         context,
         MaterialPageRoute(
           builder: (_) => ChatThreadPage(
-            roomId: roomId,
+            roomId: safeRoom,
             title: trLang(widget.lang, 'Chat with Instructor', 'प्रशिक्षक से चैट', 'प्रशिक्षकांशी चॅट'),
             subtitle: title,
             lang: widget.lang,
@@ -224,6 +253,115 @@ class _CoursesPageState extends State<CoursesPage> {
     } finally {
       if (mounted) setState(() => _busyId = null);
     }
+  }
+
+  Widget _paidCourseActionButton(Map<String, dynamic> c) {
+    final id = strOf(c, ['id', 'courseId']);
+    final hasAccess = c['hasAccess'] == true || c['isPurchased'] == true;
+    if (hasAccess) {
+      final busy = _busyId == 'chat-$id';
+      return OutlinedButton.icon(
+        onPressed: busy ? null : () => _openInstructorChat(c),
+        icon: busy
+            ? const SizedBox(
+                width: 13, height: 13,
+                child: CircularProgressIndicator(strokeWidth: 2, color: _accent),
+              )
+            : const Icon(Icons.chat_bubble_outline_rounded, size: 15),
+        label: Text(trLang(widget.lang, 'Chat with Instructor', 'प्रशिक्षक से चैट', 'प्रशिक्षकांशी चॅट')),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: _accent,
+          side: const BorderSide(color: Color(0xFFFED7AA)),
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ),
+      );
+    }
+    final contactBusy = _busyId == 'contact-$id';
+    return OutlinedButton.icon(
+      onPressed: contactBusy ? null : () => _contactInstructorToEnroll(c),
+      icon: contactBusy
+          ? const SizedBox(
+              width: 13, height: 13,
+              child: CircularProgressIndicator(strokeWidth: 2, color: _accent),
+            )
+          : const Icon(Icons.chat_bubble_outline_rounded, size: 15),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: _accent,
+        side: const BorderSide(color: Color(0xFFFED7AA)),
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+      label: Text(trLang(widget.lang, 'Contact Instructor to Enroll',
+          'नामांकन हेतु प्रशिक्षक से संपर्क करें', 'नाव नोंदणीसाठी प्रशिक्षकांशी संपर्क करा')),
+    );
+  }
+
+  /// "Contact Instructor to Enroll" — opens the chat window with the course
+  /// instructor:
+  ///   1. Try POST /v1/courses/{id}/chat immediately (already enrolled /
+  ///      contact-unlocked users open chat on one tap, no dialog).
+  ///   2. Fallback to existing GET .../contact-requests/mine `chatRoomId` (user
+  ///      already has an active contact room).
+  ///   3. Otherwise open CourseContactDialog (terms + MPIN per server contract)
+  ///      → POST contact-requests → open ChatThreadPage on returned `chatRoomId`.
+  Future<void> _contactInstructorToEnroll(Map<String, dynamic> c) async {
+    final id = strOf(c, ['id', 'courseId']);
+    final title = strOf(c, ['title', 'name'], 'Course');
+    final instructorName = strOf(c, ['instructorName', 'instructor']);
+    if (id.isEmpty) return;
+
+    setState(() => _busyId = 'contact-$id');
+    var firstTry = '';
+    try {
+      firstTry = extractChatRoomId(await ApiService.openCourseInstructorChat(id));
+    } catch (_) {
+      firstTry = '';
+    }
+    if (!mounted) return;
+    if (firstTry.isNotEmpty) {
+      setState(() => _busyId = null);
+      _pushCourseChatThread(firstTry, instructorName, title);
+      return;
+    }
+
+    final mine = await ApiService.getCourseContactRequestMine(id);
+    if (!mounted) return;
+    setState(() => _busyId = null);
+    final mineRoom = extractChatRoomId(mine);
+    if (mineRoom.isNotEmpty) {
+      _pushCourseChatThread(mineRoom, instructorName, title);
+      return;
+    }
+
+    final dialogRoom = await showDialog<String>(
+      context: context,
+      builder: (_) => CourseContactDialog(course: c, lang: widget.lang),
+    );
+    if (!mounted || dialogRoom == null || dialogRoom.isEmpty) return;
+    _pushCourseChatThread(dialogRoom, instructorName, title);
+  }
+
+  /// Push ChatThreadPage with a non-empty immutable `roomId` parameter.
+  /// Kept as its own method with an unmodified parameter so release web
+  /// (dart2js) never shares a mutable closure box between route builder and
+  /// async branching locals.
+  void _pushCourseChatThread(String roomId, String instructorName, String courseTitle) {
+    if (roomId.isEmpty || !mounted) return;
+    final String safeRoomId = roomId;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ChatThreadPage(
+          roomId: safeRoomId,
+          title: trLang(widget.lang, 'Chat with Instructor', 'प्रशिक्षक से चैट', 'प्रशिक्षकांशी चॅट'),
+          subtitle: instructorName.isNotEmpty ? '$instructorName · $courseTitle' : courseTitle,
+          lang: widget.lang,
+          accent: _accent,
+        ),
+      ),
+    );
   }
 
   @override
@@ -310,15 +448,23 @@ class _CoursesPageState extends State<CoursesPage> {
       const SizedBox(height: 10),
       if (_loading)
         _loadingLabel(trLang(widget.lang, 'Loading courses…', 'कोर्स लोड हो रहे हैं…', 'कोर्स लोड होत आहेत…'))
-      else if (_courses.isEmpty)
+      else if (_visibleCatalogCourses.isEmpty)
         farmerEmptyState(
           Icons.school_outlined,
-          trLang(widget.lang, 'No courses match your filters.', 'आपके फ़िल्टर से कोई कोर्स नहीं मिला।', 'तुमच्या फिल्टरशी कोणताही कोर्स जुळत नाही.'),
-          trLang(widget.lang, 'Try widening the search or clearing filters.', 'खोज बढ़ाएं या फ़िल्टर साफ़ करें।', 'शोध वाढवा किंवा फिल्टर साफ करा.'),
+          _courses.isNotEmpty
+              ? trLang(widget.lang, 'All matching courses are in My Learning.',
+                  'सभी मेल खाने वाले कोर्स My Learning में हैं।',
+                  'जुळणारे सर्व कोर्स My Learning मध्ये आहेत.')
+              : trLang(widget.lang, 'No courses match your filters.', 'आपके फ़िल्टर से कोई कोर्स नहीं मिला।', 'तुमच्या फिल्टरशी कोणताही कोर्स जुळत नाही.'),
+          _courses.isNotEmpty
+              ? trLang(widget.lang, 'You are already enrolled in these courses — continue them from My Learning.',
+                  'आप इन कोर्स में पहले से नामांकित हैं — इन्हें My Learning से जारी रखें।',
+                  'तुम्ही या कोर्समध्ये आधीच नोंदवलेला आहात — ते My Learning मधून सुरू ठेवा.')
+              : trLang(widget.lang, 'Try widening the search or clearing filters.', 'खोज बढ़ाएं या फ़िल्टर साफ़ करें।', 'शोध वाढवा किंवा फिल्टर साफ करा.'),
           _accent,
         )
       else
-        ..._courses.map(_courseCard),
+        ..._visibleCatalogCourses.map(_courseCard),
     ];
   }
 
@@ -441,72 +587,149 @@ class _CoursesPageState extends State<CoursesPage> {
     );
   }
 
-  int _progressOf(Map<String, dynamic> c) => c['progressPct'] is num
-      ? (c['progressPct'] as num).toInt()
-      : (c['progress'] is num ? (c['progress'] as num).toInt() : 0);
+  int _progressOf(Map<String, dynamic> c) {
+    final v = numOf(c, ['progressPercent', 'progressPct', 'progress']) ?? 0;
+    if (v > 0 && v <= 1 && c['progressPercent'] == null && c['progressPct'] == null) {
+      return (v * 100).round();
+    }
+    return v.round().clamp(0, 100);
+  }
+
+  Future<void> _openCoursePlayer(Map<String, dynamic> c) async {
+    final id = strOf(c, ['id', 'courseId', '_id']);
+    if (id.isEmpty) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CoursePlayerPage(
+          courseId: id,
+          lang: widget.lang,
+          initialTitle: strOf(c, ['title', 'name']),
+        ),
+      ),
+    );
+    if (mounted) await _loadAll();
+  }
 
   Widget _learningCourseCard(Map<String, dynamic> c,
       {bool awaiting = false, bool completed = false}) {
     final id = strOf(c, ['id', 'courseId', '_id']);
     final progress = _progressOf(c);
+    final isDone = completed || c['isCompleted'] == true || progress >= 100;
+    final revoked = strOf(c, ['accessStatus']).toLowerCase().contains('revoked');
     final chatBusy = _busyId == 'chat-$id';
+    final completedLessons = numOf(c, ['completedLessons']);
+    final totalLessons = numOf(c, ['totalLessons', 'lessonsCount']);
+    final remainingLessons = numOf(c, ['remainingLessons']) ??
+        (totalLessons != null && completedLessons != null
+            ? (totalLessons - completedLessons).clamp(0, totalLessons)
+            : null);
     return farmerCard(
       borderColor: const Color(0xFFFED7AA),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
             children: [
               if (awaiting)
                 farmerStatusChip(
                   trLang(widget.lang, 'AWAITING ACCESS', 'स्वीकृति बाकी', 'स्वीकृति बाकी'),
                   const Color(0xFFB45309),
                 )
-              else if (completed)
+              else if (revoked)
+                farmerStatusChip(
+                  trLang(widget.lang, 'ACCESS REVOKED', 'एक्सेस रद्द', 'प्रवेश रद्द'),
+                  const Color(0xFFB91C1C),
+                )
+              else if (isDone)
                 farmerStatusChip(
                   trLang(widget.lang, 'COMPLETED', 'पूर्ण', 'पूर्ण'),
                   const Color(0xFF059669),
+                )
+              else
+                farmerStatusChip(
+                  progress > 0
+                      ? trLang(widget.lang, 'IN PROGRESS', 'जारी', 'सुरू')
+                      : trLang(widget.lang, 'NOT STARTED', 'शुरू नहीं', 'सुरू नाही'),
+                  progress > 0 ? const Color(0xFFB45309) : const Color(0xFF64748B),
                 ),
-              if (awaiting || completed) const SizedBox(width: 6),
               if (strOf(c, ['category']).isNotEmpty)
                 farmerStatusChip(strOf(c, ['category']).toUpperCase(), const Color(0xFF64748B)),
             ],
           ),
-          if (awaiting || completed || strOf(c, ['category']).isNotEmpty)
-            const SizedBox(height: 6),
+          const SizedBox(height: 6),
           Text(strOf(c, ['title', 'name'], trLang(widget.lang, 'Course', 'कोर्स', 'कोर्स')),
               style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A))),
           const SizedBox(height: 4),
           Text(
             [
               strOf(c, ['instructor', 'instructorName']),
-              if (c['lessonsCount'] is num) '${c['lessonsCount']} ${trLang(widget.lang, 'lessons', 'पाठ', 'धडे')}',
+              if (totalLessons != null) '$totalLessons ${trLang(widget.lang, 'lessons', 'पाठ', 'धडे')}',
               if (c['durationHours'] is num) '${c['durationHours']}h',
             ].where((e) => e.isNotEmpty).join(' · '),
             style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF64748B)),
           ),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(999),
-                  child: LinearProgressIndicator(
-                    value: (progress.clamp(0, 100)) / 100,
-                    minHeight: 6,
-                    backgroundColor: const Color(0xFFF1F5F9),
-                    valueColor: const AlwaysStoppedAnimation(Color(0xFF059669)),
+          if (!awaiting) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(999),
+                    child: LinearProgressIndicator(
+                      value: (progress.clamp(0, 100)) / 100,
+                      minHeight: 6,
+                      backgroundColor: const Color(0xFFF1F5F9),
+                      valueColor: const AlwaysStoppedAnimation(Color(0xFF059669)),
+                    ),
                   ),
                 ),
+                const SizedBox(width: 8),
+                Text('$progress%',
+                    style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.w900, color: const Color(0xFF059669))),
+              ],
+            ),
+            if (completedLessons != null || remainingLessons != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                [
+                  if (completedLessons != null && totalLessons != null)
+                    '$completedLessons/$totalLessons ${trLang(widget.lang, 'lessons done', 'पाठ पूरे', 'धडे पूर्ण')}',
+                  if (!isDone && remainingLessons != null && remainingLessons > 0)
+                    '$remainingLessons ${trLang(widget.lang, 'remaining', 'शेष', 'शिल्लक')}',
+                ].join(' · '),
+                style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w600, color: const Color(0xFF64748B)),
               ),
-              const SizedBox(width: 8),
-              Text('$progress%',
-                  style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.w900, color: const Color(0xFF059669))),
             ],
-          ),
+          ],
           const SizedBox(height: 8),
-          // Chat with Instructor stays; the Ask Question button was removed
-          // with the My Questions feature (2026-12-18).
+          if (!awaiting && !revoked) ...[
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                key: ValueKey('openPlayer_$id'),
+                onPressed: () => _openCoursePlayer(c),
+                icon: Icon(isDone ? Icons.replay_rounded : Icons.play_arrow_rounded, size: 15),
+                label: Text(
+                  isDone
+                      ? trLang(widget.lang, 'Review Course', 'कोर्स दोहराएं', 'कोर्स उजळा')
+                      : progress > 0
+                          ? trLang(widget.lang, 'Continue Learning', 'सीखना जारी रखें', 'शिकणे सुरू ठेवा')
+                          : trLang(widget.lang, 'Start Course', 'कोर्स शुरू करें', 'कोर्स सुरू करा'),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF059669),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 9),
+                  textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+          ],
           SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(
@@ -588,26 +811,7 @@ class _CoursesPageState extends State<CoursesPage> {
                         ? trLang(widget.lang, 'Enrolling…', 'नामांकन हो रहा है…', 'नाव नोंद होत आहे…')
                         : trLang(widget.lang, 'Enroll for Free', 'मुफ्त नामांकन', 'मोफत नाव नोंदवा')),
                   )
-                : OutlinedButton(
-                    onPressed: () => farmerToast(
-                      context,
-                      trLang(
-                        widget.lang,
-                        'Paid enrollment connects you with the instructor — contact request sent from the web academy for now.',
-                        'पेड नामांकन प्रशिक्षक से जोड़ता है — अभी संपर्क अनुरोध वेब अकादमी से भेजें।',
-                        'सशुल्क नाव नोंदणी प्रशिक्षकांशी जोडते — सध्या संपर्क विनंती वेब अकादमीतून पाठवा.',
-                      ),
-                      const Color(0xFF0369A1),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: _accent,
-                      side: const BorderSide(color: Color(0xFFFED7AA)),
-                      padding: const EdgeInsets.symmetric(vertical: 9),
-                      textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
-                    child: Text(trLang(widget.lang, 'Contact Instructor to Enroll', 'नामांकन हेतु प्रशिक्षक से संपर्क करें', 'नाव नोंदणीसाठी प्रशिक्षकांशी संपर्क करा')),
-                  ),
+                : _paidCourseActionButton(c),
           ),
         ],
       ),
@@ -697,26 +901,7 @@ class _CoursesPageState extends State<CoursesPage> {
                         ? trLang(widget.lang, 'Enrolling…', 'नामांकन हो रहा है…', 'नाव नोंद होत आहे…')
                         : trLang(widget.lang, 'Enroll for Free', 'मुफ्त नामांकन', 'मोफत नाव नोंदवा')),
                   )
-                : OutlinedButton(
-                    onPressed: () => farmerToast(
-                      context,
-                      trLang(
-                        widget.lang,
-                        'Paid enrollment connects you with the instructor — contact request sent from the web academy for now.',
-                        'पेड नामांकन प्रशिक्षक से जोड़ता है — अभी संपर्क अनुरोध वेब अकादमी से भेजें।',
-                        'सशुल्क नाव नोंदणी प्रशिक्षकांशी जोडते — सध्या संपर्क विनंती वेब अकादमीतून पाठवा.',
-                      ),
-                      const Color(0xFF0369A1),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: _accent,
-                      side: const BorderSide(color: Color(0xFFFED7AA)),
-                      padding: const EdgeInsets.symmetric(vertical: 9),
-                      textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
-                    child: Text(trLang(widget.lang, 'Contact Instructor to Enroll', 'नामांकन हेतु प्रशिक्षक से संपर्क करें', 'नाव नोंदणीसाठी प्रशिक्षकांशी संपर्क करा')),
-                  ),
+                : _paidCourseActionButton(c),
           ),
         ],
       ),

@@ -18,7 +18,6 @@ import 'farmer_page_common.dart';
 
 const _kEmerald = Color(0xFF059669);
 const _kEmeraldDark = Color(0xFF065F46);
-const _kMaxPhotoBytes = 5 * 1024 * 1024; // web: JPEG/PNG up to 5 MB
 
 class _ScanMode {
   final String id;
@@ -166,14 +165,6 @@ class _AiCropDoctorPageState extends State<AiCropDoctorPage> {
       if (x == null) return;
       final bytes = await x.readAsBytes();
       if (!mounted) return;
-      if (bytes.length > _kMaxPhotoBytes) {
-        setState(() => _error = _t(
-          en: 'Photo is larger than 5 MB — please pick a smaller JPEG/PNG.',
-          hi: 'फोटो 5 MB से बड़ा है — कृपया छोटा JPEG/PNG चुनें।',
-          mr: 'फोटो 5 MB पेक्षा मोठा आहे — कृपया छोटा JPEG/PNG निवडा.',
-        ));
-        return;
-      }
       setState(() {
         _photoBytes = bytes;
         _photoName = x.name.isNotEmpty ? x.name : 'leaf.jpg';
@@ -539,7 +530,7 @@ class _AiCropDoctorPageState extends State<AiCropDoctorPage> {
                       const Icon(Icons.image_outlined, size: 34, color: Color(0xFF94A3B8)),
                       const SizedBox(height: 6),
                       Text(
-                        'No photo yet — take or upload a clear leaf photo below (JPEG/PNG, up to 5 MB)',
+                        'No photo yet — take or upload a clear leaf photo below (JPEG/PNG)',
                         textAlign: TextAlign.center,
                         style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF64748B)),
                       ),

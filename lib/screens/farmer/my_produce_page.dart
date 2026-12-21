@@ -1124,10 +1124,6 @@ class _PostLotDialogState extends State<PostLotDialog> {
       if (x == null) return;
       final bytes = await x.readAsBytes();
       if (!mounted) return;
-      if (bytes.length > 5 * 1024 * 1024) {
-        setState(() => _error = 'Photo is larger than 5 MB — please pick a smaller JPEG/PNG.');
-        return;
-      }
       setState(() {
         _photoBytes = bytes;
         _photoBusy = true;

@@ -70,13 +70,14 @@ class PersonaMenu {
       PersonaMenuItem(title: 'Mandi Prices', icon: Icons.storefront_rounded, endpoint: '/v1/mandi/vyapari-rates'),
     ],
 
-    // Equipment Owner Menu
+    // Equipment Owner Menu (Maintenance & TDS removed; My Chat added 2026-12-21)
     'equipmentOwner': [
       PersonaMenuItem(title: 'Dashboard', icon: Icons.dashboard_rounded),
       PersonaMenuItem(title: 'My Equipment', icon: Icons.agriculture_rounded, endpoint: '/v1/equipment/owner/fleet'),
       PersonaMenuItem(title: 'Equipment Schedule', icon: Icons.calendar_month_rounded, endpoint: '/v1/equipment/{equipment_id}/slots'),
-      PersonaMenuItem(title: 'Booking Request', icon: Icons.assignment_rounded, endpoint: '/v1/equipment/my-bookings'),
+      PersonaMenuItem(title: 'Booking Request', icon: Icons.assignment_rounded, endpoint: '/v1/equipment/owner/requests'),
       PersonaMenuItem(title: 'Progress Status', icon: Icons.pending_actions_rounded),
+      PersonaMenuItem(title: 'My Chat', icon: Icons.forum_rounded, endpoint: '/v1/chat/rooms'),
     ],
 
     // Milk Vendor Menu (docs/09 canonical docs/13 §7 labels)
@@ -92,16 +93,15 @@ class PersonaMenu {
       PersonaMenuItem(title: 'Delivery Analytics', icon: Icons.insights_rounded, endpoint: '/v1/milk-seller/analytics'),
     ],
 
-    // Gurukul Instructor Menu — the 4 home surfaces (website sidebar
-    // parity, mainfeatures.md §3.9 core four). The routed tools (Enrollment
-    // Requests · Students Roster/Course Learners · Teacher Chat · Batches ·
-    // Assignments · Certificates) are NOT home-menu tiles — they live under
-    // Academic Studio → Console Modules.
+    // Gurukul Instructor Menu — 3 core surfaces + Student Chat (Batches &
+    // Questions removed from All Services 2026-12-21 per user request).
+    // Console tools (Enrollment Requests · Course Learners · Questions Desk ·
+    // Certificates) live under Academic Studio → Console Modules.
     'instructor': [
       PersonaMenuItem(title: 'Dashboard', icon: Icons.dashboard_rounded),
       PersonaMenuItem(title: 'Academic Studio', icon: Icons.auto_awesome_motion_rounded),
       PersonaMenuItem(title: 'Course Builder', icon: Icons.construction_rounded),
-      PersonaMenuItem(title: 'Batches & Questions', icon: Icons.quiz_rounded),
+      PersonaMenuItem(title: 'Student Chat', icon: Icons.chat_bubble_rounded),
     ],
   };
 

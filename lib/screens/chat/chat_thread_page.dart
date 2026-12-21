@@ -68,7 +68,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
 
   bool _isMine(Map<String, dynamic> m) {
     if (m['isMine'] == true || m['mine'] == true) return true;
-    final senderId = strOf(m, ['senderId', 'fromUserId', 'userId', 'from']);
+    final senderId = strOf(m, ['senderId', 'fromId', 'fromUserId', 'userId', 'from']);
     return _myId.isNotEmpty && senderId.isNotEmpty && senderId == _myId;
   }
 
@@ -78,6 +78,15 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   }
 
   Future<void> _load({bool silent = false}) async {
+    if (widget.roomId.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _messages = [];
+        });
+      }
+      return;
+    }
     if (!silent && mounted) setState(() => _loading = true);
     final rows = await ApiService.getChatRoomMessages(widget.roomId);
     if (!mounted) return;
@@ -105,7 +114,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
 
   Future<void> _send() async {
     final text = _msgCtrl.text.trim();
-    if (text.isEmpty || _sending) return;
+    if (text.isEmpty || _sending || widget.roomId.isEmpty) return;
     setState(() => _sending = true);
     try {
       final sent = await ApiService.sendChatRoomMessage(widget.roomId, text);

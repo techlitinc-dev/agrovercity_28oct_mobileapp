@@ -41,6 +41,7 @@ import 'screens/vyapari/my_connections_page.dart';
 import 'screens/vyapari/post_requirement_page.dart';
 import 'screens/vyapari/vyapari_dashboard_page.dart';
 import 'screens/equipment/booking_requests_page.dart';
+import 'screens/equipment/equipment_chat_page.dart';
 import 'screens/equipment/equipment_dashboard_page.dart';
 import 'screens/equipment/equipment_schedule_page.dart';
 import 'screens/equipment/my_equipment_page.dart';
@@ -51,17 +52,17 @@ import 'screens/milk_vendor/milk_and_rates_page.dart';
 import 'screens/milk_vendor/milk_bills_page.dart';
 import 'screens/milk_vendor/milk_clients_page.dart';
 import 'screens/milk_vendor/milk_dashboard_page.dart';
+import 'screens/milk_vendor/milk_route_observer.dart';
 import 'screens/milk_vendor/monthly_billing_page.dart';
 import 'screens/milk_vendor/punch_sheet_page.dart';
 import 'screens/milk_vendor/todays_schedule_page.dart';
 import 'screens/instructor/academic_studio_page.dart';
-import 'screens/instructor/batches_questions_page.dart';
 import 'screens/instructor/course_builder_page.dart';
 import 'screens/instructor/enrollment_requests_page.dart';
 import 'screens/instructor/instructor_dashboard_page.dart';
 import 'screens/instructor/instructor_tools_pages.dart';
+import 'screens/instructor/student_chat_desk_page.dart';
 import 'screens/instructor/students_roster_page.dart';
-import 'screens/instructor/teacher_chat_rooms_page.dart';
 import 'screens/agri_market_seller/ams_orders_page.dart';
 import 'screens/agri_market_seller/ams_products_page.dart';
 import 'screens/agri_market_seller/ams_quotations_page.dart';
@@ -237,6 +238,8 @@ class AgrovercityApp extends StatelessWidget {
         return const EquipmentBookingRequestsPage(lang: 'mr');
       case '/equipment-jobs':
         return const EquipmentProgressStatusPage(lang: 'mr');
+      case '/equipment-chat':
+        return const EquipmentChatPage(lang: 'mr');
       case '/milk':
       case '/milk-dashboard':
         return const MilkDashboardPage(lang: 'mr');
@@ -264,15 +267,13 @@ class AgrovercityApp extends StatelessWidget {
       case '/instructor-courses':
         return const CourseBuilderPage(lang: 'mr');
       case '/instructor-questions':
-        return const BatchesQuestionsPage(lang: 'mr');
+        return const StudentChatDeskPage(lang: 'mr');
       case '/instructor-enrollments':
         return const EnrollmentRequestsPage(lang: 'mr');
       case '/instructor-students':
         return const StudentsRosterPage(lang: 'mr');
       case '/instructor-chat':
-        return const TeacherChatRoomsPage(lang: 'mr');
-      case '/instructor-assignments':
-        return const InstructorAssignmentsPage(lang: 'mr');
+        return const StudentChatDeskPage(lang: 'mr');
       case '/instructor-certificates':
         return const InstructorCertificatesPage(lang: 'mr');
       case '/document-vault':
@@ -362,6 +363,7 @@ class AgrovercityApp extends StatelessWidget {
     return MaterialApp(
       title: 'AGROVERCITY',
       debugShowCheckedModeBanner: false,
+      navigatorObservers: [milkRouteObserver],
       theme: ThemeData(
         useMaterial3: true,
         scaffoldBackgroundColor: AppColors.screenBackground,

@@ -102,9 +102,13 @@ void main() {
       case '/v1/equipment/owner/damage-claims':
         return jsonResp({
           'data': [
-            {'id': 'cl-1', 'description': 'Broken blade', 'amountRupees': 2200, 'status': 'open'},
+            {'id': 'cl-1', 'description': 'Broken blade', 'estimatedRepairCostRupees': 2200, 'status': 'open'},
           ],
         }, 200);
+      case '/v1/users/me':
+        return jsonResp({'id': 'u1', 'name': 'Dev Owner', 'hasMpin': true}, 200);
+      case '/v1/chat/rooms':
+        return jsonResp({'data': []}, 200);
       default:
         return jsonResp({'error': {'code': 'X'}}, 500);
     }
@@ -189,7 +193,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('add equipment form shows all web-parity fields', (tester) async {
+    testWidgets('add equipment form shows all web-parity fields and empty Rate (no 600 prefill)', (tester) async {
       await pumpPage(tester, const MyEquipmentPage(), act: () async {
         await tester.tap(find.text('Add Equipment'));
         await tester.pump(const Duration(milliseconds: 400));
@@ -198,6 +202,9 @@ void main() {
         expect(find.text('District / Operating Area *'), findsOneWidget);
         expect(find.text('Operator Option *'), findsOneWidget);
         expect(find.text('Rate (₹) *'), findsOneWidget);
+        final rateField = tester.widget<TextField>(find.widgetWithText(TextField, 'Rate (₹) *'));
+        expect(rateField.controller?.text, '');
+        expect(find.text('600'), findsNothing);
         expect(find.text('Pricing Unit *'), findsOneWidget);
         expect(find.text('Capacity / Spec'), findsOneWidget);
         expect(find.text('Min Booking Qty'), findsOneWidget);
@@ -255,45 +262,178 @@ void main() {
       });
       await tester.pumpWidget(const SizedBox());
     });
+
+    testWidgets('deactivate toggle PUTs active:false preserving machine fields', (tester) async {
+      Map<String, dynamic>? putBody;
+      final mock = MockClient((req) async {
+        if (req.method == 'PUT' && req.url.path == '/v1/equipment/eq-1') {
+          putBody = jsonDecode(req.body) as Map<String, dynamic>;
+          return jsonResp({'ok': true}, 200);
+        }
+        return handleEquipment(req);
+      });
+      await pumpPage(tester, const MyEquipmentPage(), mock: mock, act: () async {
+        await tester.tap(find.byTooltip('Deactivate'));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(putBody, isNotNull);
+        expect(putBody!['active'], false);
+        expect(putBody!['name'], 'Mahindra 575 DI');
+        expect(putBody!['hourlyRate'], 450);
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
   });
 
   group('EquipmentSchedulePage', () {
-    testWidgets('slots render with booked/open states', (tester) async {
-      await pumpPage(tester, const EquipmentSchedulePage(machineId: 'eq-1', machineName: 'Mahindra 575 DI'));
-      expect(find.text('2026-12-10'), findsOneWidget);
-      expect(find.text('09:00 – 13:00'), findsOneWidget);
-      expect(find.text('Booked'), findsOneWidget);
-      expect(find.text('Open'), findsOneWidget);
-      expect(find.text('Ramesh Patil'), findsWidgets);
+    testWidgets('7-day schedule queries ?date= per day and renders slot statuses', (tester) async {
+      final dateQueries = <String>[];
+      final mock = MockClient((req) async {
+        if (req.url.path == '/v1/equipment/eq-1/slots') {
+          dateQueries.add(req.url.queryParameters['date'] ?? '');
+          return jsonResp({
+            'data': [
+              {'slotName': 'Morning 09:00 – 13:00', 'status': 'booked', 'priceRupees': 900},
+              {'slotName': 'Evening 14:00 – 18:00', 'status': 'available', 'priceRupees': 900},
+            ],
+          }, 200);
+        }
+        return handleEquipment(req);
+      });
+      await pumpPage(tester, const EquipmentSchedulePage(machineId: 'eq-1', machineName: 'Mahindra 575 DI'),
+          mock: mock, act: () async {
+        expect(dateQueries.length, 7);
+        expect(dateQueries.every((q) => q.length == 10), isTrue);
+        expect(find.text('Set Availability'), findsOneWidget);
+        expect(find.text('Morning 09:00 – 13:00 · ₹900'), findsWidgets);
+        expect(find.text('Accepted'), findsWidgets);
+        expect(find.text('Available'), findsWidgets);
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('Set Availability saves an Available time batch to slotTemplate', (tester) async {
+      Map<String, dynamic>? putBody;
+      final mock = MockClient((req) async {
+        if (req.method == 'PUT' && req.url.path == '/v1/equipment/eq-1') {
+          putBody = jsonDecode(req.body) as Map<String, dynamic>;
+          return jsonResp({'ok': true}, 200);
+        }
+        return handleEquipment(req);
+      });
+      await pumpPage(tester, const EquipmentSchedulePage(machineId: 'eq-1'), mock: mock, act: () async {
+        await tester.tap(find.text('Set Availability'));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Batch type *'), findsOneWidget);
+        expect(find.text('Start time *'), findsOneWidget);
+        expect(find.text('End time *'), findsOneWidget);
+        await tester.enterText(find.widgetWithText(TextField, 'Window label (optional)'), 'Morning batch');
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Save batch'));
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(putBody, isNotNull);
+        expect(putBody!['active'], true);
+        final tpl = putBody!['slotTemplate'] as List;
+        expect(tpl, hasLength(1));
+        expect(tpl.first['slotName'], 'Morning batch');
+        expect(tpl.first['startTime'], '06:00');
+        expect(tpl.first['endTime'], '18:00');
+        expect(tpl.first['status'], 'available');
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('Set Availability saves an Unavailable batch to blockedDates', (tester) async {
+      Map<String, dynamic>? rulesBody;
+      final mock = MockClient((req) async {
+        if (req.method == 'PUT' && req.url.path == '/v1/equipment/eq-1/pricing-rules') {
+          rulesBody = jsonDecode(req.body) as Map<String, dynamic>;
+          return jsonResp({'ok': true}, 200);
+        }
+        return handleEquipment(req);
+      });
+      await pumpPage(tester, const EquipmentSchedulePage(machineId: 'eq-1'), mock: mock, act: () async {
+        await tester.tap(find.text('Set Availability'));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.widgetWithText(DropdownButtonFormField<String>, 'Batch type *'));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('Unavailable (block dates)').last);
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.enterText(find.widgetWithText(TextField, 'Reason (optional)'), 'Service day');
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Save batch'));
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(rulesBody, isNotNull);
+        final blocked = rulesBody!['blockedDates'] as List;
+        expect(blocked, hasLength(1));
+        expect(blocked.first['reason'], 'Service day');
+      });
       await tester.pumpWidget(const SizedBox());
     });
   });
 
   group('EquipmentBookingRequestsPage', () {
-    testWidgets('pending request shows Approve/Counter/Reject; approve posts', (tester) async {
-      String? approvePath;
+    testWidgets('pending request Approve opens terms+MPIN dialog and posts AcceptBookingIn',
+        (tester) async {
+      Map<String, dynamic>? approveBody;
       final mock = MockClient((req) async {
         if (req.method == 'POST' && req.url.path == '/v1/equipment/bookings/eqb-1/approve') {
-          approvePath = req.url.path;
-          return jsonResp({'ok': true}, 200);
+          approveBody = jsonDecode(req.body) as Map<String, dynamic>;
+          return jsonResp({
+            'id': 'eqb-1',
+            'status': 'booked',
+            'chatRoomId': 'room-eqb-1',
+            'farmerContact': {'phone': '+919876543210'},
+          }, 200);
         }
         return handleEquipment(req);
       });
       await pumpPage(tester, const EquipmentBookingRequestsPage(), mock: mock, act: () async {
         expect(find.text('Ramesh Patil'), findsOneWidget);
         expect(find.text('8 hrs'), findsOneWidget);
-        expect(find.text('5 acres'), findsOneWidget);
         expect(find.text('Approve'), findsOneWidget);
-        expect(find.text('Counter'), findsOneWidget);
-        expect(find.text('Reject'), findsOneWidget);
         await tester.tap(find.text('Approve'));
         await tester.pump(const Duration(milliseconds: 500));
-        expect(approvePath, '/v1/equipment/bookings/eqb-1/approve');
+        expect(find.text('Accept & Connect Directly'), findsOneWidget);
+        expect(find.text('I have read and accept the direct-connect terms.'), findsOneWidget);
+        final acceptBtn = find.widgetWithText(ElevatedButton, 'Accept & Show Contact');
+        expect(tester.widget<ElevatedButton>(acceptBtn).onPressed, isNull);
+
+        await tester.tap(find.text('I have read and accept the direct-connect terms.'));
+        await tester.enterText(find.byKey(const ValueKey('approveMpinField')), '1234');
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(tester.widget<ElevatedButton>(acceptBtn).onPressed, isNotNull);
+        await tester.tap(acceptBtn);
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(approveBody, {'termsAccepted': true, 'mpin': '1234'});
+        expect(find.text('Farmer Contact Unlocked'), findsOneWidget);
+        expect(find.text('+919876543210'), findsOneWidget);
+        expect(find.text('Chat'), findsWidgets);
       });
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('reject dialog requires a reason and posts it', (tester) async {
+    testWidgets('countered row shows Waiting for farmer + Chat and NEVER Approve; booked rows hidden',
+        (tester) async {
+      final mock = MockClient((req) async {
+        if (req.url.path == '/v1/equipment/owner/requests') {
+          return jsonResp({
+            'data': [
+              {...pendingRequest(), 'id': 'eqb-c', 'status': 'countered', 'revisedRateRupees': 500},
+              {...pendingRequest(), 'id': 'eqb-b', 'status': 'booked'},
+            ],
+          }, 200);
+        }
+        return handleEquipment(req);
+      });
+      await pumpPage(tester, const EquipmentBookingRequestsPage(), mock: mock, act: () async {
+        expect(find.text('Countered'), findsOneWidget);
+        expect(find.textContaining('Waiting for farmer'), findsOneWidget);
+        expect(find.text('Approve'), findsNothing);
+        expect(find.text('Reject'), findsNothing);
+        expect(find.text('Chat'), findsOneWidget);
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('reject dialog requires >=3 char reason and posts it via Confirm Decline', (tester) async {
       String? rejectBody;
       final mock = MockClient((req) async {
         if (req.method == 'POST' && req.url.path == '/v1/equipment/bookings/eqb-1/reject') {
@@ -305,12 +445,12 @@ void main() {
       await pumpPage(tester, const EquipmentBookingRequestsPage(), mock: mock, act: () async {
         await tester.tap(find.text('Reject'));
         await tester.pump(const Duration(milliseconds: 400));
-        await tester.tap(find.widgetWithText(ElevatedButton, 'Reject'));
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Confirm Decline'));
         await tester.pump(const Duration(milliseconds: 300));
         expect(rejectBody, isNull);
         await tester.enterText(
-            find.widgetWithText(TextField, 'Reason (required)'), 'Machine busy');
-        await tester.tap(find.widgetWithText(ElevatedButton, 'Reject'));
+            find.widgetWithText(TextField, 'Reason (optional but helpful)'), 'Machine busy');
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Confirm Decline'));
         await tester.pump(const Duration(milliseconds: 500));
         expect(rejectBody, isNotNull);
         expect(jsonDecode(rejectBody!), {'reason': 'Machine busy'});
@@ -402,6 +542,55 @@ void main() {
         await tester.tap(find.text('Upcoming'));
         await tester.pump(const Duration(milliseconds: 500));
         expect(find.text('John Deere Harvester'), findsOneWidget);
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('File damage claim posts exact DamageClaimIn contract (fixes 422)', (tester) async {
+      Map<String, dynamic>? claimBody;
+      final mock = MockClient((req) async {
+        if (req.method == 'POST' && req.url.path == '/v1/equipment/owner/damage-claims') {
+          claimBody = jsonDecode(req.body) as Map<String, dynamic>;
+          return jsonResp({'id': 'cl-new', 'status': 'open'}, 201);
+        }
+        if (req.url.path == '/v1/equipment/owner/requests' && req.url.query.isEmpty) {
+          return jsonResp({
+            'data': [
+              {
+                'id': 'eqb-9',
+                'equipmentId': 'eq-1',
+                'equipmentName': 'Mahindra 575 DI',
+                'farmerName': 'Ramesh Patil',
+                'date': '2026-12-20',
+                'status': 'completed',
+              },
+            ],
+          }, 200);
+        }
+        return handleEquipment(req);
+      });
+      await pumpPage(tester, const EquipmentProgressStatusPage(), mock: mock, act: () async {
+        await tester.tap(find.widgetWithText(TextButton, 'Add'));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('File damage claim'), findsOneWidget);
+        expect(find.text('Booking / Machine *'), findsOneWidget);
+        expect(find.text('Incident Date *'), findsOneWidget);
+        expect(find.text('Estimated repair cost (₹) *'), findsOneWidget);
+
+        await tester.enterText(find.widgetWithText(TextField, 'What happened? *'), 'Hydraulic hose leaking');
+        await tester.enterText(find.widgetWithText(TextField, 'Estimated repair cost (₹) *'), '2500');
+        await tester.tap(find.widgetWithText(ElevatedButton, 'File'));
+        await tester.pump(const Duration(milliseconds: 600));
+
+        expect(claimBody, isNotNull);
+        expect(claimBody!['bookingId'], 'eqb-9');
+        expect(claimBody!['equipmentId'], 'eq-1');
+        expect(claimBody!['incidentDate'], matches(RegExp(r'^\d{4}-\d{2}-\d{2}$')));
+        expect(claimBody!['description'], 'Hydraulic hose leaking');
+        expect(claimBody!['estimatedRepairCostRupees'], 2500);
+        expect(claimBody!['claimPaisa'], 250000);
+        expect(claimBody!['photoEvidenceUrls'], <String>[]);
+        expect(claimBody!.containsKey('estimatedAmountRupees'), isFalse);
       });
       await tester.pumpWidget(const SizedBox());
     });

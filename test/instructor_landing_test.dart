@@ -10,9 +10,9 @@ import 'package:agrovercity_mobile/models/user_model.dart';
 import 'package:agrovercity_mobile/screens/home_screen.dart';
 import 'package:agrovercity_mobile/screens/instructor/instructor_landing_screen.dart';
 
-/// Gurukul Instructor landing (docs/10) — the farmer-layout persona home
-/// with the 10 instructor surfaces (mainfeatures.md §3.9), the live
-/// "My Gurukul" context card and the sculpted bottom nav.
+/// Gurukul Instructor landing (docs/10) — farmer-layout persona home with
+/// the 4 instructor blocks in 3 columns (3 in row 1, 1 in row 2 — user
+/// decision 2026-12-21), live "My Gurukul" context card and bottom nav.
 void main() {
   const fakeAccess =
       'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ0ZXN0LXVzZXIiLCJ0eXBlIjoiYWNjZXNzIiwiZXhwIjo0MDAwMDAwMDAwLCJpYXQiOjE3MDAwMDAwMDB9.testsig';
@@ -34,8 +34,6 @@ void main() {
               'grossPaisa': 500000, 'commissionPaisa': 75000, 'netPaisa': 425000,
               'commissionPct': 15, 'nextPayoutDate': '2026-12-14', 'onHold': true,
             }, 200);
-          // 2026-12-15: list loads surface failures as an error + Retry state,
-          // so the mock must answer the courses list with an honest empty list.
           case '/v1/teachers/courses/mine':
             return jsonResp({'data': []}, 200);
           default:
@@ -50,7 +48,7 @@ void main() {
       phone: '+919999999999',
       name: 'Dev Instructor',
       activeProfile: 'instructor',
-      linkedProfiles: const ['farmer', 'instructor'],
+      linkedProfiles: const ['instructor'],
     );
     tester.view.physicalSize = const Size(900, 1900);
     tester.view.devicePixelRatio = 1.0;
@@ -69,39 +67,77 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('farmer-layout chrome + 4 instructor home surfaces', (tester) async {
+  testWidgets('4 blocks in 3 columns: 3 in row 1, Student Chat in row 2 (Batches & Questions removed) with identical card shape',
+      (tester) async {
     await pumpLanding(tester);
     expect(find.text('Agrovercity'), findsOneWidget);
     expect(find.text('All Services'), findsOneWidget);
-    expect(find.text('Switch Persona'), findsOneWidget);
-    expect(find.text('AI Bot'), findsOneWidget);
-    for (final t in ['Dashboard', 'Studio', 'Builder', 'Batches']) {
-      expect(find.textContaining(t), findsWidgets, reason: t);
+
+    for (final t in ['Dashboard', 'Academic\nStudio', 'Course\nBuilder', 'Student Chat']) {
+      expect(find.text(t), findsOneWidget, reason: t);
     }
-    // Removed from the home All Services (reachable via Studio → Console Modules).
-    for (final t in ['Enrollment', 'Roster', 'Chat', 'Assignments', 'Certificates', 'Catalog']) {
+    for (final t in ['Batches', 'Questions', 'Enrollment', 'Roster', 'Assignments', 'Certificates', 'Catalog', 'Live Sessions']) {
       expect(find.textContaining(t), findsNothing, reason: t);
     }
+
+    Rect cardRect(String title) =>
+        tester.getRect(find.ancestor(of: find.text(title), matching: find.byType(InkWell)).first);
+
+    final r1 = cardRect('Dashboard');
+    final r2 = cardRect('Academic\nStudio');
+    final r3 = cardRect('Course\nBuilder');
+    final r4 = cardRect('Student Chat');
+
+    expect(r1.top, closeTo(r2.top, 0.5));
+    expect(r2.top, closeTo(r3.top, 0.5));
+    expect(r1.left, lessThan(r2.left));
+    expect(r2.left, lessThan(r3.left));
+
+    for (final r in [r2, r3, r4]) {
+      expect(r.width, closeTo(r1.width, 0.5));
+      expect(r.height, closeTo(r1.height, 0.5));
+    }
+    expect(r1.height, closeTo(136, 0.5));
+
+    // Row 2: Student Chat under col 1.
+    expect(r4.top, greaterThan(r1.bottom));
+    expect(r4.left, closeTo(r1.left, 0.5));
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Student Chat card in All Services opens the student chat window',
+      (tester) async {
+    await pumpLanding(tester, act: () async {
+      await tester.tap(find.text('Student Chat'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.textContaining('Filter by student name'), findsWidgets);
+    });
     await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('live context card shows courses/students/net earnings', (tester) async {
     await pumpLanding(tester);
     expect(find.text('My Gurukul'), findsOneWidget);
-    expect(find.text('4'), findsWidgets); // courses
-    expect(find.text('42'), findsOneWidget); // students
-    expect(find.text('₹4250'), findsOneWidget); // net 425000 paisa
+    expect(find.text('4'), findsWidgets);
+    expect(find.text('42'), findsOneWidget);
+    expect(find.text('₹4250'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('Course Builder tile opens the builder', (tester) async {
+  testWidgets('Course Builder tile opens builder without Create Course / Learner view buttons',
+      (tester) async {
     await pumpLanding(tester, act: () async {
-      await tester.tap(find.textContaining('Builder'));
+      await tester.tap(find.text('Course\nBuilder'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));
       expect(find.text('No courses yet'), findsOneWidget);
-      expect(find.text('Create Course'), findsOneWidget);
-      expect(find.text('Learner view'), findsOneWidget);
+      expect(find.text('My Courses (0)'), findsOneWidget);
+      expect(find.text('Learner view'), findsNothing);
+      expect(find.widgetWithText(FilledButton, 'Create Course'), findsNothing);
+      expect(find.text('Create Course'), findsNothing);
+      expect(find.byTooltip('Add course'), findsOneWidget);
     });
     await tester.pumpWidget(const SizedBox());
   });

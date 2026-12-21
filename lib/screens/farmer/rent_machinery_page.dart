@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
 import '../../services/storage_service.dart';
+import '../chat/chat_thread_page.dart';
 import 'farmer_page_common.dart';
 
 final List<Map<String, dynamic>> _localEquipmentBookings = [];
@@ -22,20 +23,27 @@ const _kOperatorLabels = {
   'both': 'Operator optional',
 };
 
-/// Web request-status grouping verbatim.
+/// Request-status filter tabs (Counter added 2026-12-21 per user request).
 const _kReqTabs = [
   ('all', 'All'),
   ('pending', 'Pending'),
+  ('countered', 'Counter'),
   ('upcoming', 'Accepted / Upcoming'),
   ('completed', 'Completed'),
   ('closed', 'Declined / Cancelled'),
 ];
 
+/// Normalized booking statuses per tab — includes server `accepted` /
+/// `approved` / `work_started` so accepted jobs never vanish from Upcoming.
 const _kReqStatusMap = {
-  'pending': ['pending', 'requested'],
-  'upcoming': ['booked', 'in_progress', 'confirmed'],
-  'completed': ['completed'],
-  'closed': ['rejected', 'cancelled', 'declined'],
+  'pending': {'pending', 'requested'},
+  'countered': {'countered', 'counter_offered'},
+  'upcoming': {
+    'booked', 'accepted', 'approved', 'confirmed',
+    'in_progress', 'work_started', 'scheduled', 'not_started',
+  },
+  'completed': {'completed', 'done'},
+  'closed': {'rejected', 'cancelled', 'declined', 'expired', 'withdrawn'},
 };
 
 /// Web SORTS verbatim.
@@ -70,6 +78,7 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
   DateTime? _requiredDate;
   String _sortBy = 'latest';
   String _reqTab = 'all';
+  String? _bookingBusyId;
 
   static const _typeOptions = ['Tractor', 'Harvester', 'Rotavator', 'Sprayer', 'Seed Drill', 'Thresher'];
 
@@ -145,11 +154,26 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
 
   List<Map<String, dynamic>> get _filteredBookings {
     if (_reqTab == 'all') return _bookings;
-    final wanted = _kReqStatusMap[_reqTab] ?? const [];
+    final wanted = _kReqStatusMap[_reqTab] ?? const <String>{};
     return _bookings.where((b) {
       final s = strOf(b, ['status'], 'pending').toLowerCase().replaceAll(' ', '_');
-      return wanted.any((w) => s.contains(w));
+      return wanted.contains(s);
     }).toList();
+  }
+
+  List<Map<String, dynamic>> get _filteredDemandPosts {
+    if (_reqTab == 'all') return _demandPosts;
+    if (_reqTab == 'pending') {
+      return _demandPosts
+          .where((p) => strOf(p, ['status'], 'open').toLowerCase() == 'open')
+          .toList();
+    }
+    if (_reqTab == 'closed') {
+      return _demandPosts
+          .where((p) => strOf(p, ['status'], 'open').toLowerCase() != 'open')
+          .toList();
+    }
+    return const [];
   }
 
   void _showPostRequestDialog() {
@@ -931,7 +955,10 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
             ],
             selected: _tab,
             color: _accent,
-            onTap: (i) => setState(() => _tab = i),
+            onTap: (i) {
+              setState(() => _tab = i);
+              if (i == 1) _load();
+            },
           ),
           Expanded(
             child: _loading
@@ -1262,6 +1289,7 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
                 final t = _kReqTabs[i];
                 final active = _reqTab == t.$1;
                 return GestureDetector(
+                  key: ValueKey('reqFilter_${t.$1}'),
                   onTap: () => setState(() => _reqTab = t.$1),
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -1295,15 +1323,31 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
               ),
               '',
               _accent,
+            )
+          else if (_filteredDemandPosts.isEmpty && _filteredBookings.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 20),
+              child: Center(
+                child: Text(
+                  trLang(
+                    widget.lang,
+                    'No ${_kReqTabs.firstWhere((t) => t.$1 == _reqTab).$2.toLowerCase()} requests right now.',
+                    'अभी कोई ऐसा अनुरोध नहीं।',
+                    'सध्या अशी विनंती नाही.',
+                  ),
+                  style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF94A3B8)),
+                ),
+              ),
             ),
-          if (_demandPosts.isNotEmpty) ...[
+          if (_filteredDemandPosts.isNotEmpty) ...[
             Text(
               trLang(widget.lang, 'My Equipment Requests', 'मेरे मशीन अनुरोध', 'माझ्या यंत्र विनंत्या'),
               style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.bold, color: const Color(0xFF334155)),
             ),
             const SizedBox(height: 8),
-            ..._demandPosts.map((p) {
+            ..._filteredDemandPosts.map((p) {
               final id = strOf(p, ['id', '_id']);
+              final isOpen = strOf(p, ['status'], 'open').toLowerCase() == 'open';
               return farmerCard(
                 borderColor: const Color(0xFFDDD6FE),
                 child: Row(
@@ -1329,10 +1373,6 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
                               '${p['quotesCount'] ?? p['quoteCount']} ${trLang(widget.lang, 'quotes received', 'कोटेशन मिले', 'कोटेशन आले')}',
                               style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.bold, color: const Color(0xFF15803D)),
                             ),
-                          // Quotes the owners sent — the server embeds the
-                          // full quotes array in GET /mine (live-verified
-                          // 2026-12-17), so the farmer reads them here; the
-                          // standalone .../quotes route 405s (gapmodule0).
                           if (p['quotes'] is List && (p['quotes'] as List).isNotEmpty)
                             Align(
                               alignment: Alignment.centerLeft,
@@ -1358,8 +1398,11 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
                         ],
                       ),
                     ),
-                    farmerStatusChip(strOf(p, ['status'], 'open').toUpperCase(), const Color(0xFF15803D)),
-                    if (id.isNotEmpty)
+                    farmerStatusChip(
+                      isOpen ? 'OPEN' : strOf(p, ['status'], 'closed').toUpperCase(),
+                      isOpen ? const Color(0xFF15803D) : const Color(0xFF64748B),
+                    ),
+                    if (id.isNotEmpty && isOpen)
                       IconButton(
                         icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Color(0xFFB91C1C)),
                         onPressed: () async {
@@ -1382,21 +1425,6 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
             }),
             const SizedBox(height: 4),
           ],
-          if (_bookings.isNotEmpty && _filteredBookings.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 20),
-              child: Center(
-                child: Text(
-                  trLang(
-                    widget.lang,
-                    'No ${_kReqTabs.firstWhere((t) => t.$1 == _reqTab).$2.toLowerCase()} requests right now.',
-                    'अभी कोई ऐसा अनुरोध नहीं।',
-                    'सध्या अशी विनंती नाही.',
-                  ),
-                  style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF94A3B8)),
-                ),
-              ),
-            ),
           if (_filteredBookings.isNotEmpty) ...[
             Text(
               trLang(widget.lang, 'My Bookings', 'मेरी बुकिंग', 'माझ्या बुकिंग'),
@@ -1404,102 +1432,439 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
             ),
             const SizedBox(height: 8),
           ],
-          ..._filteredBookings.map((b) {
-          final status = strOf(b, ['status'], 'Requested');
-          final cancelled = status.toLowerCase().contains('cancel');
-          final id = strOf(b, ['id', '_id']);
-          return farmerCard(
-            borderColor: const Color(0xFFDDD6FE),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          ..._filteredBookings.map(_buildBookingCard),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBookingCard(Map<String, dynamic> b) {
+    final status = strOf(b, ['status'], 'pending');
+    final norm = status.toLowerCase().replaceAll(' ', '_');
+    final isClosed = _kReqStatusMap['closed']!.contains(norm);
+    final isCountered = _kReqStatusMap['countered']!.contains(norm);
+    final isPending = _kReqStatusMap['pending']!.contains(norm);
+    final isCompleted = _kReqStatusMap['completed']!.contains(norm);
+    final id = strOf(b, ['id', '_id']);
+    final machineName = strOf(b, ['equipmentName', 'name', 'equipment'], 'Machinery Booking');
+    final counterRate = numOf(b, ['revisedRateRupees', 'counterRateRupees', 'counteredRateRupees', 'agreedRate']);
+    final counterReason = strOf(b, ['counterReason', 'counterNote', 'reason']);
+    final busy = _bookingBusyId == id;
+    final chipColor = isClosed
+        ? const Color(0xFFB91C1C)
+        : isCountered
+            ? const Color(0xFF7C3AED)
+            : _kReqStatusMap['upcoming']!.contains(norm) || isCompleted
+                ? const Color(0xFF15803D)
+                : const Color(0xFFB45309);
+
+    return farmerCard(
+      borderColor: isCountered ? const Color(0xFFC4B5FD) : const Color(0xFFDDD6FE),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  machineName,
+                  style: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
+                ),
+              ),
+              farmerStatusChip(isCountered ? 'Counter' : status, chipColor),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            [
+              strOf(b, ['date']),
+              strOf(b, ['slotName']),
+              if (numOf(b, ['priceRupees']) != null) 'Listed ₹${numOf(b, ['priceRupees'])!.round()}',
+              strOf(b, ['machineType', 'type']),
+            ].where((e) => e.isNotEmpty).join(' • '),
+            style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
+          ),
+          if (strOf(b, ['workType']).isNotEmpty || numOf(b, ['workQuantity']) != null)
+            Text(
+              [
+                strOf(b, ['workType']),
+                if (numOf(b, ['workQuantity']) != null)
+                  '${numOf(b, ['workQuantity'])} ${strOf(b, ['workUnit'], '')}'.trim(),
+              ].where((e) => e.isNotEmpty).join(' • '),
+              style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
+            ),
+          if (strOf(b, ['workLocation']).isNotEmpty)
+            Text(strOf(b, ['workLocation']),
+                style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B))),
+          if (strOf(b, ['cancellationReason']).isNotEmpty)
+            Text('Cancelled: ${strOf(b, ['cancellationReason'])}',
+                style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFFB91C1C))),
+          if (isCountered) ...[
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF5F3FF),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFDDD6FE)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    counterRate != null
+                        ? '${trLang(widget.lang, 'Owner counter rate', 'मालिक का काउंटर भाव', 'मालकाचा काउंटर दर')}: ₹${counterRate.round()}'
+                        : trLang(widget.lang, 'Owner sent a counter offer', 'मालिक ने काउंटर ऑफर भेजा', 'मालकाने काउंटर ऑफर पाठवला'),
+                    style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w800, color: const Color(0xFF5B21B6)),
+                  ),
+                  if (counterReason.isNotEmpty)
+                    Text('“$counterReason”',
+                        style: GoogleFonts.inter(fontSize: 10.5, fontStyle: FontStyle.italic, color: const Color(0xFF64748B))),
+                ],
+              ),
+            ),
+          ],
+          if (id.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.end,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        strOf(b, ['equipmentName', 'name', 'equipment'], 'Machinery Booking'),
-                        style: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
-                      ),
-                    ),
-                    farmerStatusChip(
-                      status,
-                      cancelled
-                          ? const Color(0xFFB91C1C)
-                          : status.toLowerCase().contains('confirm')
-                              ? const Color(0xFF15803D)
-                              : const Color(0xFFB45309),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                // Server booking rows (GET /my-bookings, live-verified
-                // 2026-12-17): slotName + price + machineType, then the
-                // work line the owner sees (workType • qty unit).
-                Text(
-                  [
-                    strOf(b, ['slotName']),
-                    if (numOf(b, ['priceRupees']) != null) '₹${numOf(b, ['priceRupees'])!.round()}',
-                    strOf(b, ['machineType', 'type']),
-                  ].where((e) => e.isNotEmpty).join(' • '),
-                  style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
-                ),
-                if (strOf(b, ['workType']).isNotEmpty || numOf(b, ['workQuantity']) != null)
-                  Text(
-                    [
-                      strOf(b, ['workType']),
-                      if (numOf(b, ['workQuantity']) != null)
-                        '${numOf(b, ['workQuantity'])} ${strOf(b, ['workUnit'], '')}'.trim(),
-                    ].where((e) => e.isNotEmpty).join(' • '),
-                    style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
+                if (!isClosed)
+                  OutlinedButton.icon(
+                    onPressed: busy ? null : () => _openBookingChat(b),
+                    icon: const Icon(Icons.forum_outlined, size: 14),
+                    label: Text(trLang(widget.lang, 'Chat', 'चैट', 'चॅट')),
+                    style: _cardBtnStyle(_accent),
                   ),
-                if (strOf(b, ['workLocation']).isNotEmpty)
-                  Text(
-                    strOf(b, ['workLocation']),
-                    style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
-                  ),
-                if (!cancelled && id.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: OutlinedButton.icon(
-                      onPressed: () async {
-                        // Real server bookings must be cancelled on the
-                        // server — the old `id.startsWith('eqb_') || …`
-                        // short-circuit cancelled locally only, so the
-                        // booking reappeared on every refresh (fixed
-                        // 2026-12-17). Only legacy locally-cached rows
-                        // skip the API.
-                        final isLocal = _localEquipmentBookings.any((e) => e['id'] == id);
-                        final ok = isLocal || await ApiService.cancelEquipmentBooking(id);
-                        if (ok) {
-                          setState(() => b['status'] = 'Cancelled');
-                          _localEquipmentBookings.removeWhere((e) => e['id'] == id);
-                          if (mounted) {
-                            farmerToast(context, trLang(widget.lang, 'Booking cancelled', 'बुकिंग रद्द हुई', 'बुकिंग रद्द झाली'), const Color(0xFFB91C1C));
-                          }
-                        } else if (mounted) {
-                          farmerToast(
-                            context,
-                            trLang(widget.lang, 'Could not cancel — please try again.', 'रद्द नहीं हो सका — पुनः प्रयास करें।', 'रद्द होऊ शकले नाही — पुन्हा प्रयत्न करा.'),
-                            Colors.red.shade700,
-                          );
-                        }
-                      },
-                      icon: const Icon(Icons.cancel_outlined, size: 15),
-                      label: Text(trLang(widget.lang, 'Cancel Booking', 'बुकिंग रद्द करें', 'बुकिंग रद्द करा')),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: const Color(0xFFB91C1C),
-                        side: const BorderSide(color: Color(0xFFFCA5A5)),
-                        textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
-                      ),
+                if (isCountered) ...[
+                  ElevatedButton.icon(
+                    onPressed: busy ? null : () => _acceptCounter(b),
+                    icon: const Icon(Icons.check_rounded, size: 14),
+                    label: Text(trLang(widget.lang, 'Accept Counter', 'काउंटर स्वीकारें', 'काउंटर स्वीकारा')),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF15803D),
+                      foregroundColor: Colors.white,
+                      textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
                     ),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: busy ? null : () => _declineCounter(b),
+                    icon: const Icon(Icons.close_rounded, size: 14),
+                    label: Text(trLang(widget.lang, 'Decline Counter', 'काउंटर अस्वीकार', 'काउंटर नाकारा')),
+                    style: _cardBtnStyle(const Color(0xFFB91C1C)),
                   ),
                 ],
+                if (isPending)
+                  OutlinedButton.icon(
+                    onPressed: busy ? null : () => _showFarmerCounterDialog(b),
+                    icon: const Icon(Icons.request_quote_outlined, size: 14),
+                    label: Text(trLang(widget.lang, 'Counter', 'काउंटर', 'काउंटर')),
+                    style: _cardBtnStyle(_accent),
+                  ),
+                if (isPending || _kReqStatusMap['upcoming']!.contains(norm))
+                  OutlinedButton.icon(
+                    onPressed: busy ? null : () => _cancelBooking(b),
+                    icon: const Icon(Icons.cancel_outlined, size: 14),
+                    label: Text(trLang(widget.lang, 'Cancel Booking', 'बुकिंग रद्द करें', 'बुकिंग रद्द करा')),
+                    style: _cardBtnStyle(const Color(0xFFB91C1C)),
+                  ),
+                if (isCompleted)
+                  OutlinedButton.icon(
+                    onPressed: busy ? null : () => _showRateOwnerDialog(b),
+                    icon: const Icon(Icons.star_outline_rounded, size: 14),
+                    label: Text(trLang(widget.lang, 'Rate owner', 'मालिक को रेट करें', 'मालकाला रेट करा')),
+                    style: _cardBtnStyle(const Color(0xFFD97706)),
+                  ),
               ],
             ),
-          );
-        }),
+          ],
         ],
+      ),
+    );
+  }
+
+  ButtonStyle _cardBtnStyle(Color color) => OutlinedButton.styleFrom(
+        foregroundColor: color,
+        side: BorderSide(color: color.withValues(alpha: 0.4)),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+      );
+
+  Future<void> _openBookingChat(Map<String, dynamic> b) async {
+    final id = strOf(b, ['id', '_id']);
+    final ownerName = strOf(b, ['ownerName', 'owner'], 'Equipment Owner');
+    final machineName = strOf(b, ['equipmentName', 'name', 'equipment'], '');
+    setState(() => _bookingBusyId = id);
+    try {
+      var roomId = strOf(b, ['chatRoomId', 'roomId']);
+      if (roomId.isEmpty) roomId = await ApiService.openEquipmentBookingChat(id);
+      if (!mounted) return;
+      if (roomId.isEmpty) {
+        farmerToast(
+          context,
+          trLang(widget.lang, 'Chat unlocks once the owner responds to your request.',
+              'मालिक के जवाब देने पर चैट खुलती है।', 'मालक उत्तर दिल्यावर चॅट उघडते.'),
+          Colors.red.shade700,
+        );
+        return;
+      }
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ChatThreadPage(
+            roomId: roomId,
+            title: ownerName,
+            subtitle: machineName,
+            lang: widget.lang,
+            accent: _accent,
+          ),
+        ),
+      );
+      if (mounted) await _load();
+    } on ApiException catch (e) {
+      if (mounted) farmerToast(context, e.message, Colors.red.shade700);
+    } finally {
+      if (mounted) setState(() => _bookingBusyId = null);
+    }
+  }
+
+  Future<void> _acceptCounter(Map<String, dynamic> b) async {
+    final id = strOf(b, ['id', '_id']);
+    setState(() => _bookingBusyId = id);
+    try {
+      await ApiService.acceptEquipmentCounter(id);
+      if (mounted) {
+        farmerToast(
+          context,
+          trLang(widget.lang, 'Counter accepted — booking confirmed at the agreed rate.',
+              'काउंटर स्वीकार — तय भाव पर बुकिंग पक्की।', 'काउंटर स्वीकारला — ठरलेल्या दराने बुकिंग निश्चित.'),
+          const Color(0xFF15803D),
+        );
+      }
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) farmerToast(context, e.message, Colors.red.shade700);
+    } finally {
+      if (mounted) setState(() => _bookingBusyId = null);
+    }
+  }
+
+  Future<void> _declineCounter(Map<String, dynamic> b) async {
+    final id = strOf(b, ['id', '_id']);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(trLang(widget.lang, 'Decline counter offer?', 'काउंटर ऑफर अस्वीकार करें?', 'काउंटर ऑफर नाकारायचा?'),
+            style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
+        content: Text(
+          trLang(widget.lang,
+              'The booking will close and the time slot will be released for other farmers.',
+              'बुकिंग बंद हो जाएगी और समय स्लॉट अन्य किसानों के लिए खुल जाएगा।',
+              'बुकिंग बंद होईल आणि वेळ स्लॉट इतर शेतकऱ्यांसाठी मोकळा होईल.'),
+          style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF475569)),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false),
+              child: Text(trLang(widget.lang, 'Keep negotiating', 'बातचीत जारी रखें', 'चर्चा सुरू ठेवा'))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade600, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(trLang(widget.lang, 'Decline Counter', 'काउंटर अस्वीकार', 'काउंटर नाकारा')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _bookingBusyId = id);
+    try {
+      await ApiService.declineEquipmentCounter(id);
+      if (mounted) {
+        farmerToast(context, trLang(widget.lang, 'Counter declined.', 'काउंटर अस्वीकार किया।', 'काउंटर नाकारला.'),
+            Colors.red.shade600);
+      }
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) farmerToast(context, e.message, Colors.red.shade700);
+    } finally {
+      if (mounted) setState(() => _bookingBusyId = null);
+    }
+  }
+
+  Future<void> _cancelBooking(Map<String, dynamic> b) async {
+    final id = strOf(b, ['id', '_id']);
+    setState(() => _bookingBusyId = id);
+    try {
+      final isLocal = _localEquipmentBookings.any((e) => e['id'] == id);
+      final ok = isLocal || await ApiService.cancelEquipmentBooking(id);
+      if (ok) {
+        setState(() => b['status'] = 'cancelled');
+        _localEquipmentBookings.removeWhere((e) => e['id'] == id);
+        if (mounted) {
+          farmerToast(context, trLang(widget.lang, 'Booking cancelled', 'बुकिंग रद्द हुई', 'बुकिंग रद्द झाली'),
+              const Color(0xFFB91C1C));
+        }
+        await _load();
+      } else if (mounted) {
+        farmerToast(
+          context,
+          trLang(widget.lang, 'Could not cancel — please try again.', 'रद्द नहीं हो सका — पुनः प्रयास करें।', 'रद्द होऊ शकले नाही — पुन्हा प्रयत्न करा.'),
+          Colors.red.shade700,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _bookingBusyId = null);
+    }
+  }
+
+  void _showFarmerCounterDialog(Map<String, dynamic> b) {
+    final id = strOf(b, ['id', '_id']);
+    final current = numOf(b, ['revisedRateRupees', 'priceRupees', 'hourlyRate']);
+    final rateCtrl = TextEditingController(
+        text: current != null && current > 0 ? current.round().toString() : '');
+    final reasonCtrl = TextEditingController();
+    var busy = false;
+    String? error;
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Text(trLang(widget.lang, 'Counter offer', 'काउंटर ऑफर', 'काउंटर ऑफर'),
+              style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: rateCtrl,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: farmerInputDeco(
+                  trLang(widget.lang, 'Your proposed rate (₹/hr) *', 'आपका प्रस्तावित भाव (₹/घं.) *', 'तुमचा प्रस्तावित दर (₹/तास) *'),
+                  icon: Icons.currency_rupee_rounded,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: reasonCtrl,
+                decoration: farmerInputDeco(trLang(widget.lang, 'Note (optional)', 'नोट (वैकल्पिक)', 'टीप (ऐच्छिक)')),
+              ),
+              if (error != null) ...[
+                const SizedBox(height: 10),
+                Text(error!, style: GoogleFonts.inter(fontSize: 11.5, color: Colors.red.shade700)),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: busy ? null : () => Navigator.pop(ctx),
+                child: Text(trLang(widget.lang, 'Cancel', 'रद्द', 'रद्द करा'))),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: _accent, foregroundColor: Colors.white),
+              onPressed: busy
+                  ? null
+                  : () async {
+                      final rate = num.tryParse(rateCtrl.text.trim());
+                      if (rate == null || rate <= 0) {
+                        setDlg(() => error = trLang(widget.lang, 'Enter a valid rate.', 'मान्य भाव दर्ज करें।', 'वैध दर टाका.'));
+                        return;
+                      }
+                      setDlg(() {
+                        busy = true;
+                        error = null;
+                      });
+                      try {
+                        await ApiService.counterEquipmentBooking(id, {
+                          'revisedRateRupees': rate,
+                          'rateType': 'hourly',
+                          if (reasonCtrl.text.trim().isNotEmpty) 'reason': reasonCtrl.text.trim(),
+                        });
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          farmerToast(context, trLang(widget.lang, 'Counter sent to owner.', 'काउंटर मालिक को भेजा गया।', 'काउंटर मालकाकडे पाठवला.'),
+                              _accent);
+                          await _load();
+                        }
+                      } on ApiException catch (e) {
+                        setDlg(() {
+                          busy = false;
+                          error = e.message;
+                        });
+                      }
+                    },
+              child: Text(trLang(widget.lang, 'Send Counter', 'काउंटर भेजें', 'काउंटर पाठवा')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showRateOwnerDialog(Map<String, dynamic> b) {
+    final id = strOf(b, ['id', '_id']);
+    var stars = 5;
+    final commentCtrl = TextEditingController();
+    var saving = false;
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Text(trLang(widget.lang, 'Rate the equipment owner', 'मालिक को रेट करें', 'मालकाला रेट करा'),
+              style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(
+                  5,
+                  (i) => IconButton(
+                    onPressed: saving ? null : () => setDlg(() => stars = i + 1),
+                    icon: Icon(i < stars ? Icons.star_rounded : Icons.star_border_rounded,
+                        color: const Color(0xFFF59E0B), size: 30),
+                  ),
+                ),
+              ),
+              TextField(
+                controller: commentCtrl,
+                maxLines: 2,
+                decoration: farmerInputDeco(trLang(widget.lang, 'Review (optional)', 'समीक्षा (वैकल्पिक)', 'आढावा (ऐच्छिक)')),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: saving ? null : () => Navigator.pop(ctx),
+                child: Text(trLang(widget.lang, 'Cancel', 'रद्द', 'रद्द करा'))),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFF59E0B), foregroundColor: Colors.white),
+              onPressed: saving
+                  ? null
+                  : () async {
+                      setDlg(() => saving = true);
+                      final ok = await ApiService.submitRating(
+                        bookingKind: 'equipment',
+                        bookingId: id,
+                        stars: stars,
+                        comment: commentCtrl.text.trim(),
+                        targetRole: null,
+                      );
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      if (mounted) {
+                        farmerToast(
+                          context,
+                          ok
+                              ? trLang(widget.lang, 'Thanks! Your rating was recorded.', 'धन्यवाद! रेटिंग दर्ज हुई।', 'धन्यवाद! रेटिंग नोंदवली.')
+                              : trLang(widget.lang, 'Could not submit rating.', 'रेटिंग दर्ज नहीं हुई।', 'रेटिंग नोंदवता आली नाही.'),
+                          ok ? _accent : Colors.red.shade700,
+                        );
+                      }
+                    },
+              child: Text(trLang(widget.lang, 'Submit Rating', 'रेटिंग सबमिट करें', 'रेटिंग सबमिट करा')),
+            ),
+          ],
+        ),
       ),
     );
   }

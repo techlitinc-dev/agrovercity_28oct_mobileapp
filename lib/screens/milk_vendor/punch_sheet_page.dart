@@ -1,123 +1,63 @@
 // ==========================================================================
-// MILK VENDOR PAGE (docs/09) — Punch Sheet / Milk Seller Desk
-// Web parity: /milkSeller/punch (MilkSellerDesk) — four tabs:
-//   · Clients   — "Delivery Clients (N)" + Add client (embedded clients body)
-//   · Deliveries— "Delivery Entries" with from/to date pickers (mm/dd/yyyy),
-//     per-entry rows (litres + status + correction) and "Bulk Mark Day"
-//   · Bills     — "Monthly Bills" + Generate Bill (embedded billing body)
-//   · Analytics — Month liters / billed / collected / outstanding / top
-//     clients / 6-month trend (embedded analytics body)
-// API: clients (MV4), deliveries?from&to (MV7), bulk POST /deliveries/bulk
-// (MV8), PATCH correction (MV9), analytics (MV2).
+// MILK VENDOR PAGE (docs/09) — Punch Sheet (single-purpose, user decision 2026-12-21)
+// Outer desk tabs (Clients / Deliveries / Bills / Analytics) removed, and outer
+// `Deliveries` tab name removed. Page shows Deliveries body directly with inner
+// aligned `Day punch` (default) and `Entries` segmented switch.
+// Clients come from the unified `milk-seller` store (synced with All Services
+// Clients) so clients added in Clients appear here automatically.
+// Backend: /v1/milk-seller/* (mcl_ clients, mdlv_ deliveries; native statuses
+// delivered/missed/holiday; quantityLiters; upsert by client+date).
 // ==========================================================================
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+
 import '../../services/api_service.dart';
 import '../farmer/farmer_page_common.dart';
-import 'milk_analytics_page.dart';
-import 'milk_clients_page.dart';
+import 'day_punch_view.dart';
+import 'milk_route_observer.dart';
 import 'monthly_billing_page.dart';
 
-class MilkPunchSheetPage extends StatefulWidget {
+class MilkPunchSheetPage extends StatelessWidget {
   final String lang;
-
-  /// Page title — the website renders this same desk at four routes with
-  /// different titles (Punch Sheet / Customer Passbook / Monthly Billing and
-  /// Pay / Delivery Analytics).
   final String titleEn;
   final String titleHi;
   final String titleMr;
 
-  /// Which tab opens first (0 Clients · 1 Deliveries · 2 Bills · 3 Analytics).
-  final int initialTab;
   const MilkPunchSheetPage({
     super.key,
     this.lang = 'en',
     this.titleEn = 'Punch Sheet',
     this.titleHi = 'पंच शीट',
     this.titleMr = 'पंच शीट',
-    this.initialTab = 1,
   });
 
   @override
-  State<MilkPunchSheetPage> createState() => _MilkPunchSheetPageState();
-}
-
-class _MilkPunchSheetPageState extends State<MilkPunchSheetPage> {
-  static const Color _accent = Color(0xFFC68A00);
-
-  late int _tab;
-  List<Map<String, dynamic>> _clients = [];
-
-  @override
-  void initState() {
-    super.initState();
-    _tab = widget.initialTab;
-    _loadClients();
-  }
-
-  Future<void> _loadClients() async {
-    final clients = await ApiService.getMilkClients();
-    if (mounted) setState(() => _clients = clients);
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final tabs = [
-      '${trLang(widget.lang, 'Clients', 'ग्राहक', 'ग्राहक')} (${_clients.length})',
-      trLang(widget.lang, 'Deliveries', 'डिलीवरी', 'डिलिव्हरी'),
-      trLang(widget.lang, 'Bills', 'बिल', 'बिल'),
-      trLang(widget.lang, 'Analytics', 'एनालिटिक्स', 'ॲनालिटिक्स'),
-    ];
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       body: Column(
         children: [
-          _buildHeader(),
-          farmerTabPills(
-            tabs: tabs,
-            selected: _tab,
-            color: _accent,
-            onTap: (i) => setState(() => _tab = i),
-          ),
+          _header(context),
           Expanded(
-            child: _tab == 0
-                ? _buildClientsTab()
-                : _tab == 1
-                    ? _DeliveriesTab(lang: widget.lang, clients: _clients)
-                    : _tab == 2
-                        ? MonthlyBillingPage(lang: widget.lang, embedded: true)
-                        : MilkAnalyticsPage(lang: widget.lang, embedded: true),
+            child: _DeliveriesTab(
+              lang: lang,
+              onGoToBills: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => MonthlyBillingPage(lang: lang)),
+                ).then((_) {
+                  // Day punch reloads on its own via RouteObserver didPopNext.
+                });
+              },
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildClientsTab() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: Text(
-            '${trLang(widget.lang, 'Delivery Clients', 'डिलीवरी ग्राहक', 'डिलिव्हरी ग्राहक')} (${_clients.length})',
-            style: GoogleFonts.inter(
-                fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF334155)),
-          ),
-        ),
-        Expanded(
-          child: MilkClientsPage(
-            lang: widget.lang,
-            embedded: true,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildHeader() {
+  Widget _header(BuildContext context) {
     return Container(
       decoration: const BoxDecoration(
         gradient: LinearGradient(
@@ -152,16 +92,12 @@ class _MilkPunchSheetPageState extends State<MilkPunchSheetPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      trLang(widget.lang, widget.titleEn, widget.titleHi, widget.titleMr),
-                      style: GoogleFonts.inter(
-                          fontSize: 16.5, fontWeight: FontWeight.w800, color: Colors.white),
+                      trLang(lang, titleEn, titleHi, titleMr),
+                      style: GoogleFonts.inter(fontSize: 16.5, fontWeight: FontWeight.w800, color: Colors.white),
                     ),
                     Text(
-                      trLang(widget.lang, 'Milk Seller Desk', 'दूध विक्रेता डेस्क', 'दूध विक्रेता डेस्क'),
-                      style: GoogleFonts.inter(
-                          fontSize: 11, color: Colors.white.withValues(alpha: 0.85)),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      trLang(lang, 'Daily customer deliveries', 'दैनिक ग्राहक डिलीवरी', 'दैनिक ग्राहक डिलिव्हरी'),
+                      style: GoogleFonts.inter(fontSize: 11, color: Colors.white.withValues(alpha: 0.85)),
                     ),
                   ],
                 ),
@@ -174,597 +110,142 @@ class _MilkPunchSheetPageState extends State<MilkPunchSheetPage> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Deliveries tab — date-range entries + Bulk Mark Day (website desk parity)
-// ---------------------------------------------------------------------------
 class _DeliveriesTab extends StatefulWidget {
   final String lang;
-  final List<Map<String, dynamic>> clients;
-  const _DeliveriesTab({required this.lang, required this.clients});
+  final VoidCallback? onGoToBills;
+  const _DeliveriesTab({required this.lang, this.onGoToBills});
 
   @override
   State<_DeliveriesTab> createState() => _DeliveriesTabState();
 }
 
-class _DeliveriesTabState extends State<_DeliveriesTab> {
+class _DeliveriesTabState extends State<_DeliveriesTab> implements RouteAware {
   static const Color _accent = Color(0xFFC68A00);
 
-  bool _loading = true;
-  late String _from;
-  late String _to;
+  int _subView = 0; // 0 = Day punch (default), 1 = Entries
+  bool _loading = false;
+  String _fromIso = '';
+  String _toIso = '';
   List<Map<String, dynamic>> _entries = [];
-  String? _busyId;
+  List<Map<String, dynamic>> _clients = [];
+  ModalRoute? _route;
 
   @override
   void initState() {
     super.initState();
-    final now = DateTime.now();
-    final iso = now.toIso8601String().substring(0, 10);
-    final monthStart = '${iso.substring(0, 8)}01';
-    _from = _fmt(monthStart);
-    _to = _fmt(iso);
     _load();
   }
 
-  String _fmt(String iso) {
-    final p = iso.split('-');
-    return '${p[1]}/${p[2]}/${p[0]}';
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final r = ModalRoute.of(context);
+    if (_route != r) {
+      if (_route != null) milkRouteObserver.unsubscribe(this);
+      _route = r;
+      if (r is PageRoute<dynamic>) milkRouteObserver.subscribe(this, r);
+    }
   }
 
-  String _iso(String mmddyyyy) {
-    final p = mmddyyyy.split('/');
-    return '${p[2]}-${p[0]}-${p[1]}';
+  @override
+  void dispose() {
+    milkRouteObserver.unsubscribe(this);
+    super.dispose();
   }
+
+  @override
+  void didPop() {}
+
+  @override
+  void didPush() {}
+
+  @override
+  void didPushNext() {}
+
+  @override
+  void didPopNext() {
+    if (mounted) _load();
+  }
+
+  List<Map<String, dynamic>> get _activeClients => _clients
+      .where((c) => strOf(c, ['status'], 'active').toLowerCase() == 'active')
+      .toList();
+
+  String _isoDay(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  String _mmddyyyy(String iso) {
+    final p = iso.split('-');
+    if (p.length == 3 && p[0].length == 4) {
+      return '${p[1].padLeft(2, '0')}/${p[2].padLeft(2, '0')}/${p[0]}';
+    }
+    return iso;
+  }
+
+  String _qtyStr(num q) => q % 1 == 0 ? q.toStringAsFixed(0) : q.toString();
+
+  String _money(num v) => v % 1 == 0 ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
 
   Future<void> _load() async {
-    setState(() => _loading = true);
-    final entries = await ApiService.getMilkDeliveries(from: _iso(_from), to: _iso(_to));
+    if (mounted) setState(() => _loading = true);
+    await ApiService.syncMilkVendorClientsToSeller();
+    final results = await Future.wait([
+      ApiService.getMilkSellerClients(),
+      ApiService.getMilkSellerDeliveries(
+        fromDate: _fromIso.isEmpty ? null : _fromIso,
+        toDate: _toIso.isEmpty ? null : _toIso,
+      ),
+    ]);
     if (!mounted) return;
     setState(() {
-      _entries = entries;
+      _clients = results[0];
+      _entries = results[1];
       _loading = false;
     });
   }
 
   Future<void> _pick(bool isFrom) async {
-    final cur = _iso(isFrom ? _from : _to).split('-');
+    final curIso = isFrom ? _fromIso : _toIso;
+    final now = DateTime.now();
     final picked = await showDatePicker(
       context: context,
-      initialDate: DateTime(int.parse(cur[0]), int.parse(cur[1]), int.parse(cur[2])),
+      initialDate: DateTime.tryParse(curIso) ?? now,
       firstDate: DateTime(2024),
       lastDate: DateTime(2030),
     );
     if (picked != null) {
       setState(() {
-        final v = _fmt(picked.toIso8601String().substring(0, 10));
         if (isFrom) {
-          _from = v;
+          _fromIso = _isoDay(picked);
         } else {
-          _to = v;
+          _toIso = _isoDay(picked);
         }
       });
       await _load();
     }
   }
 
-  Future<void> _correct(Map<String, dynamic> delivery) async {
-    final id = strOf(delivery, ['id', 'deliveryId', 'entryId']);
-    final current = numOf(delivery, ['liters', 'litres']) ?? 0;
-    final litresCtrl = TextEditingController(text: current.toStringAsFixed(1));
-    final reasonCtrl = TextEditingController();
-    var busy = false;
-    String? error;
-
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text(trLang(widget.lang, 'Correct entry', 'प्रविष्टि सुधारें', 'नोंद सुधारा'),
-              style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: litresCtrl,
-                keyboardType: TextInputType.number,
-                decoration: farmerInputDeco(trLang(widget.lang, 'Litres *', 'लीटर *', 'लिटर *'),
-                    icon: Icons.water_drop_outlined),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: reasonCtrl,
-                maxLines: 2,
-                decoration: farmerInputDeco(
-                  trLang(widget.lang, 'Reason (required) *', 'कारण (आवश्यक) *', 'कारण (आवश्यक) *'),
-                  hint: trLang(widget.lang, 'Measured again at delivery…', 'डिलीवरी पर फिर मापा…', 'डिलिव्हरीवर पुन्हा मोजले…'),
-                ),
-              ),
-              if (error != null) ...[
-                const SizedBox(height: 10),
-                Text(error!, style: GoogleFonts.inter(fontSize: 11.5, color: Colors.red.shade700)),
-              ],
-            ],
-          ),
-          actions: [
-            TextButton(
-                onPressed: busy ? null : () => Navigator.pop(ctx),
-                child: Text(trLang(widget.lang, 'Cancel', 'रद्द', 'रद्द करा'))),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: _accent, foregroundColor: Colors.white),
-              onPressed: busy
-                  ? null
-                  : () async {
-                      final liters = num.tryParse(litresCtrl.text.trim());
-                      if (liters == null || liters < 0) {
-                        setDlg(() => error = trLang(
-                            widget.lang, 'Enter valid litres.', 'मान्य लीटर दर्ज करें।', 'वैध लिटर टाका.'));
-                        return;
-                      }
-                      if (reasonCtrl.text.trim().isEmpty) {
-                        setDlg(() => error = trLang(
-                            widget.lang, 'A reason is mandatory for corrections.', 'सुधार के लिए कारण आवश्यक है।', 'दुरुस्तीसाठी कारण आवश्यक आहे.'));
-                        return;
-                      }
-                      setDlg(() {
-                        busy = true;
-                        error = null;
-                      });
-                      try {
-                        // Live-verified correction contract (2026-12-19):
-                        // quantityMilliLitres + ratePaisaPerUnit +
-                        // correctionReason — `liters`/`reason` are rejected.
-                        final rate = numOf(delivery, ['appliedRatePaisaPerUnit', 'resolvedRatePaisaPerUnit']);
-                        if (rate == null) {
-                          setDlg(() => error = trLang(
-                              widget.lang, 'No rate on this entry — correct it from Today\'s Schedule instead.',
-                              'इस प्रविष्टि पर भाव नहीं — इसे आज की सूची से सुधारें।', 'या नोंदीवर भाव नाही — ती आजच्या यादीतून सुधारा.'));
-                          return;
-                        }
-                        await ApiService.correctMilkDelivery(id, {
-                          'quantityMilliLitres': (liters * 1000).round(),
-                          'ratePaisaPerUnit': rate,
-                          'correctionReason': reasonCtrl.text.trim(),
-                        });
-                        if (ctx.mounted) Navigator.pop(ctx);
-                        if (mounted) {
-                          farmerToast(
-                            context,
-                            trLang(widget.lang, 'Entry corrected.', 'प्रविष्टि सुधारी।', 'नोंद सुधारली.'),
-                            _accent,
-                          );
-                        }
-                        await _load();
-                      } on ApiException catch (e) {
-                        setDlg(() {
-                          busy = false;
-                          error = e.message;
-                        });
-                      }
-                    },
-              child: Text(trLang(widget.lang, 'Correct', 'सुधारें', 'सुधारा')),
-            ),
-          ],
-        ),
-      ),
-    );
+  void _switchView(int v) {
+    if (_subView == v) return;
+    setState(() => _subView = v);
+    if (v == 1) _load();
   }
 
-  /// Website-parity Record Delivery Entry (2026-12-19): Client*, Date*,
-  /// Status (Delivered / Missed / Holiday), Liters (blank = client default,
-  /// Delivered only), Note → Save Entry. The server status enum is
-  /// delivered/skipped/paused (live-probed — `missed`/`holiday` 422), so
-  /// Missed/Holiday map to `skipped`; delivered entries carry the verified
-  /// productId + ratePaisaPerUnit + quantityMilliLitres contract (notes are
-  /// stored server-side).
-  void _recordEntry() {
-    final activeClients = widget.clients
-        .where((c) => strOf(c, ['status'], 'active').toLowerCase() == 'active')
-        .toList();
-    String? clientId;
-    var status = 'delivered';
-    var date = DateTime.now().toIso8601String().substring(0, 10);
-    final litersCtrl = TextEditingController();
-    final noteCtrl = TextEditingController();
-    var busy = false;
-    String? error;
-
-    Map<String, dynamic>? clientById(String id) {
-      for (final c in activeClients) {
-        if (strOf(c, ['id', 'clientId']) == id) return c;
-      }
-      return null;
-    }
-
-    showDialog(
+  Future<void> _recordEntry() async {
+    final saved = await showDialog<bool>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) {
-          final selected = clientId == null ? null : clientById(clientId!);
-          final defaultLiters = numOf(selected ?? {}, ['defaultLiters', 'defaultQuantityLiters']);
-          return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            title: Text(trLang(widget.lang, 'Record Delivery Entry', 'डिलीवरी प्रविष्टि दर्ज करें', 'डिलिव्हरी नोंद नोंदवा'),
-                style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (activeClients.isNotEmpty)
-                    DropdownButtonFormField<String>(
-                      initialValue: clientId,
-                      isExpanded: true,
-                      decoration: farmerInputDeco(trLang(widget.lang, 'Client *', 'ग्राहक *', 'ग्राहक *')),
-                      items: [
-                        for (final c in activeClients)
-                          DropdownMenuItem(
-                            value: strOf(c, ['id', 'clientId']),
-                            child: Text(strOf(c, ['name'], '—'), style: GoogleFonts.inter(fontSize: 12)),
-                          ),
-                      ],
-                      onChanged: (v) => setDlg(() => clientId = v),
-                    )
-                  else
-                    TextField(
-                      onChanged: (_) => setDlg(() {}),
-                      decoration: farmerInputDeco(trLang(widget.lang, 'Client *', 'ग्राहक *', 'ग्राहक *')),
-                    ),
-                  const SizedBox(height: 10),
-                  Builder(
-                    builder: (inner) => InkWell(
-                      onTap: () async {
-                        final now = DateTime.now();
-                        final d = await showDatePicker(
-                            context: inner,
-                            initialDate: DateTime.tryParse(date) ?? now,
-                            firstDate: DateTime(2024),
-                            lastDate: DateTime(now.year + 2));
-                        if (d != null) {
-                          setDlg(() => date =
-                              '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}');
-                        }
-                      },
-                      borderRadius: BorderRadius.circular(10),
-                      child: InputDecorator(
-                        decoration: farmerInputDeco(
-                            trLang(widget.lang, 'Date *', 'तारीख *', 'तारीख *'),
-                            icon: Icons.calendar_month_rounded),
-                        child: Text(date, style: GoogleFonts.inter(fontSize: 12.5)),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    initialValue: status,
-                    isExpanded: true,
-                    decoration: farmerInputDeco(trLang(widget.lang, 'Status', 'स्थिति', 'स्थिती')),
-                    items: [
-                      DropdownMenuItem(
-                          value: 'delivered',
-                          child: Text(trLang(widget.lang, 'Delivered', 'डिलीवर्ड', 'डिलिव्हर'),
-                              style: GoogleFonts.inter(fontSize: 12))),
-                      DropdownMenuItem(
-                          value: 'missed',
-                          child: Text(trLang(widget.lang, 'Missed', 'छूटी', 'चुकली'),
-                              style: GoogleFonts.inter(fontSize: 12))),
-                      DropdownMenuItem(
-                          value: 'holiday',
-                          child: Text(trLang(widget.lang, 'Holiday', 'छुट्टी', 'सुट्टी'),
-                              style: GoogleFonts.inter(fontSize: 12))),
-                    ],
-                    onChanged: (v) => setDlg(() => status = v ?? 'delivered'),
-                  ),
-                  if (status == 'delivered') ...[
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: litersCtrl,
-                      onChanged: (_) => setDlg(() {}),
-                      keyboardType: TextInputType.number,
-                      decoration: farmerInputDeco(
-                          trLang(widget.lang, 'Liters (blank = default)', 'लीटर (खाली = डिफ़ॉल्ट)', 'लिटर (रिकामे = डिफॉल्ट)'),
-                          hint: defaultLiters != null ? '${defaultLiters.toStringAsFixed(1)} L' : '2.0',
-                          icon: Icons.water_drop_outlined),
-                    ),
-                  ],
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: noteCtrl,
-                    maxLines: 2,
-                    decoration: farmerInputDeco(trLang(widget.lang, 'Note', 'नोट', 'टीप')),
-                  ),
-                  if (error != null) ...[
-                    const SizedBox(height: 10),
-                    Text(error!, style: GoogleFonts.inter(fontSize: 11.5, color: Colors.red.shade700)),
-                  ],
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                  onPressed: busy ? null : () => Navigator.pop(ctx),
-                  child: Text(trLang(widget.lang, 'Cancel', 'रद्द', 'रद्द करा'))),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: _accent, foregroundColor: Colors.white),
-                onPressed: busy
-                    ? null
-                    : () async {
-                        if (clientId == null || clientId!.isEmpty) {
-                          setDlg(() => error = trLang(
-                              widget.lang, 'Pick a client.', 'ग्राहक चुनें।', 'ग्राहक निवडा.'));
-                          return;
-                        }
-                        final c = clientById(clientId!) ?? {};
-                        final productId = strOf(c, ['defaultProductId']);
-                        final rate = numOf(c, ['ratePaisaPerUnit']);
-                        if (status == 'delivered' &&
-                            (productId.isEmpty || rate == null)) {
-                          setDlg(() => error = trLang(
-                              widget.lang, 'This client has no product/rate — fix it in the client or Milk & Rates first.',
-                              'इस ग्राहक का उत्पाद/भाव नहीं — पहले ग्राहक या दूध व भाव में ठीक करें।',
-                              'या ग्राहकाकडे उत्पाद/भाव नाही — आधी ग्राहक किंवा दूध व भावमध्ये दुरुस्त करा.'));
-                          return;
-                        }
-                        setDlg(() {
-                          busy = true;
-                          error = null;
-                        });
-                        // Close synchronously with the dialog's own context
-                        // (same pattern as Cancel) and save afterwards.
-                        Navigator.pop(ctx);
-                        try {
-                          final payload = <String, dynamic>{
-                            'clientId': clientId,
-                            'date': date,
-                            // server enum is delivered/skipped/paused — the
-                            // website's Missed/Holiday map to skipped.
-                            'status': status == 'delivered' ? 'delivered' : 'skipped',
-                          };
-                          if (status == 'delivered') {
-                            final entered = num.tryParse(litersCtrl.text.trim());
-                            final liters = entered ?? (numOf(c, ['defaultLiters', 'defaultQuantityLiters']) ?? 0);
-                            payload['productId'] = productId;
-                            payload['ratePaisaPerUnit'] = rate;
-                            payload['quantityMilliLitres'] = (liters * 1000).round();
-                          } else {
-                            if (productId.isNotEmpty) payload['productId'] = productId;
-                            payload['quantityMilliLitres'] = 0;
-                          }
-                          if (noteCtrl.text.trim().isNotEmpty) {
-                            payload['notes'] = noteCtrl.text.trim();
-                          }
-                          await ApiService.addMilkDelivery(payload);
-                          if (mounted) {
-                            farmerToast(
-                              context,
-                              trLang(widget.lang, 'Entry saved.', 'प्रविष्टि सहेजी गई।', 'नोंद जतन झाली.'),
-                              const Color(0xFF047857),
-                            );
-                          }
-                          await _load();
-                        } on ApiException catch (e) {
-                          if (mounted) farmerToast(context, e.message, Colors.red.shade700);
-                        }
-                      },
-                child: Text(trLang(widget.lang, 'Save Entry', 'प्रविष्टि सहेजें', 'नोंद जतन करा')),
-              ),
-            ],
-          );
-        },
-      ),
+      builder: (_) => _RecordDeliveryEntryDialog(lang: widget.lang, activeClients: _activeClients),
     );
+    if (saved == true && mounted) await _load();
   }
 
   Future<void> _bulkMarkDay() async {
-    final now = DateTime.now();
-    var bulkDate = now.toIso8601String().substring(0, 10);
-    var markMissed = false;
-    final rows = widget.clients
-        .where((c) => strOf(c, ['status'], 'active').toLowerCase() == 'active')
-        .map((c) => {
-              'clientId': strOf(c, ['id', 'clientId']),
-              'name': strOf(c, ['name'], '—'),
-              'liters': numOf(c, ['defaultLiters', 'defaultQuantityLiters']) ?? 0,
-              'productId': strOf(c, ['defaultProductId']),
-              'ratePaisaPerUnit': numOf(c, ['ratePaisaPerUnit']),
-              'status': 'delivered',
-            })
-        .toList();
-    var saving = false;
-
-    await showModalBottomSheet(
+    if (_activeClients.isEmpty) return;
+    final saved = await showDialog<bool>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) => Padding(
-          padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40, height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade300,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  trLang(widget.lang, 'Bulk Mark Day', 'बल्क मार्क डे', 'बल्क मार्क डे'),
-                  style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold, color: const Color(0xFF1E293B)),
-                ),
-                Text(
-                  trLang(widget.lang, "Mark a day's deliveries for all active clients at once.",
-                      'सभी सक्रिय ग्राहकों के लिए एक दिन की डिलीवरी एक साथ चिह्नित करें।',
-                      'सर्व सक्रिय ग्राहकांसाठी एका दिवसाच्या डिलिव्हरी एकाचवेळी चिन्हांकित करा.'),
-                  style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: InkWell(
-                        onTap: () async {
-                          final p = bulkDate.split('-');
-                          final picked = await showDatePicker(
-                            context: ctx,
-                            initialDate: DateTime(int.parse(p[0]), int.parse(p[1]), int.parse(p[2])),
-                            firstDate: DateTime(2024),
-                            lastDate: DateTime(2030),
-                          );
-                          if (picked != null) {
-                            setSheet(() => bulkDate = picked.toIso8601String().substring(0, 10));
-                          }
-                        },
-                        borderRadius: BorderRadius.circular(10),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                          decoration: BoxDecoration(
-                            border: Border.all(color: _accent.withValues(alpha: 0.4)),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Text(_fmt(bulkDate),
-                              style: GoogleFonts.inter(
-                                  fontSize: 12.5, fontWeight: FontWeight.w700, color: const Color(0xFF1E293B))),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      flex: 2,
-                      child: Row(
-                        children: [
-                          Checkbox(
-                            value: markMissed,
-                            activeColor: _accent,
-                            onChanged: (v) => setSheet(() => markMissed = v ?? false),
-                          ),
-                          Expanded(
-                            child: Text(
-                              trLang(widget.lang, 'Mark unlisted clients as missed', 'सूचीबद्ध न ग्राहकों को चूका चिह्नित करें', 'यादीतील नसलेल्या ग्राहकांना चुकीचे चिन्ह'),
-                              style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF475569)),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 260),
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: [
-                      for (var i = 0; i < rows.length; i++)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(strOf(rows[i], ['name'], '—'),
-                                    style: GoogleFonts.inter(
-                                        fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF334155)),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis),
-                              ),
-                              DropdownButtonHideUnderline(
-                                child: DropdownButton<String>(
-                                  value: strOf(rows[i], ['status'], 'delivered'),
-                                  style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700),
-                                  items: [
-                                    DropdownMenuItem(value: 'delivered', child: Text(trLang(widget.lang, 'Delivered', 'डिलीवर्ड', 'डिलिव्हर'))),
-                                    DropdownMenuItem(value: 'missed', child: Text(trLang(widget.lang, 'Missed', 'छूटे', 'चुकले'))),
-                                    DropdownMenuItem(value: 'holiday', child: Text(trLang(widget.lang, 'Holiday', 'छुट्टी', 'सुट्टी'))),
-                                  ],
-                                  onChanged: (v) => setSheet(() => rows[i] = {...rows[i], 'status': v ?? 'delivered'}),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 10),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: _accent,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                  ),
-                  onPressed: saving
-                      ? null
-                      : () async {
-                          setSheet(() => saving = true);
-                          try {
-                            final entries = rows.map((r) {
-                              final status = strOf(r, ['status'], 'delivered');
-                              final e = <String, dynamic>{
-                                'clientId': strOf(r, ['clientId']),
-                                // Server enum is delivered/skipped/paused
-                                // (live-probed) — the website's
-                                // Missed/Holiday map to skipped.
-                                'status': status == 'delivered' ? 'delivered' : 'skipped',
-                              };
-                              if (status == 'delivered') {
-                                // Live-verified contract: quantityMilliLitres
-                                // (+ productId/ratePaisaPerUnit) — `liters`
-                                // alone is rejected (2026-12-19).
-                                e['quantityMilliLitres'] =
-                                    ((numOf(r, ['liters']) ?? 0) * 1000).round();
-                                final pid = strOf(r, ['productId']);
-                                if (pid.isNotEmpty) e['productId'] = pid;
-                                final rate = numOf(r, ['ratePaisaPerUnit']);
-                                if (rate != null) e['ratePaisaPerUnit'] = rate;
-                              } else {
-                                e['quantityMilliLitres'] = 0;
-                                final pid = strOf(r, ['productId']);
-                                if (pid.isNotEmpty) e['productId'] = pid;
-                              }
-                              return e;
-                            }).toList();
-                            await ApiService.bulkSaveMilkDeliveries(entries, date: bulkDate);
-                            if (ctx.mounted) Navigator.pop(ctx);
-                            if (mounted) {
-                              farmerToast(
-                                context,
-                                trLang(widget.lang, 'Day marked (${entries.length} clients).',
-                                    'दिन चिह्नित (${entries.length} ग्राहक।)', 'दिवस चिन्हांकित (${entries.length} ग्राहक.)'),
-                                const Color(0xFF047857),
-                              );
-                            }
-                            await _load();
-                          } on ApiException catch (e) {
-                            setSheet(() => saving = false);
-                            if (mounted) farmerToast(context, e.message, Colors.red.shade700);
-                          }
-                        },
-                  icon: saving
-                      ? const SizedBox(
-                          width: 16, height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                      : const Icon(Icons.done_all_rounded, size: 18),
-                  label: Text(
-                    trLang(widget.lang, 'Save Day', 'दिन सहेजें', 'दिवस जतन करा'),
-                    style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+      builder: (_) => _BulkMarkDayDialog(lang: widget.lang, activeClients: _activeClients),
     );
+    if (saved == true && mounted) await _load();
   }
 
   @override
@@ -773,185 +254,741 @@ class _DeliveriesTabState extends State<_DeliveriesTab> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: Row(
-            children: [
-              Expanded(
-                child: _dateField(trLang(widget.lang, 'From date', 'तारीख से', 'तारखेपासून'), _from, () => _pick(true)),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _dateField(trLang(widget.lang, 'To date', 'तारीख तक', 'तारखेपर्यंत'), _to, () => _pick(false)),
-              ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: Row(
-            children: [
-              Expanded(
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _accent,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                  ),
-                  onPressed: _recordEntry,
-                  icon: const Icon(Icons.edit_note_rounded, size: 15),
-                  label: Text(trLang(widget.lang, 'Record Delivery Entry', 'डिलीवरी प्रविष्टि दर्ज करें', 'डिलिव्हरी नोंद नोंदवा'),
-                      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700)),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: _accent,
-                    side: BorderSide(color: _accent.withValues(alpha: 0.5)),
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                  ),
-                  onPressed: _bulkMarkDay,
-                  icon: const Icon(Icons.event_available_rounded, size: 15),
-                  label: Text(trLang(widget.lang, 'Bulk Mark Day', 'बल्क मार्क डे', 'बल्क मार्क डे'),
-                      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700)),
-                ),
-              ),
-            ],
-          ),
+          child: _buildSwitchBar(),
         ),
         Expanded(
-          child: _loading
-              ? const Center(child: CircularProgressIndicator(color: _accent))
-              : RefreshIndicator(
-                  onRefresh: _load,
-                  color: _accent,
-                  child: SingleChildScrollView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${trLang(widget.lang, 'Delivery Entries', 'डिलीवरी प्रविष्टियां', 'डिलिव्हरी नोंदी')} (${_entries.length})',
-                          style: GoogleFonts.inter(
-                              fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF334155)),
-                        ),
-                        const SizedBox(height: 8),
-                        if (_entries.isEmpty)
-                          farmerEmptyState(
-                            Icons.edit_note_rounded,
-                            trLang(widget.lang, 'No delivery entries in this range.', 'इस सीमा में कोई डिलीवरी प्रविष्टि नहीं।', 'या कालावधीत कोणतीही डिलिव्हरी नोंद नाही.'),
-                            trLang(widget.lang, 'Adjust the from/to dates or use Bulk Mark Day.',
-                                'तारीखें बदलें या बल्क मार्क डे उपयोग करें।', 'तारखा बदला किंवा बल्क मार्क डे वापरा.'),
-                            _accent,
-                          )
-                        else
-                          for (final e in _entries) _buildEntryRow(e),
-                      ],
-                    ),
-                  ),
-                ),
+          child: _subView == 0
+              ? DayPunchView(lang: widget.lang, onGoToBills: widget.onGoToBills)
+              : _buildEntriesView(),
         ),
       ],
     );
   }
 
-  Widget _dateField(String label, String value, VoidCallback onTap) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF94A3B8))),
-        const SizedBox(height: 3),
-        InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(10),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+  Widget _buildSwitchBar() {
+    Widget seg(String key, String label, IconData icon, int idx) {
+      final selected = _subView == idx;
+      return Expanded(
+        child: InkWell(
+          key: ValueKey(key),
+          borderRadius: BorderRadius.circular(9),
+          onTap: () => _switchView(idx),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
             decoration: BoxDecoration(
-              color: Colors.white,
-              border: Border.all(color: _accent.withValues(alpha: 0.4)),
-              borderRadius: BorderRadius.circular(10),
+              color: selected ? _accent : Colors.transparent,
+              borderRadius: BorderRadius.circular(9),
             ),
             child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Expanded(
-                  child: Text(value,
-                      style: GoogleFonts.inter(
-                          fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF1E293B))),
+                Icon(icon, size: 15, color: selected ? Colors.white : const Color(0xFF64748B)),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: selected ? Colors.white : const Color(0xFF64748B),
+                  ),
                 ),
-                Icon(Icons.calendar_today_rounded, size: 13, color: _accent),
               ],
             ),
           ),
         ),
+      );
+    }
+
+    return Container(
+      key: const ValueKey('punchViewSwitch'),
+      height: 44,
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF1F5F9),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Row(
+        children: [
+          seg('punchSwitch_day', 'Day punch', Icons.punch_clock_rounded, 0),
+          const SizedBox(width: 6),
+          seg('punchSwitch_entries', 'Entries', Icons.list_alt_rounded, 1),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEntriesView() {
+    return RefreshIndicator(
+      onRefresh: _load,
+      color: _accent,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${trLang(widget.lang, 'Delivery Entries', 'डिलीवरी प्रविष्टियां', 'डिलिव्हरी नोंदी')} (${_entries.length})',
+                    style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF334155)),
+                  ),
+                ),
+                if (_fromIso.isNotEmpty || _toIso.isNotEmpty)
+                  TextButton(
+                    onPressed: () async {
+                      setState(() {
+                        _fromIso = '';
+                        _toIso = '';
+                      });
+                      await _load();
+                    },
+                    style: TextButton.styleFrom(
+                      foregroundColor: const Color(0xFF64748B),
+                      minimumSize: const Size(0, 32),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    child: Text(trLang(widget.lang, 'Clear', 'साफ़ करें', 'साफ करा'),
+                        style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(child: _dateField(trLang(widget.lang, 'From date', 'तारीख से', 'तारखेपासून'), _fromIso, () => _pick(true))),
+                const SizedBox(width: 8),
+                Expanded(child: _dateField(trLang(widget.lang, 'To date', 'तारीख तक', 'तारखेपर्यंत'), _toIso, () => _pick(false))),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: SizedBox(
+                    height: 44,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF334155),
+                        backgroundColor: Colors.white,
+                        side: BorderSide(color: _accent.withValues(alpha: 0.45)),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                      ),
+                      onPressed: _loading || _activeClients.isEmpty ? null : _bulkMarkDay,
+                      icon: const Icon(Icons.event_available_rounded, size: 16),
+                      label: Text(trLang(widget.lang, 'Bulk Mark Day', 'बल्क मार्क डे', 'बल्क मार्क डे'),
+                          maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: SizedBox(
+                    height: 44,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF059669),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                      ),
+                      onPressed: _loading || _activeClients.isEmpty ? null : _recordEntry,
+                      icon: const Icon(Icons.add_rounded, size: 16),
+                      label: Text(trLang(widget.lang, 'Record Delivery Entry', 'डिलीवरी प्रविष्टि दर्ज करें', 'डिलिव्हरी नोंद नोंदवा'),
+                          maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (!_loading && _activeClients.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  trLang(widget.lang, 'Add clients from All Services → Clients — they appear here automatically.',
+                      'All Services → Clients से ग्राहक जोड़ें — वे यहाँ अपने आप दिखेंगे।',
+                      'All Services → Clients मधून ग्राहक जोडा — ते येथे आपोआप दिसतील.'),
+                  style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
+                ),
+              ),
+            const SizedBox(height: 12),
+            if (_loading)
+              const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: _accent)))
+            else if (_entries.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 24),
+                child: Center(
+                  child: Text(trLang(widget.lang, 'No delivery entries in this range.', 'इस सीमा में कोई डिलीवरी प्रविष्टि नहीं।', 'या कालावधीत कोणतीही डिलिव्हरी नोंद नाही.'),
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF64748B))),
+                ),
+              )
+            else
+              for (final e in _entries) _buildEntryCard(e),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _dateField(String label, String iso, VoidCallback onTap) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(label, style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF64748B))),
+        const SizedBox(height: 4),
+        SizedBox(
+          height: 42,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                border: Border.all(color: const Color(0xFFCBD5E1)),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(iso.isEmpty ? 'MM/DD/YYYY' : _mmddyyyy(iso),
+                        style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600,
+                            color: iso.isEmpty ? const Color(0xFF94A3B8) : const Color(0xFF1E293B))),
+                  ),
+                  Icon(Icons.calendar_today_rounded, size: 14, color: _accent),
+                ],
+              ),
+            ),
+          ),
+        ),
       ],
     );
   }
 
-  Widget _buildEntryRow(Map<String, dynamic> d) {
-    final id = strOf(d, ['id', 'deliveryId', 'entryId']);
-    final date = strOf(d, ['date', 'deliveryDate'], '—');
-    final name = strOf(d, ['clientName', 'name'], '—');
-    final liters = numOf(d, ['liters', 'litres']);
+  Widget _buildEntryCard(Map<String, dynamic> d) {
+    final date = strOf(d, ['date']);
+    var name = strOf(d, ['clientName']);
+    if (name.isEmpty) {
+      final cid = strOf(d, ['clientId']);
+      for (final c in _clients) {
+        if (strOf(c, ['id']) == cid) {
+          name = strOf(c, ['name']);
+          break;
+        }
+      }
+    }
+    if (name.isEmpty) name = '—';
     final status = strOf(d, ['status'], 'delivered').toLowerCase();
-    final corrected = d['corrected'] == true || d['isCorrected'] == true;
+    final liters = numOf(d, ['quantityLiters']) ?? 0;
+    final amount = numOf(d, ['amountRupees']) ?? 0;
+    final note = strOf(d, ['note']);
+    final statusLabel = status == 'delivered'
+        ? trLang(widget.lang, 'Delivered', 'डिलीवर्ड', 'डिलिव्हर')
+        : status == 'missed'
+            ? trLang(widget.lang, 'Missed', 'छूटी', 'चुकली')
+            : status == 'holiday'
+                ? trLang(widget.lang, 'Holiday', 'छुट्टी', 'सुट्टी')
+                : status;
+    final statusColor = status == 'delivered'
+        ? const Color(0xFF047857)
+        : status == 'holiday'
+            ? const Color(0xFF0288D1)
+            : const Color(0xFFB91C1C);
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: farmerCard(
-        borderColor: _accent.withValues(alpha: 0.25),
-        child: Row(
+    return farmerCard(
+      borderColor: _accent.withValues(alpha: 0.22),
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(name,
+                    style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF1E293B)),
+                    maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+              farmerStatusChip(statusLabel, statusColor),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Text(date.isEmpty ? '—' : _mmddyyyy(date),
+                  style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF64748B))),
+              const SizedBox(width: 12),
+              Text('${_qtyStr(liters)} L',
+                  style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF334155))),
+              const SizedBox(width: 12),
+              Text('₹${_money(amount)}',
+                  style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w800, color: const Color(0xFF047857))),
+            ],
+          ),
+          if (note.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(note, style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B))),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Record Delivery Entry modal — safe controller disposal via State.dispose.
+// ---------------------------------------------------------------------------
+class _RecordDeliveryEntryDialog extends StatefulWidget {
+  final String lang;
+  final List<Map<String, dynamic>> activeClients;
+
+  const _RecordDeliveryEntryDialog({required this.lang, required this.activeClients});
+
+  @override
+  State<_RecordDeliveryEntryDialog> createState() => _RecordDeliveryEntryDialogState();
+}
+
+class _RecordDeliveryEntryDialogState extends State<_RecordDeliveryEntryDialog> {
+  late String _clientId;
+  String _status = 'delivered';
+  late String _date;
+  late final TextEditingController _litersCtrl;
+  late final TextEditingController _noteCtrl;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _clientId = widget.activeClients.isEmpty ? '' : strOf(widget.activeClients.first, ['id']);
+    final now = DateTime.now();
+    _date = '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    _litersCtrl = TextEditingController(text: '1');
+    _noteCtrl = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _litersCtrl.dispose();
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  String _mmddyyyy(String iso) {
+    final p = iso.split('-');
+    if (p.length == 3 && p[0].length == 4) return '${p[1].padLeft(2, '0')}/${p[2].padLeft(2, '0')}/${p[0]}';
+    return iso;
+  }
+
+  Future<void> _save() async {
+    if (_clientId.isEmpty) {
+      setState(() => _error = trLang(widget.lang, 'Pick a client.', 'ग्राहक चुनें।', 'ग्राहक निवडा.'));
+      return;
+    }
+    num? qty;
+    final litersText = _litersCtrl.text.trim();
+    if (_status == 'delivered' && litersText.isNotEmpty) {
+      qty = num.tryParse(litersText);
+      if (qty == null || qty <= 0 || qty > 100) {
+        setState(() => _error = trLang(widget.lang,
+            'Liters must be more than 0 (max 100) — or leave blank for default.',
+            'लीटर 0 से अधिक (अधिकतम 100) होने चाहिए — या डिफ़ॉल्ट के लिए खाली छोड़ें।',
+            'लिटर 0 पेक्षा जास्त (जास्तीत जास्त 100) असावेत — किंवा डिफॉल्टसाठी रिकामे सोडा.'));
+        return;
+      }
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final payload = <String, dynamic>{
+      'clientId': _clientId,
+      'date': _date,
+      'status': _status,
+      'note': _noteCtrl.text.trim(),
+    };
+    if (_status == 'delivered' && qty != null) payload['quantityLiters'] = qty;
+    try {
+      await ApiService.recordMilkSellerDelivery(payload);
+      if (!mounted) return;
+      farmerToast(context, trLang(widget.lang, 'Delivery recorded.', 'डिलीवरी दर्ज हुई।', 'डिलिव्हरी नोंदवली.'), const Color(0xFF047857));
+      Navigator.of(context).pop(true);
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = e.message;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = 'Could not save delivery — please try again.';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = widget.lang;
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: Text(trLang(lang, 'Record Delivery Entry', 'डिलीवरी प्रविष्टि दर्ज करें', 'डिलिव्हरी नोंद नोंदवा'),
+          style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            DropdownButtonFormField<String>(
+              initialValue: _clientId,
+              isExpanded: true,
+              decoration: farmerInputDeco(trLang(lang, 'Client *', 'ग्राहक *', 'ग्राहक *')),
+              items: [
+                DropdownMenuItem(value: '', child: Text(trLang(lang, 'Select…', 'चुनें…', 'निवडा…'), style: GoogleFonts.inter(fontSize: 12))),
+                for (final c in widget.activeClients)
+                  DropdownMenuItem(value: strOf(c, ['id']), child: Text(strOf(c, ['name'], '—'), style: GoogleFonts.inter(fontSize: 12))),
+              ],
+              onChanged: _busy ? null : (v) => setState(() => _clientId = v ?? ''),
+            ),
+            const SizedBox(height: 10),
+            InkWell(
+              onTap: _busy
+                  ? null
+                  : () async {
+                      final now = DateTime.now();
+                      final d = await showDatePicker(
+                        context: context,
+                        initialDate: DateTime.tryParse(_date) ?? now,
+                        firstDate: DateTime(2024),
+                        lastDate: DateTime(now.year + 2),
+                      );
+                      if (d != null && mounted) {
+                        setState(() => _date =
+                            '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}');
+                      }
+                    },
+              borderRadius: BorderRadius.circular(10),
+              child: InputDecorator(
+                decoration: farmerInputDeco(trLang(lang, 'Date *', 'तारीख *', 'तारीख *'), icon: Icons.calendar_month_rounded),
+                child: Text(_mmddyyyy(_date), style: GoogleFonts.inter(fontSize: 12.5)),
+              ),
+            ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              initialValue: _status,
+              isExpanded: true,
+              decoration: farmerInputDeco(trLang(lang, 'Status', 'स्थिति', 'स्थिती')),
+              items: [
+                DropdownMenuItem(value: 'delivered', child: Text(trLang(lang, 'Delivered', 'डिलीवर्ड', 'डिलिव्हर'), style: GoogleFonts.inter(fontSize: 12))),
+                DropdownMenuItem(value: 'missed', child: Text(trLang(lang, 'Missed', 'छूटी', 'चुकली'), style: GoogleFonts.inter(fontSize: 12))),
+                DropdownMenuItem(value: 'holiday', child: Text(trLang(lang, 'Holiday', 'छुट्टी', 'सुट्टी'), style: GoogleFonts.inter(fontSize: 12))),
+              ],
+              onChanged: _busy ? null : (v) => setState(() => _status = v ?? 'delivered'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _litersCtrl,
+              onChanged: (_) => setState(() {}),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: farmerInputDeco(trLang(lang, 'Liters (blank = default)', 'लीटर (खाली = डिफ़ॉल्ट)', 'लिटर (रिकामे = डिफॉल्ट)'),
+                  icon: Icons.water_drop_outlined),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _noteCtrl,
+              maxLines: 2,
+              decoration: farmerInputDeco(trLang(lang, 'Note', 'नोट', 'टीप')),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Text(_error!, style: GoogleFonts.inter(fontSize: 11.5, color: Colors.red.shade700)),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(false),
+          child: Text(trLang(lang, 'Cancel', 'रद्द', 'रद्द करा')),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF059669), foregroundColor: Colors.white),
+          onPressed: _busy ? null : _save,
+          child: Text(_busy
+              ? trLang(lang, 'Saving…', 'सहेज रहे हैं…', 'जतवत आहोत…')
+              : trLang(lang, 'Save Entry', 'प्रविष्टि सहेजें', 'नोंद जतन करा')),
+        ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Bulk Mark Day modal — safe controller disposal via State.dispose.
+// ---------------------------------------------------------------------------
+class _BulkMarkDayDialog extends StatefulWidget {
+  final String lang;
+  final List<Map<String, dynamic>> activeClients;
+
+  const _BulkMarkDayDialog({required this.lang, required this.activeClients});
+
+  @override
+  State<_BulkMarkDayDialog> createState() => _BulkMarkDayDialogState();
+}
+
+class _BulkRow {
+  final String clientId;
+  final String name;
+  String status;
+  final TextEditingController litersCtrl;
+
+  _BulkRow({required this.clientId, required this.name, required this.status, required this.litersCtrl});
+
+  void dispose() => litersCtrl.dispose();
+}
+
+class _BulkMarkDayDialogState extends State<_BulkMarkDayDialog> {
+  late String _bulkDate;
+  bool _markMissed = false;
+  late final List<_BulkRow> _rows;
+  bool _saving = false;
+  String? _error;
+
+  static const _accent = Color(0xFFC68A00);
+
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    _bulkDate = '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    _rows = [
+      for (final c in widget.activeClients)
+        _BulkRow(
+          clientId: strOf(c, ['id']),
+          name: strOf(c, ['name'], '—'),
+          status: 'delivered',
+          litersCtrl: TextEditingController(
+              text: (numOf(c, ['defaultQuantityLiters']) ?? 0) % 1 == 0
+                  ? (numOf(c, ['defaultQuantityLiters']) ?? 0).toStringAsFixed(0)
+                  : (numOf(c, ['defaultQuantityLiters']) ?? 0).toString()),
+        ),
+    ];
+  }
+
+  @override
+  void dispose() {
+    for (final r in _rows) {
+      r.dispose();
+    }
+    super.dispose();
+  }
+
+  String _mmddyyyy(String iso) {
+    final p = iso.split('-');
+    if (p.length == 3 && p[0].length == 4) return '${p[1].padLeft(2, '0')}/${p[2].padLeft(2, '0')}/${p[0]}';
+    return iso;
+  }
+
+  Future<void> _save() async {
+    final entries = <Map<String, dynamic>>[];
+    for (final r in _rows) {
+      final text = r.litersCtrl.text.trim();
+      final e = <String, dynamic>{
+        'clientId': r.clientId,
+        'status': r.status,
+        'note': '',
+      };
+      if (r.status == 'delivered' && text.isNotEmpty) {
+        final q = num.tryParse(text);
+        if (q == null || q <= 0 || q > 100) {
+          setState(() => _error = trLang(widget.lang,
+              'Each delivered quantity must be more than 0 L (max 100), or leave blank for default.',
+              'प्रत्येक डिलीवर्ड मात्रा 0 से अधिक लीटर (अधिकतम 100) होनी चाहिए, या डिफ़ॉल्ट के लिए खाली छोड़ें।',
+              'प्रत्येक डिलिव्हर केलेली मात्रा 0 पेक्षा जास्त लिटर (जास्तीत जास्त 100) असावी, किंवा डिफॉल्टसाठी रिकामी सोडा.'));
+          return;
+        }
+        e['quantityLiters'] = q;
+      }
+      entries.add(e);
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await ApiService.bulkRecordMilkSellerDeliveries(
+        date: _bulkDate,
+        markUnlistedMissed: _markMissed,
+        entries: entries,
+      );
+      if (!mounted) return;
+      farmerToast(
+          context,
+          trLang(widget.lang, 'Bulk entries saved for $_bulkDate.', 'समूह नोंदी सहेजी गईं।', 'समूह नोंदी जतन झाल्या.'),
+          const Color(0xFF047857));
+      Navigator.of(context).pop(true);
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = e.message;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = 'Could not save bulk entries — please try again.';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = widget.lang;
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: Text(trLang(lang, 'Bulk Mark Day', 'बल्क मार्क डे', 'बल्क मार्क डे'),
+          style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              trLang(lang, "Mark today's (or any day's) deliveries for all active clients at once",
+                  'आज की (या किसी भी दिन की) डिलीवरी सभी सक्रिय ग्राहकों के लिए एक साथ चिह्नित करें',
+                  'आजची (किंवा कोणत्याही दिवसाची) डिलीवरी सर्व सक्रिय ग्राहकांसाठी एकाचवेळी चिन्हांकित करा'),
+              style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF475569)),
+            ),
+            const SizedBox(height: 10),
+            InkWell(
+              onTap: _saving
+                  ? null
+                  : () async {
+                      final now = DateTime.now();
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: DateTime.tryParse(_bulkDate) ?? now,
+                        firstDate: DateTime(2024),
+                        lastDate: DateTime(2030),
+                      );
+                      if (picked != null && mounted) {
+                        setState(() => _bulkDate =
+                            '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}');
+                      }
+                    },
+              borderRadius: BorderRadius.circular(10),
+              child: InputDecorator(
+                decoration: farmerInputDeco(trLang(lang, 'Date', 'तारीख', 'तारीख'), icon: Icons.calendar_month_rounded),
+                child: Text(_mmddyyyy(_bulkDate), style: GoogleFonts.inter(fontSize: 12.5)),
+              ),
+            ),
+            const SizedBox(height: 6),
+            InkWell(
+              onTap: _saving ? null : () => setState(() => _markMissed = !_markMissed),
+              child: Row(
                 children: [
-                  Text(name.isNotEmpty ? name : date,
-                      style: GoogleFonts.inter(
-                          fontSize: 13, fontWeight: FontWeight.w700, color: const Color(0xFF1E293B)),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis),
-                  Row(
-                    children: [
-                      if (name.isNotEmpty)
-                        Text(date,
-                            style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF94A3B8))),
-                      if (name.isNotEmpty) const SizedBox(width: 6),
-                      farmerStatusChip(
-                        status,
-                        status == 'delivered'
-                            ? const Color(0xFF047857)
-                            : status == 'holiday'
-                                ? const Color(0xFF0288D1)
-                                : const Color(0xFFB91C1C),
-                      ),
-                      if (corrected) ...[
-                        const SizedBox(width: 6),
-                        farmerStatusChip(
-                          trLang(widget.lang, 'Corrected', 'सुधारा', 'सुधारले'),
-                          const Color(0xFFB45309),
-                        ),
-                      ],
-                    ],
+                  Checkbox(
+                    value: _markMissed,
+                    activeColor: _accent,
+                    onChanged: _saving ? null : (v) => setState(() => _markMissed = v ?? false),
+                  ),
+                  Expanded(
+                    child: Text(
+                      trLang(lang, 'Mark unlisted clients as missed', 'सूचीबद्ध न ग्राहकों को चूका चिह्नित करें', 'यादीतील नसलेल्या ग्राहकांना चुकीचे चिन्ह'),
+                      style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w600, color: const Color(0xFF475569)),
+                    ),
                   ),
                 ],
               ),
             ),
-            Text(
-              liters != null
-                  ? '${liters.toStringAsFixed(liters % 1 == 0 ? 0 : 1)}${trLang(widget.lang, 'L', 'ली', 'लि')}'
-                  : '—',
-              style: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w800, color: _accent),
-            ),
-            if (id.isNotEmpty)
-              IconButton(
-                tooltip: trLang(widget.lang, 'Correct', 'सुधारें', 'सुधारा'),
-                onPressed: _busyId == id ? null : () => _correct(d),
-                icon: const Icon(Icons.edit_outlined, size: 16, color: Color(0xFF64748B)),
+            const SizedBox(height: 6),
+            for (var i = 0; i < _rows.length; i++) ...[
+              if (i > 0) const Divider(height: 10, color: Color(0xFFF1F5F9)),
+              Builder(
+                builder: (_) {
+                  final row = _rows[i];
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(row.name,
+                          style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF334155)),
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              initialValue: row.status,
+                              isExpanded: true,
+                              decoration: InputDecoration(
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                              ),
+                              items: [
+                                DropdownMenuItem(value: 'delivered', child: Text(trLang(lang, 'Delivered', 'डिलीवर्ड', 'डिलिव्हर'), style: GoogleFonts.inter(fontSize: 11.5))),
+                                DropdownMenuItem(value: 'missed', child: Text(trLang(lang, 'Missed', 'छूटे', 'चुकले'), style: GoogleFonts.inter(fontSize: 11.5))),
+                                DropdownMenuItem(value: 'holiday', child: Text(trLang(lang, 'Holiday', 'छुट्टी', 'सुट्टी'), style: GoogleFonts.inter(fontSize: 11.5))),
+                              ],
+                              onChanged: _saving ? null : (v) => setState(() => row.status = v ?? 'delivered'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            width: 78,
+                            child: TextField(
+                              controller: row.litersCtrl,
+                              enabled: row.status == 'delivered',
+                              onChanged: (_) => setState(() {}),
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              style: GoogleFonts.inter(fontSize: 12),
+                              decoration: InputDecoration(
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Text('L', style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF64748B))),
+                        ],
+                      ),
+                    ],
+                  );
+                },
               ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Text(_error!, style: GoogleFonts.inter(fontSize: 11.5, color: Colors.red.shade700)),
+            ],
           ],
         ),
       ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+          child: Text(trLang(lang, 'Cancel', 'रद्द', 'रद्द करा')),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF059669), foregroundColor: Colors.white),
+          onPressed: _saving ? null : _save,
+          child: Text(_saving ? 'Saving…' : 'Save ${_rows.length} Entries'),
+        ),
+      ],
     );
   }
 }

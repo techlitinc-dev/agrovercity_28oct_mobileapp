@@ -5,6 +5,7 @@
 
 import 'package:flutter/material.dart';
 import 'booking_requests_page.dart';
+import 'equipment_chat_page.dart';
 import 'equipment_dashboard_page.dart';
 import 'equipment_schedule_page.dart';
 import 'my_equipment_page.dart';
@@ -17,6 +18,7 @@ bool openEquipmentOwnerFeature(BuildContext context, String tileTitle, {String l
     'Equipment Schedule' => EquipmentSchedulePage(lang: lang),
     'Booking Request' => EquipmentBookingRequestsPage(lang: lang),
     'Progress Status' => EquipmentProgressStatusPage(lang: lang),
+    'My Chat' || 'Chat' => EquipmentChatPage(lang: lang),
     _ => null,
   };
   if (page == null) return false;

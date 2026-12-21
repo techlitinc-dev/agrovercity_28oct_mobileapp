@@ -22,7 +22,6 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart' as ph;
 import '../../services/api_service.dart';
-import '../../utils/upload_guard.dart';
 import '../farmer/farmer_page_common.dart';
 
 class AiCropScannerPage extends StatefulWidget {
@@ -120,12 +119,9 @@ class _AiCropScannerPageState extends State<AiCropScannerPage> {
     if (_bytes == null || _scanning) return;
     setState(() => _scanning = true);
     try {
-      // Keep the multipart under the server's 5 MB upload cap (photos are
-      // re-encoded smaller when needed).
-      final prepared = await prepareUploadBytes(_bytes!, _file?.name ?? 'leaf.jpg');
       final payload = await ApiService.scanLeafPhoto(
-        bytes: prepared.bytes,
-        filename: prepared.filename,
+        bytes: _bytes!,
+        filename: _file?.name ?? 'leaf.jpg',
       );
       final gate = payload['gate'] is Map ? Map<String, dynamic>.from(payload['gate'] as Map) : <String, dynamic>{};
       final results = payload['results'] is List

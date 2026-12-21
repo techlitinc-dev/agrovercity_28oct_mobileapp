@@ -64,6 +64,7 @@ void main() {
 
   MockClient apiMock({
     Map<String, dynamic>? learning,
+    List<Map<String, dynamic>>? catalog,
     void Function(String path, Map<String, dynamic> body)? onPost,
   }) {
     return MockClient((request) async {
@@ -84,8 +85,9 @@ void main() {
         return http.Response('{"error":{"message":"unexpected POST $path"}}', 404);
       }
       if (path == '/v1/courses') {
+        final list = catalog ?? [enrolledCourse];
         return http.Response(
-            jsonEncode({'data': [enrolledCourse], 'page': 1, 'pageSize': 20, 'total': 1}), 200);
+            jsonEncode({'data': list, 'page': 1, 'pageSize': 20, 'total': list.length}), 200);
       }
       if (path == '/v1/courses/my-learning') {
         return http.Response(jsonEncode(learning ?? groupedLearning()), 200);
@@ -206,20 +208,30 @@ void main() {
       );
     }
 
-    testWidgets('catalog renders the teacher-listed course and its category option',
+    testWidgets('catalog hides enrolled courses and shows un-enrolled teacher courses + categories',
         (tester) async {
+      const unEnrolled = {
+        'id': 'c3',
+        'title': 'Soil Health Basics',
+        'category': 'Soil',
+        'instructor': 'Dr. Patil',
+        'isFree': true,
+        'lessonsCount': 6,
+      };
+      final client = apiMock(catalog: [enrolledCourse, unEnrolled]);
       await runCoursesPage(tester, () async {
-        // Course card with its category chip (teacher-published course —
-        // the server only serves published courses to the catalog).
-        expect(find.text('Drip Fertigation Mastery'), findsOneWidget);
-        expect(find.text('IRRIGATION'), findsOneWidget);
+        // Enrolled course (c1, in My Learning) is hidden from Course Catalog;
+        // un-enrolled teacher-published course renders with its category.
+        expect(find.text('Soil Health Basics'), findsOneWidget);
+        expect(find.text('SOIL'), findsOneWidget);
+        expect(find.text('Drip Fertigation Mastery'), findsNothing);
         expect(find.text('Enroll for Free'), findsOneWidget);
-        // The category dropdown derives its options from the live courses,
-        // so a teacher-added category appears automatically.
+        // Category dropdown still derives from all live courses (incl. Irrigation).
         await tester.tap(find.text('All'));
         await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Soil'), findsWidgets);
         expect(find.text('Irrigation'), findsWidgets);
-      });
+      }, client: client);
     });
 
     testWidgets('My Learning shows My Courses and Saved Courses as stacked blocks',

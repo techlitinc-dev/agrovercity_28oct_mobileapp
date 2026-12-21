@@ -1,17 +1,15 @@
 // ==========================================================================
 // MILK VENDOR PAGE (docs/09) — Delivery Analytics
-// Web parity: /milkSeller/analytics — the website renders the SAME
-// MilkSellerDesk at all four desk routes; this route's title is "Delivery
-// Analytics" and it opens on the Analytics tab. Standalone builds therefore
-// return the desk; `embedded: true` keeps the analytics BODY for the desk's
-// Analytics tab. API: GET /v1/milk-seller/analytics[?month=YYYY-MM] (MV2).
+// Single-purpose page (user decision 2026-12-21): outer desk tabs
+// (Clients / Deliveries / Bills / Analytics) and outer tab name `Analytics`
+// removed. Standalone renders gold header `Delivery Analytics` + analytics
+// body directly. API: GET /v1/milk-seller/analytics (MV2).
 // ==========================================================================
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
 import '../farmer/farmer_page_common.dart';
-import 'punch_sheet_page.dart';
 
 class MilkAnalyticsPage extends StatefulWidget {
   final String lang;
@@ -133,11 +131,11 @@ class _MilkAnalyticsPageState extends State<MilkAnalyticsPage> {
                   farmerCard(
                     child: Row(
                       children: [
-                        _tile(trLang(widget.lang, 'Clients', 'ग्राहक', 'ग्राहक'),
+                        _tile(trLang(widget.lang, 'Total clients', 'कुल ग्राहक', 'एकूण ग्राहक'),
                             '${clients['total'] ?? 0}', const Color(0xFF64748B)),
-                        _tile(trLang(widget.lang, 'Active', 'सक्रिय', 'सक्रिय'),
+                        _tile(trLang(widget.lang, 'Active clients', 'सक्रिय ग्राहक', 'सक्रिय ग्राहक'),
                             '${clients['active'] ?? 0}', const Color(0xFF047857)),
-                        _tile(trLang(widget.lang, 'New', 'नए', 'नवीन'),
+                        _tile(trLang(widget.lang, 'New clients', 'नए ग्राहक', 'नवीन ग्राहक'),
                             '${clients['newThisMonth'] ?? 0}', const Color(0xFFB45309)),
                       ],
                     ),
@@ -214,8 +212,8 @@ class _MilkAnalyticsPageState extends State<MilkAnalyticsPage> {
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       child: Center(
                         child: Text(
-                          trLang(widget.lang, 'Complete vendor KYC to see analytics.',
-                              'एनालिटिक्स देखने के लिए विक्रेता KYC पूरा करें।', 'ॲनालिटिक्ससाठी विक्रेता KYC पूर्ण करा.'),
+                          trLang(widget.lang, 'Analytics data unavailable right now.',
+                              'अभी एनालिटिक्स उपलब्ध नहीं।', 'सध्या विश्लेषण उपलब्ध नाही.'),
                           textAlign: TextAlign.center,
                           style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF94A3B8)),
                         ),
@@ -226,14 +224,75 @@ class _MilkAnalyticsPageState extends State<MilkAnalyticsPage> {
       ),
     );
     if (widget.embedded) return body;
-    // Website parity: the standalone route IS the desk, titled "Delivery
-    // Analytics", opening on the Analytics tab.
-    return MilkPunchSheetPage(
-      lang: widget.lang,
-      titleEn: 'Delivery Analytics',
-      titleHi: 'डिलीवरी एनालिटिक्स',
-      titleMr: 'डिलिव्हरी ॲनालिटिक्स',
-      initialTab: 3,
+    return Scaffold(
+      backgroundColor: const Color(0xFFF8FAFC),
+      body: Column(
+        children: [
+          _header(context),
+          Expanded(child: body),
+        ],
+      ),
+    );
+  }
+
+  Widget _header(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Color(0xFF8D6E00), Color(0xFFC68A00), Color(0xFFDAA520)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(6, 8, 14, 16),
+          child: Row(
+            children: [
+              IconButton(
+                onPressed: () => Navigator.maybePop(context),
+                icon: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 22),
+              ),
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
+                ),
+                child: const Icon(Icons.insights_rounded, color: Colors.white, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      trLang(widget.lang, 'Delivery Analytics', 'डिलीवरी एनालिटिक्स', 'डिलिव्हरी ॲनालिटिक्स'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(fontSize: 16.5, fontWeight: FontWeight.w800, color: Colors.white),
+                    ),
+                    Text(
+                      trLang(widget.lang, 'Monthly delivery summary', 'मासिक डिलीवरी सारांश', 'मासिक डिलिव्हरी सारांश'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(fontSize: 11, color: Colors.white.withValues(alpha: 0.85)),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Refresh',
+                onPressed: _load,
+                icon: const Icon(Icons.refresh_rounded, color: Colors.white, size: 20),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

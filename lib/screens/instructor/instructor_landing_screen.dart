@@ -4,10 +4,11 @@
 // carousel, "All Services" grid, context card, sculpted bottom nav
 // (Switch Persona · AI Bot · All Tools) — populated with the 4 instructor
 // home surfaces (website sidebar parity, mainfeatures.md §3.9 core four):
-// Dashboard · Academic Studio · Course Builder · Batches & Questions; the
-// routed tools (Enrollment Requests · Students Roster · Batches ·
-// Assignments · Certificates) stay reachable via Academic Studio → Console
-// Modules. Live /v1/teachers/home + /earnings context. Cyan #0097A7 accents.
+// Dashboard · Academic Studio · Course Builder in row 1; Student Chat in
+// row 2 (3 columns; Batches & Questions removed 2026-12-21 user req).
+// Console tools (Enrollment Requests · Course Learners · Questions Desk ·
+// Certificates) live under Academic Studio → Console Modules. Live
+// /v1/teachers/home + /earnings context. Cyan #0097A7 accents.
 // ==========================================================================
 // ==========================================================================
 // ==========================================================================
@@ -42,7 +43,7 @@ import '../woman_hub/woman_hub_landing_screen.dart';
 import 'instructor_dashboard_page.dart';
 import 'academic_studio_page.dart';
 import 'course_builder_page.dart';
-import 'batches_questions_page.dart';
+import 'student_chat_desk_page.dart';
 
 
 
@@ -712,10 +713,10 @@ class _InstructorLandingScreenState extends State<InstructorLandingScreen> {
   }
 
   // ==========================================
-  // "ALL SERVICES" GRID — the 4 instructor home surfaces
-  // (website sidebar parity: mainfeatures §3.9 core four; the routed
-  // tools — Enrollment Requests · Students Roster · Batches · Assignments ·
-  // Certificates — live under Academic Studio → Console Modules)
+  // "ALL SERVICES" GRID — 3 columns: row 1 has 3 core cards (Dashboard ·
+  // Academic Studio · Course Builder), row 2 has Student Chat (chat window
+  // between gurukul instructor / Teacher persona and students). Batches &
+  // Questions removed from All Services (2026-12-21 user decision).
   // ==========================================
   Widget _buildServicesGrid() {
     Widget card({
@@ -727,66 +728,79 @@ class _InstructorLandingScreenState extends State<InstructorLandingScreen> {
       required String titleHi,
       required String titleMr,
       required VoidCallback onTap,
-    }) =>
-        Expanded(
-          child: _buildServiceCard(
-            iconData: iconData,
-            iconColor: iconColor,
-            bgColor: bgColor,
-            badgeText: badgeText,
-            titleEn: titleEn,
-            titleHi: titleHi,
-            titleMr: titleMr,
-            onTap: onTap,
-          ),
-        );
+    }) {
+      return Expanded(
+        child: _buildServiceCard(
+          iconData: iconData,
+          iconColor: iconColor,
+          bgColor: bgColor,
+          badgeText: badgeText,
+          titleEn: titleEn,
+          titleHi: titleHi,
+          titleMr: titleMr,
+          onTap: onTap,
+        ),
+      );
+    }
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16.0),
-      child: Row(
+      child: Column(
         children: [
-          card(
-            iconData: Icons.speed_rounded,
-            iconColor: _accent,
-            bgColor: const Color(0xFFE0F7FA),
-            badgeText: 'Menu',
-            titleEn: 'Dashboard',
-            titleHi: 'डैशबोर्ड',
-            titleMr: 'डॅशबोर्ड',
-            onTap: () => _openPage(InstructorDashboardPage(lang: _currentLanguage)),
+          Row(
+            children: [
+              card(
+                iconData: Icons.speed_rounded,
+                iconColor: _accent,
+                bgColor: const Color(0xFFE0F7FA),
+                badgeText: 'Menu',
+                titleEn: 'Dashboard',
+                titleHi: 'डैशबोर्ड',
+                titleMr: 'डॅशबोर्ड',
+                onTap: () => _openPage(InstructorDashboardPage(lang: _currentLanguage)),
+              ),
+              const SizedBox(width: 10),
+              card(
+                iconData: Icons.auto_awesome_motion_rounded,
+                iconColor: const Color(0xFF006064),
+                bgColor: const Color(0xFFE0F7FA),
+                badgeText: 'Menu',
+                titleEn: 'Academic\nStudio',
+                titleHi: 'एकेडमिक\nस्टूडियो',
+                titleMr: 'अकॅडमिक\nस्टुडिओ',
+                onTap: () => _openPage(AcademicStudioPage(lang: _currentLanguage)),
+              ),
+              const SizedBox(width: 10),
+              card(
+                iconData: Icons.construction_rounded,
+                iconColor: const Color(0xFF006064),
+                bgColor: const Color(0xFFE0F7FA),
+                badgeText: 'Menu',
+                titleEn: 'Course\nBuilder',
+                titleHi: 'कोर्स\nबिल्डर',
+                titleMr: 'कोर्स बिल्डर',
+                onTap: () => _openPage(CourseBuilderPage(lang: _currentLanguage)),
+              ),
+            ],
           ),
-          const SizedBox(width: 10),
-          card(
-            iconData: Icons.auto_awesome_motion_rounded,
-            iconColor: const Color(0xFF006064),
-            bgColor: const Color(0xFFE0F7FA),
-            badgeText: 'Menu',
-            titleEn: 'Academic\nStudio',
-            titleHi: 'एकेडमिक\nस्टूडियो',
-            titleMr: 'अकॅडमिक\nस्टुडिओ',
-            onTap: () => _openPage(AcademicStudioPage(lang: _currentLanguage)),
-          ),
-          const SizedBox(width: 10),
-          card(
-            iconData: Icons.construction_rounded,
-            iconColor: const Color(0xFF006064),
-            bgColor: const Color(0xFFE0F7FA),
-            badgeText: 'Menu',
-            titleEn: 'Course\nBuilder',
-            titleHi: 'कोर्स\nबिल्डर',
-            titleMr: 'कोर्स\nबिल्डर',
-            onTap: () => _openPage(CourseBuilderPage(lang: _currentLanguage)),
-          ),
-          const SizedBox(width: 10),
-          card(
-            iconData: Icons.quiz_rounded,
-            iconColor: _accent,
-            bgColor: const Color(0xFFE0F7FA),
-            badgeText: 'Menu',
-            titleEn: 'Batches &\nQuestions',
-            titleHi: 'बैच और\nप्रश्न',
-            titleMr: 'बॅच व\nप्रश्न',
-            onTap: () => _openPage(BatchesQuestionsPage(lang: _currentLanguage)),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              card(
+                iconData: Icons.chat_bubble_rounded,
+                iconColor: _accent,
+                bgColor: const Color(0xFFE0F7FA),
+                badgeText: 'Menu',
+                titleEn: 'Student Chat',
+                titleHi: 'छात्र चैट',
+                titleMr: 'विद्यार्थी चॅट',
+                onTap: () => _openPage(StudentChatDeskPage(lang: _currentLanguage)),
+              ),
+              const SizedBox(width: 10),
+              const Expanded(child: SizedBox.shrink()),
+              const SizedBox(width: 10),
+              const Expanded(child: SizedBox.shrink()),
+            ],
           ),
         ],
       ),
@@ -1381,11 +1395,11 @@ class _InstructorLandingScreenState extends State<InstructorLandingScreen> {
         () => _openPage(CourseBuilderPage(lang: _currentLanguage)),
       ),
       (
-        Icons.quiz_rounded,
+        Icons.chat_bubble_rounded,
         _accent,
-        _loc(en: 'Batches & Questions', hi: 'बैच और प्रश्न', mr: 'बॅच व प्रश्न'),
-        _loc(en: 'Enquiries desk', hi: 'पूछताछ डेस्क', mr: 'चौकशी डेस्क'),
-        () => _openPage(BatchesQuestionsPage(lang: _currentLanguage)),
+        _loc(en: 'Student Chat', hi: 'छात्र चैट', mr: 'विद्यार्थी चॅट'),
+        _loc(en: 'Chat with students & learners', hi: 'छात्रों और शिक्षार्थियों से चैट', mr: 'विद्यार्थ्यांशी चॅट'),
+        () => _openPage(StudentChatDeskPage(lang: _currentLanguage)),
       ),
     ];
     showModalBottomSheet(

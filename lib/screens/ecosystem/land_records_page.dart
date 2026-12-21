@@ -23,7 +23,6 @@ import '../../models/user_model.dart';
 import '../../services/api_service.dart';
 import '../../services/storage_service.dart';
 import '../../utils/file_download.dart';
-import '../../utils/upload_guard.dart';
 import '../farmer/farmer_page_common.dart';
 
 class LandRecordsPage extends StatefulWidget {
@@ -274,23 +273,6 @@ class _LandRecordsPageState extends State<LandRecordsPage> {
           return;
         }
         picked = _PickedUpload(name: f.name, bytes: bytes, size: await f.xFile.length());
-        if (isOversizedNonImage(picked!.size, picked!.name)) {
-          // Server hard cap is 5 MB (413 FILE_TOO_LARGE, live-verified
-          // 2026-12-19) and PDFs cannot be shrunk — reject up front with a
-          // clear message instead of letting the server fail the upload.
-          if (mounted) {
-            farmerToast(
-              context,
-              trLang(widget.lang, 'This file is over 5 MB — please choose a smaller PDF (or a photo of the paper).',
-                  'यह फ़ाइल 5 MB से बड़ी है — कृपया छोटा PDF चुनें (या कागज़ की फोटो)।',
-                  'ही फाइल 5 MB पेक्षा मोठी आहे — छोटी PDF निवडा (किंवा कागदाचा फोटो).'),
-              Colors.red.shade700,
-            );
-          }
-          picked = null;
-          setSheet(() {});
-          return;
-        }
         // Prefill location fields from a metadata-style file name
         // (712_Gat_Village_Taluka_District.ext), if present.
         final parts = (f.name.split('.').first).split('_');
@@ -411,12 +393,8 @@ class _LandRecordsPageState extends State<LandRecordsPage> {
                           setSheet(() => busy = true);
                           try {
                             final gat = sanitize(gatCtrl.text);
-                            // Keep the upload under the server's 5 MB cap
-                            // (oversized photos are re-encoded smaller).
-                            final prepared = await prepareUploadBytes(
-                                picked!.bytes, picked!.name);
-                            final ext = prepared.filename.contains('.')
-                                ? prepared.filename.split('.').last.toLowerCase()
+                            final ext = picked!.name.contains('.')
+                                ? picked!.name.split('.').last.toLowerCase()
                                 : 'pdf';
                             final name = '712_${gat.isEmpty ? '-' : gat}_'
                                 '${sanitize(villageCtrl.text)}_'
@@ -425,7 +403,7 @@ class _LandRecordsPageState extends State<LandRecordsPage> {
                             final doc = await ApiService.uploadVaultDocument(
                               docType: '712',
                               fileName: name,
-                              fileBytes: prepared.bytes,
+                              fileBytes: picked!.bytes,
                             );
                             await StorageService.saveLandRecordMeta(doc.id, {
                               if (placeCtrl.text.trim().isNotEmpty) 'place': placeCtrl.text.trim(),

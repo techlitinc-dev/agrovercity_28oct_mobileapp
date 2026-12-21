@@ -107,7 +107,22 @@ void main() {
       await tester.tap(find.textContaining('Booking'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));
-      expect(find.text('No booking requests'), findsOneWidget);
+      expect(find.text('No pending requests'), findsOneWidget);
+    });
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Maintenance & TDS tile removed; My Chat tile opens EquipmentChatPage', (tester) async {
+    await pumpLanding(tester, act: () async {
+      expect(find.textContaining('Maintenance'), findsNothing);
+      expect(find.text('Pro'), findsNothing);
+      expect(find.text('My\nChat'), findsOneWidget);
+      await tester.tap(find.text('My\nChat'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('My Chat'), findsOneWidget);
+      expect(find.text('Booking chats'), findsOneWidget);
+      expect(find.text('All conversations'), findsOneWidget);
     });
     await tester.pumpWidget(const SizedBox());
   });
