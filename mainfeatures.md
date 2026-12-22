@@ -24,7 +24,7 @@ These are the personas a user can select at registration and switch between in t
 | 8 | Agri Market Seller | `agriMarketSeller` | 🛍️ |
 | 9 | Gurukul Instructor | `instructor` | 🎓 |
 
-> **Backend roster note (2026-12-16):** the backend additionally recognizes 11 more persona keys (`broker`, `dairyManager`, `vet`, `fpoManager`, `exporter`, `directBuyer`, `bankManager`, `insuranceProvider`, `coldStorageProvider`, `gaushalaManager`, `nursery` — all live-proven via quick-login). These are **not product personas** and are slated for permanent removal per the spec in [`docs/gapmodule0.md`](docs/gapmodule0.md) §F (Tier-1 untouched; `/v1/broker/*` stays — it is the Agri Vyapari module's API family).
+> **Backend roster note (2026-12-16):** the backend additionally recognizes 11 more persona keys (`broker`, `dairyManager`, `vet`, `fpoManager`, `exporter`, `directBuyer`, `bankManager`, `insuranceProvider`, `coldStorageProvider`, `gaushalaManager`, `nursery` — all live-proven via quick-login). These are **not product personas** and were **permanently removed 2026-12-22** per [`docs/gapmodule0.md`](docs/gapmodule0.md) §F/#55 — backend routers (livestock/vet/gaushala/dairy, post-harvest cold storage, finance/loans/bank-accounts, offline sync), their website/superadmin surfaces and tests are deleted; `/v1/broker/*` stays — it is the Agri Vyapari module's API family).
 
 ---
 
@@ -128,7 +128,7 @@ These are the personas a user can select at registration and switch between in t
 
 ### 3.5 Equipment Owner 🚜
 - **Dashboard**
-- **My Equipment** — machine registry — app surface note (2026-12-21): Add Equipment **Rate (₹)\*** starts empty (hardcoded 600 prefill removed); machine cards have **Activate / Deactivate** toggle; all subscription/plan upgrade linking removed (`Maintenance & TDS` Pro tile removed; backend `equipmentRental_free` 1-machine cap documented in `gapmodule0.md` #53)
+- **My Equipment** — machine registry — app surface note (2026-12-21): Add Equipment **Rate (₹)\*** starts empty (hardcoded 600 prefill removed); machine cards have **Activate / Deactivate** toggle; all subscription/plan upgrade linking removed (`Maintenance & TDS` Pro tile removed; backend `equipmentRental_free` 1-machine cap **removed permanently** in backend commit `a7b31f7` 2026-12-22 — all plans all personas ₹0 + no limits, effective on next backend redeploy — `gapmodule0.md` #53)
 - **Equipment Schedule** — availability calendar — app surface note (2026-12-21): 7-day / custom-date strip with live slot statuses (Available / Requested / Accepted) plus manual **Set Availability** batches (date range + start/end time **Available** windows via `slotTemplate`, **Unavailable** date blocks via `blockedDates`, and **Pause / Resume** machine listing)
 - **Booking Requests** — incoming rental requests — app surface note (2026-12-21): only still-pending requests show **Approve / Counter / Reject** (countered rows show "Waiting for farmer" + Chat — fixes "only pending booking can be decided"); **Approve** opens **Accept & Connect Directly** (direct-connect terms + 4-digit MPIN → `{termsAccepted: true, mpin?}`) then **Farmer Contact Unlocked** (Call / WhatsApp / Chat); **Counter** sends revised rate and opens 1:1 chat negotiation
 - **Progress Status** — job tracking — app surface note (2026-12-21): **File damage claim** fixed to the exact `DamageClaimIn` contract (Booking/Machine*, Incident Date*, Description*, Estimated Repair Cost ₹*, optional photo evidence — fixes "request validation failed"); TDS summary row retained per user decision
