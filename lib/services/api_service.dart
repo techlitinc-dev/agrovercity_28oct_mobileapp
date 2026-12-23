@@ -5761,21 +5761,17 @@ class ApiService {
   /// L10. Rent price suggestion — GET /v1/land/price-suggestion
   /// (?district=&village=&acres= — village is required server-side).
   static Future<Map<String, dynamic>> getLandPriceSuggestion({
-    required String district,
+    String district = '',
     required String village,
     required double acres,
   }) async {
-    try {
-      final qs = [
-        'district=${Uri.encodeQueryComponent(district)}',
-        'village=${Uri.encodeQueryComponent(village)}',
-        'acres=$acres',
-      ].join('&');
-      final d = await _sendJson('GET', '/v1/land/price-suggestion?$qs');
-      return d is Map ? Map<String, dynamic>.from(d) : {};
-    } catch (_) {
-      return {};
-    }
+    final qs = [
+      if (district.isNotEmpty) 'district=${Uri.encodeQueryComponent(district)}',
+      'village=${Uri.encodeQueryComponent(village)}',
+      'acres=$acres',
+    ].join('&');
+    final d = await _sendJson('GET', '/v1/land/price-suggestion?$qs');
+    return d is Map ? Map<String, dynamic>.from(d) : {};
   }
 
   /// L13. Farmer requirements board — GET /v1/land/requirements/browse
@@ -5790,11 +5786,25 @@ class ApiService {
   }
 
   /// L14. Respond to a requirement — POST …/requirements/{id}/respond
-  /// {message, termsAccepted}
-  static Future<void> respondLandRequirement(String requirementId,
-          {required String message, bool termsAccepted = true}) async =>
-      _sendJson('POST', '/v1/land/requirements/$requirementId/respond',
-          {'message': message, 'termsAccepted': termsAccepted});
+  /// {message, termsAccepted} → {response, chatRoomId}. The backend creates
+  /// the 1:1 chat room and notifies the farmer.
+  static Future<Map<String, dynamic>> respondLandRequirement(String requirementId,
+      {required String message, bool termsAccepted = true}) async {
+    final d = await _sendJson('POST', '/v1/land/requirements/$requirementId/respond',
+        {'message': message, 'termsAccepted': termsAccepted});
+    return d is Map ? Map<String, dynamic>.from(d) : {};
+  }
+
+  /// L19. Accept a farmer's contact request — POST …/lease-requests/{id}/accept-contact
+  /// {termsAccepted, mpin?} → the updated request (status contacted, chatRoomId,
+  /// both contacts revealed). Does NOT finalize a lease (direct-connect).
+  static Future<Map<String, dynamic>> acceptLeaseContact(String requestId,
+      {required bool termsAccepted, String? mpin}) async {
+    final d = await _sendJson('POST',
+        '/v1/land/lease-requests/$requestId/accept-contact',
+        {'termsAccepted': termsAccepted, if (mpin != null && mpin.isNotEmpty) 'mpin': mpin});
+    return d is Map ? Map<String, dynamic>.from(d) : {};
+  }
 
   /// L15. Incoming lease requests — GET /v1/land/lease-requests
   /// Role-gated — degrades to [].
@@ -5806,11 +5816,6 @@ class ApiService {
       return [];
     }
   }
-
-  /// L16-L18. Accept / reject (reason?) / counter
-  /// ({counterRentRupees, note?, durationMonths?}) an incoming lease request.
-  static Future<void> acceptLeaseRequest(String requestId) async =>
-      _sendJson('POST', '/v1/land/lease-requests/$requestId/accept');
 
   static Future<void> rejectLeaseRequest(String requestId,
           {String? reason}) async =>
@@ -6584,6 +6589,50 @@ class ApiService {
       }
     }
     return roomId;
+  }
+
+  /// Farmer's view of equipment-owner damage claims — GET /v1/equipment/my-damage-claims
+  /// (claims joined via the farmer's bookings; backend bc593c7).
+  static Future<List<Map<String, dynamic>>> getMyDamageClaims() async {
+    try {
+      return _listOf(await _sendJson('GET', '$_equipment/my-damage-claims'), ['data', 'items', 'claims']);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// Generate (or regenerate) the booking contract — owner only.
+  static Future<Map<String, dynamic>> generateEquipmentContract(String bookingId) async {
+    final d = await _sendJson('POST', '$_equipment/bookings/$bookingId/contract');
+    return d is Map ? Map<String, dynamic>.from(d) : {};
+  }
+
+  /// MPIN e-sign of the current contract version (both parties).
+  static Future<Map<String, dynamic>> esignEquipmentContract(String bookingId,
+      {required String mpin}) async {
+    final d = await _sendJson('POST', '$_equipment/bookings/$bookingId/contract/esign', {
+      'mpin': mpin,
+      'consentTimestamp': DateTime.now().toUtc().toIso8601String(),
+    });
+    return d is Map ? Map<String, dynamic>.from(d) : {};
+  }
+
+  /// Pre-confirmation negotiation chat for a live equipment booking —
+  /// POST /v1/chat/direct {equipmentBookingId} (backend 46f5194). The
+  /// booking-scoped chat-room stays gated on confirmation + e-sign.
+  static Future<String> openEquipmentNegotiationChat(String bookingId) async {
+    final opened = await _sendJson('POST', '/v1/chat/direct', {'equipmentBookingId': bookingId});
+    if (opened is Map) {
+      final m = Map<String, dynamic>.from(opened);
+      final roomId = (m['chatRoomId'] ?? m['roomId'] ?? m['id'] ?? '').toString();
+      if (roomId.isNotEmpty) return roomId;
+      if (m['data'] is Map) {
+        final inner = Map<String, dynamic>.from(m['data'] as Map);
+        final innerId = (inner['chatRoomId'] ?? inner['roomId'] ?? inner['id'] ?? '').toString();
+        if (innerId.isNotEmpty) return innerId;
+      }
+    }
+    return '';
   }
 
   /// E16-E17. Damage claims — GET|POST /v1/equipment/owner/damage-claims,

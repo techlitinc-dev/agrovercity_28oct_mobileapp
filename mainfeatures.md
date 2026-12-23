@@ -75,7 +75,7 @@ These are the personas a user can select at registration and switch between in t
 ### 2.4 Public / Pre-login
 - Landing page, Legal pages
 - Login / Register
-- Public **Milk Bill** view (shared bill link `/public/milk-bills/:token` → `GET /v1/public/milk-bills/{token}`) — app surface note (2026-12-21): backend token lookup ignores extra query params (live-verified), so the app appends `?customer=<full name>&date=<YYYY-MM-DD>` to real token URLs; `milk-seller` `mbill_` bills have no public token endpoint yet (`gapmodule0.md` #52), so their Share action uses a working WhatsApp `wa.me` link with full name + today's date and a client-side PDF named `milk_bill_<Full_Name>_<YYYY-MM-DD>.pdf` (never a fake 404 link)
+- Public **Milk Bill** view (shared bill link `/public/milk-bills/:token` → `GET /v1/public/milk-bills/{token}`) — app surface note (2026-12-21): backend token lookup ignores extra query params (live-verified), so the app appends `?customer=<full name>&date=<YYYY-MM-DD>` to real token URLs; `milk-seller` `mbill_` bills have no public token endpoint yet (`gapmodule0.md` #52), so their Share action uses a working WhatsApp `wa.me` link with full name + today's date and a client-side PDF named `milk_bill_<Full_Name>_<YYYY-MM-DD>.pdf` (never a fake 404 link) — app surface note (2026-12-22): **Send bill is WhatsApp-first** (marks sent then opens WhatsApp on the client's saved number with a prefilled bill message; 5 s launch timeout); Record payment prefills the **exact** due (no round-up — fixes the "payment exceeds outstanding due" 409); Bills/Payments and Punch Sheet segmented pills got exact-8 radius + selected-pill shadow
 - **Track Delivery** page (public tracking-token link)
 
 ---
@@ -102,9 +102,10 @@ These are the personas a user can select at registration and switch between in t
 ### 3.2 Farm Landlord 🏡
 - **Dashboard**
 - **Post Land Request** — land listings management with the **Add Land** form (Village*/District*/Taluka/State/Area(acres)*/Water Type*(Irrigated|Rainfed)/Expected Rent(₹)*/Rent Unit*/Available From*/Survey-Gat No./Water Source/Soil/Min-Max Duration/Permitted Crops/Farm Land Photo/Notes → List Land)
-- **Requirement Requests** — incoming tenant/farmer requests
-- **My Connections** — leasing connections
+- **Requirement Requests** — incoming tenant/farmer requests — app surface note (2026-12-22): **Accept Contact** (direct-connect terms + optional MPIN → contacts revealed + 1:1 chat room opened) replaced the legacy lease-finalizing Accept; Farmer Requirements **Respond** requires the terms checkbox and opens the created farmer chat; requests/leads with a `chatRoomId` get Chat buttons
+- **My Connections** — leasing connections — app surface note (2026-12-22): a lead with `chatRoomId` (pinned at Accept Contact, backend `6ef604c`) opens chat directly without an active lease
 - (Land Verification removed 2026-12-14 — a web routed extra, not a sidebar item)
+- **App surface note (2026-12-22):** All Services grid is a uniform 2×2 (no placeholder); Add Land **Suggest rent from market data** needs only village + acres and surfaces server errors inline
 
 ### 3.3 Transporter / Gadi 🚚
 - **Dashboard cockpit** with tabs:
@@ -132,7 +133,7 @@ These are the personas a user can select at registration and switch between in t
 - **Equipment Schedule** — availability calendar — app surface note (2026-12-21): 7-day / custom-date strip with live slot statuses (Available / Requested / Accepted) plus manual **Set Availability** batches (date range + start/end time **Available** windows via `slotTemplate`, **Unavailable** date blocks via `blockedDates`, and **Pause / Resume** machine listing)
 - **Booking Requests** — incoming rental requests — app surface note (2026-12-21): only still-pending requests show **Approve / Counter / Reject** (countered rows show "Waiting for farmer" + Chat — fixes "only pending booking can be decided"); **Approve** opens **Accept & Connect Directly** (direct-connect terms + 4-digit MPIN → `{termsAccepted: true, mpin?}`) then **Farmer Contact Unlocked** (Call / WhatsApp / Chat); **Counter** sends revised rate and opens 1:1 chat negotiation
 - **Progress Status** — job tracking — app surface note (2026-12-21): **File damage claim** fixed to the exact `DamageClaimIn` contract (Booking/Machine*, Incident Date*, Description*, Estimated Repair Cost ₹*, optional photo evidence — fixes "request validation failed"); TDS summary row retained per user decision
-- **My Chat** — app surface note (2026-12-21, user request): All Services tile (replacing Maintenance & TDS) + See-all + persona menu + `/equipment-chat` route — lists booking-counterparty chats and all `/v1/chat/rooms` threads with search & unread badges, opening `ChatThreadPage` for owner↔farmer negotiation
+- **My Chat** — app surface note (2026-12-21, user request): All Services tile (replacing Maintenance & TDS) + See-all + persona menu + `/equipment-chat` route — lists booking-counterparty chats and all `/v1/chat/rooms` threads with search & unread badges, opening `ChatThreadPage` for owner↔farmer negotiation — app surface note (2026-12-22): a locked booking chat (409 CHAT_LOCKED — needs confirmation + e-sign) now opens an action sheet with **Accept Booking / Generate Contract / E-sign (MPIN) / Retry** instead of a dead end; pre-confirmation negotiation uses `POST /v1/chat/direct {equipmentBookingId}` (backend `46f5194`)
 
 ### 3.6 Milk Vendor / Doodh Vala 🫗
 - **Dashboard**

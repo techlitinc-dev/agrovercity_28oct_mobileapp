@@ -271,13 +271,23 @@ class _DeliveriesTabState extends State<_DeliveriesTab> implements RouteAware {
       return Expanded(
         child: InkWell(
           key: ValueKey(key),
-          borderRadius: BorderRadius.circular(9),
+          borderRadius: BorderRadius.circular(8),
           onTap: () => _switchView(idx),
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
             decoration: BoxDecoration(
               color: selected ? _accent : Colors.transparent,
-              borderRadius: BorderRadius.circular(9),
+              borderRadius: BorderRadius.circular(8),
+              boxShadow: selected
+                  ? [
+                      BoxShadow(
+                        color: _accent.withValues(alpha: 0.35),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ]
+                  : null,
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -313,7 +323,6 @@ class _DeliveriesTabState extends State<_DeliveriesTab> implements RouteAware {
       child: Row(
         children: [
           seg('punchSwitch_day', 'Day punch', Icons.punch_clock_rounded, 0),
-          const SizedBox(width: 6),
           seg('punchSwitch_entries', 'Entries', Icons.list_alt_rounded, 1),
         ],
       ),

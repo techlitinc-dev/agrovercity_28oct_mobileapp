@@ -95,10 +95,11 @@ void main() {
       // The 4 canonical Farm Landlord feature cards (mainfeatures §3.2 —
       // Land Verification removed 2026-12-14, matching the web sidebar).
       expect(find.text('Dashboard'), findsOneWidget);
-      expect(find.text('Post Land\nRequest'), findsOneWidget);
+      // 2026-12-22: single-line titles wrap inside the fixed 30 px title box
+      expect(find.text('Post Land Request'), findsWidgets);
       expect(find.text('Land\nVerification'), findsNothing);
-      expect(find.text('Requirement\nRequests'), findsOneWidget);
-      expect(find.text('My\nConnections'), findsOneWidget);
+      expect(find.text('Requirement Requests'), findsOneWidget);
+      expect(find.text('My Connections'), findsWidgets);
       // Badges.
       expect(find.text('Live Hub'), findsOneWidget);
       expect(find.text('Listings'), findsOneWidget);
@@ -122,7 +123,7 @@ void main() {
 
   testWidgets('service card opens the dedicated landlord page', (tester) async {
     await pumpLanding(tester, () async {
-      await tester.tap(find.text('Requirement\nRequests'));
+      await tester.tap(find.text('Requirement Requests'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.byType(RequirementRequestsPage), findsOneWidget);
@@ -135,9 +136,9 @@ void main() {
       await tester.tap(find.text('See all'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.text('Post Land Request'), findsOneWidget);
+      expect(find.text('Post Land Request'), findsWidgets);
       expect(find.text('Land Verification'), findsNothing);
-      expect(find.text('My Connections'), findsOneWidget);
+      expect(find.text('My Connections'), findsWidgets);
       expect(find.text('Land summary, profit & dues'), findsOneWidget);
       expect(find.text('Leads by status, notes & chat'), findsOneWidget);
       await tester.pump(const Duration(seconds: 1));

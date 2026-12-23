@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
 import '../farmer/farmer_page_common.dart';
+import '../chat/chat_thread_page.dart';
 
 class RequirementRequestsPage extends StatefulWidget {
   final String lang;
@@ -28,6 +29,7 @@ class _RequirementRequestsPageState extends State<RequirementRequestsPage> {
   List<Map<String, dynamic>> _requests = [];
   List<Map<String, dynamic>> _requirements = [];
   String? _busyId;
+  final Set<String> _respondedIds = {};
 
   @override
   void initState() {
@@ -60,6 +62,125 @@ class _RequirementRequestsPageState extends State<RequirementRequestsPage> {
     } finally {
       if (mounted) setState(() => _busyId = null);
     }
+  }
+
+  /// Accept Contact (direct-connect): terms + optional MPIN → contact unlock,
+  /// both contacts revealed and a 1:1 chat room created. Does NOT finalize a
+  /// lease (the legacy /accept endpoint stays server-side for old clients).
+  void _showAcceptContactDialog(Map<String, dynamic> r) {
+    final id = strOf(r, ['id', 'requestId', '_id']);
+    final mpinCtrl = TextEditingController();
+    bool busy = false;
+    bool terms = false;
+    String? error;
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Text(
+            trLang(widget.lang, 'Accept Contact Request', 'संपर्क अनुरोध स्वीकारें', 'संपर्क विनंती मान्य करा'),
+            style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w800),
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  trLang(
+                    widget.lang,
+                    'Sharing contact details lets the farmer call, WhatsApp and chat with you. Agrovercity only connects both parties — inspection, final rent, agreement and payment happen directly between you and the farmer.',
+                    'संपर्क विवरण साझा करने से किसान आपको कॉल, WhatsApp और चैट कर सकता है। Agrovercity केवल दोनों पक्षों को जोड़ता है — निरीक्षण, अंतिम किराया, समझौता और भुगतान सीधे आपके और किसान के बीच होता है।',
+                    'संपर्क तपशील शेअर केल्याने शेतकरी तुम्हाला कॉल, WhatsApp व चॅट करू शकतो. Agrovercity फक्त दोन्ही पक्षांना जोडतो — तपासणी, अंतिम भाडे, करार व पेमेंट थेट तुमच्या व शेतकऱ्यामध्ये होते.',
+                  ),
+                  style: GoogleFonts.inter(fontSize: 9.5, color: const Color(0xFF64748B), height: 1.35),
+                ),
+                CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: terms,
+                  onChanged: (v) => setDlg(() => terms = v ?? false),
+                  title: Text(
+                    trLang(widget.lang, 'I accept the direct-connect terms', 'मैं डायरेक्ट-कनेक्ट शर्तें स्वीकारता/स्वीकारती हूं', 'मी डायरेक्ट-कनेक्ट अटी मान्य करतो/करते'),
+                    style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.w600, color: const Color(0xFF334155)),
+                  ),
+                ),
+                TextField(
+                  controller: mpinCtrl,
+                  obscureText: true,
+                  keyboardType: TextInputType.number,
+                  maxLength: 4,
+                  decoration: farmerInputDeco(
+                    trLang(widget.lang, 'MPIN (if set on your account)', 'MPIN (यदि आपके खाते पर सेट है)', 'MPIN (तुमच्या खात्यावर असल्यास)'),
+                    icon: Icons.pin_outlined,
+                  ),
+                ),
+                if (error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      error!,
+                      style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFFE11D48), fontWeight: FontWeight.w600),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(trLang(widget.lang, 'Cancel', 'रद्द', 'रद्द करा')),
+            ),
+            ElevatedButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      if (!terms) {
+                        setDlg(() => error = trLang(widget.lang,
+                            'Accept the direct-connect terms to share contact details.', 'संपर्क विवरण साझा करने के लिए डायरेक्ट-कनेक्ट शर्तें स्वीकारें।', 'संपर्क तपशील शेअर करण्यासाठी डायरेक्ट-कनेक्ट अटी मान्य करा.'));
+                        return;
+                      }
+                      setDlg(() => busy = true);
+                      try {
+                        final body = await ApiService.acceptLeaseContact(
+                          id,
+                          termsAccepted: true,
+                          mpin: mpinCtrl.text.trim().isEmpty ? null : mpinCtrl.text.trim(),
+                        );
+                        if (!ctx.mounted || !mounted) return;
+                        Navigator.pop(ctx);
+                        farmerToast(
+                          context,
+                          trLang(widget.lang, 'Contact shared — chat opened with the farmer.', 'संपर्क साझा हुआ — किसान के साथ चैट खुली।', 'संपर्क शेअर झाला — शेतकऱ्यासोबत चॅट उघडली.'),
+                          const Color(0xFF059669),
+                        );
+                        _openChat(
+                          strOf(body, ['chatRoomId']),
+                          strOf(r, ['farmerName', 'farmer', 'requesterName'],
+                              trLang(widget.lang, 'Farmer', 'किसान', 'शेतकरी')),
+                        );
+                        await _load();
+                      } on ApiException catch (e) {
+                        setDlg(() {
+                          busy = false;
+                          error = e.message;
+                        });
+                      }
+                    },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF059669),
+                foregroundColor: Colors.white,
+                textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              child: Text(trLang(widget.lang, 'Share Contact', 'संपर्क साझा करें', 'संपर्क शेअर करा')),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _showCounterDialog(Map<String, dynamic> r) {
@@ -225,10 +346,18 @@ class _RequirementRequestsPageState extends State<RequirementRequestsPage> {
     );
   }
 
+  void _openChat(String roomId, String title) {
+    if (roomId.isEmpty) return;
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => ChatThreadPage(roomId: roomId, title: title, lang: widget.lang, accent: _accent),
+    ));
+  }
+
   void _showRespondDialog(Map<String, dynamic> req) {
     final id = strOf(req, ['id', 'requirementId', '_id']);
     final msgCtrl = TextEditingController();
     bool busy = false;
+    bool terms = false;
     String? error;
     showDialog(
       context: context,
@@ -239,13 +368,50 @@ class _RequirementRequestsPageState extends State<RequirementRequestsPage> {
             trLang(widget.lang, 'Respond to Requirement', 'आवश्यकता का उत्तर दें', 'मागणीस उत्तर द्या'),
             style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w800),
           ),
-          content: TextField(
-            controller: msgCtrl,
-            minLines: 3,
-            maxLines: 4,
-            decoration: farmerInputDeco(
-              trLang(widget.lang, 'Your response to the farmer…', 'किसान को आपका जवाब…', 'शेतकऱ्याला तुमचे उत्तर…'),
-              hint: trLang(widget.lang, 'I have 3 acres near Dindori available from January…', 'मेरे पास दिंडोरी के पास 3 एकड़ जनवरी से उपलब्ध है…', 'माझ्याकडे दिंडोरीजवळ जानेवारीपासून ३ एकर उपलब्ध आहे…'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: msgCtrl,
+                  minLines: 3,
+                  maxLines: 4,
+                  decoration: farmerInputDeco(
+                    trLang(widget.lang, 'Your response to the farmer…', 'किसान को आपका जवाब…', 'शेतकऱ्याला तुमचे उत्तर…'),
+                    hint: trLang(widget.lang, 'I have 3 acres near Dindori available from January…', 'मेरे पास दिंडोरी के पास 3 एकड़ जनवरी से उपलब्ध है…', 'माझ्याकडे दिंडोरीजवळ जानेवारीपासून ३ एकर उपलब्ध आहे…'),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  trLang(
+                    widget.lang,
+                    'Agrovercity only connects farmers and landlords. Land inspection, final rent, duration, possession, payment and any agreement happen directly between the parties. Agrovercity does not hold payments and does not guarantee the lease, land condition, payment or performance.',
+                    'Agrovercity केवल किसानों और मालिकों को जोड़ता है। ज़मीन जाँच, अंतिम किराया, अवधि, कब्ज़ा, भुगतान और कोई भी समझौता सीधे पार्टियों के बीच होता है। Agrovercity भुगतान नहीं रोकता और न ही लीज़, ज़मीन की स्थिति, भुगतान या प्रदर्शन की गारंटी देता है।',
+                    'Agrovercity फक्त शेतकऱ्यांना व मालकांना जोडतो. जमीन तपासणी, अंतिम भाडे, कालावधी, ताबा, पेमेंट व कोणतेही करार थेट पक्षांमध्ये होतात. Agrovercity पेमेंट ठेवत नाही व लीज, जमिनीची स्थिती, पेमेंट किंवा कार्यक्षमतेची हमी देत नाही.',
+                  ),
+                  style: GoogleFonts.inter(fontSize: 9.5, color: const Color(0xFF64748B), height: 1.35),
+                ),
+                CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: terms,
+                  onChanged: (v) => setDlg(() => terms = v ?? false),
+                  title: Text(
+                    trLang(widget.lang, 'I accept the direct-connect terms', 'मैं डायरेक्ट-कनेक्ट शर्तें स्वीकारता/स्वीकारती हूं', 'मी डायरेक्ट-कनेक्ट अटी मान्य करतो/करते'),
+                    style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.w600, color: const Color(0xFF334155)),
+                  ),
+                ),
+                if (error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      error!,
+                      style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFFE11D48), fontWeight: FontWeight.w600),
+                    ),
+                  ),
+              ],
             ),
           ),
           actions: [
@@ -273,12 +439,32 @@ class _RequirementRequestsPageState extends State<RequirementRequestsPage> {
                             'Response must be at least 4 characters.', 'उत्तर कम से कम 4 अक्षरों का हो।', 'उत्तर किमान ४ अक्षरांचे हवे.'));
                         return;
                       }
+                      if (!terms) {
+                        setDlg(() => error = trLang(widget.lang,
+                            'Accept the direct-connect terms to respond.', 'उत्तर देने के लिए डायरेक्ट-कनेक्ट शर्तें स्वीकारें।', 'उत्तर देण्यासाठी डायरेक्ट-कनेक्ट अटी मान्य करा.'));
+                        return;
+                      }
                       setDlg(() => busy = true);
                       try {
-                        await ApiService.respondLandRequirement(id, message: msg);
-                        if (!ctx.mounted) return;
+                        final body = await ApiService.respondLandRequirement(id, message: msg, termsAccepted: true);
+                        if (!ctx.mounted || !mounted) return;
                         Navigator.pop(ctx);
-                        _run(id, () async {}, trLang(widget.lang, 'Response sent.', 'उत्तर भेजा गया।', 'उत्तर पाठवले.'));
+                        setState(() => _respondedIds.add(id));
+                        farmerToast(
+                          context,
+                          trLang(widget.lang, 'Response sent.', 'उत्तर भेजा गया।', 'उत्तर पाठवले.'),
+                          const Color(0xFF059669),
+                        );
+                        final respMap = body['response'] is Map
+                            ? Map<String, dynamic>.from(body['response'] as Map)
+                            : const <String, dynamic>{};
+                        _openChat(
+                          strOf(body, ['chatRoomId']).isNotEmpty
+                              ? strOf(body, ['chatRoomId'])
+                              : strOf(respMap, ['chatRoomId']),
+                          strOf(req, ['farmerName'], trLang(widget.lang, 'Farmer', 'किसान', 'शेतकरी')),
+                        );
+                        await _load();
                       } on ApiException catch (e) {
                         setDlg(() {
                           busy = false;
@@ -417,21 +603,39 @@ class _RequirementRequestsPageState extends State<RequirementRequestsPage> {
               style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.w700, color: const Color(0xFF047857)),
             ),
           ],
+          if (strOf(r, ['chatRoomId']).isNotEmpty) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: busy
+                    ? null
+                    : () => _openChat(
+                          strOf(r, ['chatRoomId']),
+                          strOf(r, ['farmerName', 'farmer', 'requesterName'],
+                              trLang(widget.lang, 'Farmer', 'किसान', 'शेतकरी')),
+                        ),
+                icon: const Icon(Icons.chat_bubble_outline_rounded, size: 14),
+                label: Text(trLang(widget.lang, 'Chat with Farmer', 'किसान से चैट', 'शेतकऱ्याशी चॅट')),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _accent,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 9),
+                  textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+            ),
+          ],
           if (status == 'pending' || status == 'countered') ...[
             const SizedBox(height: 8),
             Row(
               children: [
                 Expanded(
                   child: ElevatedButton.icon(
-                    onPressed: busy
-                        ? null
-                        : () => _run(
-                              id,
-                              () => ApiService.acceptLeaseRequest(id),
-                              trLang(widget.lang, 'Request accepted.', 'अनुरोध स्वीकृत।', 'विनंती मान्य.'),
-                            ),
-                    icon: const Icon(Icons.check_rounded, size: 14),
-                    label: Text(trLang(widget.lang, 'Accept', 'स्वीकारें', 'मान्य')),
+                    onPressed: busy ? null : () => _showAcceptContactDialog(r),
+                    icon: const Icon(Icons.contact_phone_rounded, size: 14),
+                    label: Text(trLang(widget.lang, 'Accept Contact', 'संपर्क स्वीकारें', 'संपर्क मान्य')),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF059669),
                       foregroundColor: Colors.white,
@@ -516,6 +720,28 @@ class _RequirementRequestsPageState extends State<RequirementRequestsPage> {
             ),
           ],
           const SizedBox(height: 8),
+          if (_respondedIds.contains(strOf(r, ['id', 'requirementId', '_id'])))
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 9),
+              decoration: BoxDecoration(
+                color: const Color(0xFFECFDF5),
+                border: Border.all(color: const Color(0xFFA7F3D0)),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(Icons.check_circle_rounded, size: 14, color: Color(0xFF059669)),
+                  const SizedBox(width: 6),
+                  Text(
+                    trLang(widget.lang, 'Responded — the farmer can chat with you.', 'उत्तर दिया गया — किसान आपसे चैट कर सकता है।', 'उत्तर दिले — शेतकरी तुमच्याशी चॅट करू शकतो.'),
+                    style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.bold, color: const Color(0xFF059669)),
+                  ),
+                ],
+              ),
+            )
+          else
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(

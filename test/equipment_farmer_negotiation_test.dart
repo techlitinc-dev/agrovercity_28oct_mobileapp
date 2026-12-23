@@ -113,6 +113,64 @@ void main() {
     });
   });
 
+  group('EquipmentChatPage locked-chat unlock sheet', () {
+    testWidgets('CHAT_LOCKED offers Accept Booking / Generate Contract / E-sign / Retry',
+        (tester) async {
+      final calls = <String>[];
+      final mock = MockClient((req) async {
+        if (req.url.path == '/v1/equipment/owner/requests') {
+          return jsonResp({
+            'data': [
+              {'id': 'eqb-9', 'farmerName': 'Pending Farmer', 'equipmentName': 'Sprayer', 'status': 'pending'},
+            ],
+          }, 200);
+        }
+        if (req.url.path == '/v1/chat/rooms') return jsonResp({'data': []}, 200);
+        if (req.url.path == '/v1/equipment/bookings/eqb-9/chat-room') {
+          return jsonResp({'error': {'code': 'CHAT_LOCKED', 'message': 'locked'}}, 409);
+        }
+        if (req.method == 'POST' && req.url.path == '/v1/equipment/bookings/eqb-9/approve') {
+          calls.add('approve');
+          return jsonResp({'id': 'eqb-9', 'status': 'booked'}, 200);
+        }
+        if (req.method == 'POST' && req.url.path == '/v1/equipment/bookings/eqb-9/contract') {
+          calls.add('contract');
+          return jsonResp({'bookingId': 'eqb-9', 'status': 'generated', 'currentVersion': 1}, 200);
+        }
+        if (req.method == 'POST' && req.url.path == '/v1/equipment/bookings/eqb-9/contract/esign') {
+          calls.add('esign:${(jsonDecode(req.body) as Map)['mpin']}');
+          return jsonResp({'bookingId': 'eqb-9', 'status': 'signed'}, 200);
+        }
+        return jsonResp({'error': 'unexpected ${req.method} ${req.url.path}'}, 500);
+      });
+
+      await pumpPage(tester, const EquipmentChatPage(), mock, act: () async {
+        await tester.tap(find.widgetWithText(OutlinedButton, 'Chat'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        // locked sheet appears with the unlock actions
+        expect(find.text('Accept Booking'), findsOneWidget);
+        expect(find.text('Generate Contract'), findsOneWidget);
+        expect(find.text('E-sign Contract'), findsOneWidget);
+        expect(find.text('Retry Chat'), findsOneWidget);
+
+        await tester.tap(find.text('Accept Booking'));
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.tap(find.text('Generate Contract'));
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.tap(find.text('E-sign Contract'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.enterText(find.byType(TextField).last, '1234');
+        await tester.tap(find.text('Sign'));
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(calls, ['approve', 'contract', 'esign:1234']);
+        await tester.pump(const Duration(seconds: 5));
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
   group('Equipment owner Counter → Chat negotiation', () {
     testWidgets('Counter posts EquipmentCounterQuoteIn and Open Chat opens ChatThreadPage', (tester) async {
       Map<String, dynamic>? counterBody;
@@ -213,6 +271,7 @@ void main() {
         if (req.url.path == '/v1/equipment') return jsonResp({'data': []}, 200);
         if (req.url.path == '/v1/equipment/my-bookings') return jsonResp({'data': store}, 200);
         if (req.url.path == '/v1/equipment/demand-posts/mine') return jsonResp({'data': posts}, 200);
+        if (req.url.path == '/v1/equipment/my-damage-claims') return jsonResp({'data': []}, 200);
         if (req.method == 'POST' && req.url.path == '/v1/equipment/bookings/b-cnt/counter/accept') {
           calls.add('accept');
           store.firstWhere((b) => b['id'] == 'b-cnt')['status'] = 'booked';
@@ -269,12 +328,87 @@ void main() {
         expect(find.text('Closed Sprayer Post'), findsNothing);
 
         // Declined / Cancelled shows rejected booking + closed demand post only.
+        // (the longer Counter Requests label pushes the last chip off-screen —
+        // scroll the chips row first)
+        await tester.drag(find.byKey(const ValueKey('reqFilter_all')), const Offset(-360, 0));
+        await tester.pump(const Duration(milliseconds: 300));
         await tester.tap(find.byKey(const ValueKey('reqFilter_closed')));
         await tester.pump(const Duration(milliseconds: 300));
         expect(find.text('Rejected Tractor'), findsOneWidget);
         expect(find.text('Closed Sprayer Post'), findsOneWidget);
         expect(find.text('Open Harvester Post'), findsNothing);
         expect(find.text('Pending Tractor'), findsNothing);
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('three aligned tabs: Find Equipment / My Requests / Chat; Chat tab opens threads',
+        (tester) async {
+      final store = <Map<String, dynamic>>[
+        bk('b-pend', 'Pending Tractor', 'pending'),
+      ];
+      final mock = MockClient((req) async {
+        if (req.url.path == '/v1/equipment') return jsonResp({'data': []}, 200);
+        if (req.url.path == '/v1/equipment/my-bookings') return jsonResp({'data': store}, 200);
+        if (req.url.path == '/v1/equipment/demand-posts/mine') return jsonResp({'data': []}, 200);
+        if (req.url.path == '/v1/equipment/my-damage-claims') return jsonResp({'data': []}, 200);
+        if (req.url.path == '/v1/equipment/bookings/b-pend/chat-room') {
+          return jsonResp({'error': {'code': 'CHAT_LOCKED', 'message': 'locked'}}, 409);
+        }
+        if (req.method == 'POST' && req.url.path == '/v1/chat/direct') {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          if (body['equipmentBookingId'] == 'b-pend') {
+            return jsonResp({'chatRoomId': 'room-neg-1'}, 200);
+          }
+          return jsonResp({'error': {'code': 'VALIDATION_ERROR'}}, 422);
+        }
+        if (req.url.path == '/v1/chat/rooms/room-neg-1') return jsonResp({'id': 'room-neg-1'}, 200);
+        if (req.url.path == '/v1/chat/rooms/room-neg-1/messages') return jsonResp({'data': []}, 200);
+        if (req.url.path == '/v1/chat/rooms/room-neg-1/read') return jsonResp({'ok': true}, 200);
+        return jsonResp({'error': 'unexpected ${req.url.path}'}, 500);
+      });
+
+      await pumpPage(tester, const RentMachineryPage(lang: 'en'), mock, act: () async {
+        expect(find.text('Find Equipment'), findsOneWidget);
+        expect(find.text('My Requests (1)'), findsOneWidget);
+        expect(find.text('Chat'), findsOneWidget);
+
+        await tester.tap(find.text('Chat'));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('Owner b-pend'), findsOneWidget);
+        await tester.tap(find.text('Chat').last);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        // CHAT_LOCKED → negotiation window via /v1/chat/direct {equipmentBookingId}
+        expect(find.byType(ChatThreadPage), findsOneWidget);
+        await tester.pump(const Duration(seconds: 5));
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('owner damage claims render in My Requests under All', (tester) async {
+      final claims = <Map<String, dynamic>>[
+        {
+          'id': 'claim-1', 'equipmentName': 'John Deere 5050', 'incidentDate': '2026-12-20',
+          'description': 'Broken tine', 'estimatedRepairCostRupees': 3500.0,
+          'claimPaisa': 350000, 'status': 'open', 'farmerBookingStatus': 'completed',
+        },
+      ];
+      final mock = MockClient((req) async {
+        if (req.url.path == '/v1/equipment') return jsonResp({'data': []}, 200);
+        if (req.url.path == '/v1/equipment/my-bookings') return jsonResp({'data': []}, 200);
+        if (req.url.path == '/v1/equipment/demand-posts/mine') return jsonResp({'data': []}, 200);
+        if (req.url.path == '/v1/equipment/my-damage-claims') return jsonResp({'data': claims}, 200);
+        return jsonResp({'error': 'unexpected ${req.url.path}'}, 500);
+      });
+      await pumpPage(tester, const RentMachineryPage(lang: 'en'), mock, act: () async {
+        await tester.tap(find.text('My Requests (0)'));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('Damage Claims (1)'), findsOneWidget);
+        expect(find.textContaining('John Deere 5050'), findsOneWidget);
+        expect(find.textContaining('Broken tine'), findsOneWidget);
+        expect(find.text('OPEN'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 5));
       });
       await tester.pumpWidget(const SizedBox());
     });
@@ -289,6 +423,7 @@ void main() {
         if (req.url.path == '/v1/equipment') return jsonResp({'data': []}, 200);
         if (req.url.path == '/v1/equipment/my-bookings') return jsonResp({'data': store}, 200);
         if (req.url.path == '/v1/equipment/demand-posts/mine') return jsonResp({'data': []}, 200);
+        if (req.url.path == '/v1/equipment/my-damage-claims') return jsonResp({'data': []}, 200);
         if (req.method == 'POST' && req.url.path == '/v1/equipment/bookings/b-cnt/counter/decline') {
           declined = true;
           store[0]['status'] = 'declined';
@@ -325,6 +460,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
         expect(find.text('Counter Tractor'), findsNothing); // left Counter tab (now declined)
 
+        await tester.drag(find.byKey(const ValueKey('reqFilter_all')), const Offset(-360, 0));
+        await tester.pump(const Duration(milliseconds: 300));
         await tester.tap(find.byKey(const ValueKey('reqFilter_closed')));
         await tester.pump(const Duration(milliseconds: 300));
         expect(find.text('Counter Tractor'), findsOneWidget);

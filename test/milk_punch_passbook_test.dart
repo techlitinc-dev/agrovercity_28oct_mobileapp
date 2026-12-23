@@ -1447,7 +1447,8 @@ void main() {
             tester,
             find.widgetWithText(OutlinedButton, 'Send bill'),
           );
-          await tester.pump(const Duration(milliseconds: 600));
+          // pump past the guarded WhatsApp launch (5 s timeout) so onChanged fires
+          await tester.pump(const Duration(seconds: 6));
           expect(find.text('Bill MB-CUR-0001'), findsOneWidget);
           await tapVis(tester, find.widgetWithIcon(IconButton, Icons.close_rounded).last);
           await tester.pump(const Duration(milliseconds: 500));

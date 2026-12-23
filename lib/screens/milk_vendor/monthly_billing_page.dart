@@ -17,8 +17,10 @@
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/api_service.dart';
+import '../../utils/bill_share_url.dart';
 import '../farmer/farmer_page_common.dart';
 import 'milk_bill_detail_sheet.dart';
 import 'milk_clients_page.dart';
@@ -125,7 +127,56 @@ class _MonthlyBillingPageState extends State<MonthlyBillingPage> implements Rout
     setState(() => _busyId = id);
     try {
       await ApiService.sendMilkSellerBill(id);
-      if (mounted) farmerToast(context, 'Bill $id sent to client.', const Color(0xFF047857));
+      if (!mounted) return;
+      final bill = _bills.firstWhere(
+        (b) => strOf(b, ['id']) == id,
+        orElse: () => const <String, dynamic>{},
+      );
+      final cid = strOf(bill, ['clientId']);
+      String phone = strOf(bill, ['clientPhone']);
+      if (phone.isEmpty && cid.isNotEmpty) {
+        for (final c in _clients) {
+          if (strOf(c, ['id']) == cid) {
+            phone = strOf(c, ['phone']);
+            break;
+          }
+        }
+      }
+      if (phone.isNotEmpty) {
+        final today = DateTime.now();
+        final todayIso =
+            '${today.year.toString().padLeft(4, '0')}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
+        final total = milkBillTotalRupees(bill);
+        final paid = numOf(bill, ['paidAmountRupees']) ?? 0;
+        final clientName = strOf(bill, ['clientName'], 'Customer');
+        final msg = buildMilkBillShareMessage(
+          customerFullName: clientName,
+          todayIso: todayIso,
+          billRef: strOf(bill, ['billNumber'], strOf(bill, ['id'], id)),
+          monthText: milkBillMonthLabel(strOf(bill, ['month'])),
+          periodText: '${strOf(bill, ['periodStart'], '—')} to ${strOf(bill, ['periodEnd'], '—')}',
+          total: total,
+          paid: paid,
+          balance: total - paid,
+        );
+        final url = buildMilkBillWhatsAppUrl(phone: phone, message: msg);
+        var ok = false;
+        try {
+          ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication)
+              .timeout(const Duration(seconds: 5));
+        } catch (_) {
+          ok = false; // no WhatsApp / plugin unavailable or slow — bill is still sent
+        }
+        if (mounted) {
+          farmerToast(
+            context,
+            ok ? 'Bill sent — opening WhatsApp…' : 'Bill sent — WhatsApp could not be opened on this device.',
+            ok ? const Color(0xFF047857) : Colors.red.shade700,
+          );
+        }
+      } else if (mounted) {
+        farmerToast(context, 'Bill $id sent to client.', const Color(0xFF047857));
+      }
       await _load();
     } on ApiException catch (e) {
       if (mounted) farmerToast(context, e.message, Colors.red.shade700);

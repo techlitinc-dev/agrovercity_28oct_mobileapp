@@ -341,6 +341,29 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
+    testWidgets('Set Availability works with the optional window label left blank (default label)', (tester) async {
+      Map<String, dynamic>? putBody;
+      final mock = MockClient((req) async {
+        if (req.method == 'PUT' && req.url.path == '/v1/equipment/eq-1') {
+          putBody = jsonDecode(req.body) as Map<String, dynamic>;
+          return jsonResp({'ok': true}, 200);
+        }
+        return handleEquipment(req);
+      });
+      await pumpPage(tester, const EquipmentSchedulePage(machineId: 'eq-1'), mock: mock, act: () async {
+        await tester.tap(find.text('Set Availability'));
+        await tester.pump(const Duration(milliseconds: 400));
+        // label left blank — the batch must still save with the default label
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Save batch'));
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(putBody, isNotNull);
+        final tpl = putBody!['slotTemplate'] as List;
+        expect(tpl.first['slotName'], '06:00 – 18:00');
+        expect(tpl.first['status'], 'available');
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('Set Availability saves an Unavailable batch to blockedDates', (tester) async {
       Map<String, dynamic>? rulesBody;
       final mock = MockClient((req) async {

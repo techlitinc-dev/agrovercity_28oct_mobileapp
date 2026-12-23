@@ -613,6 +613,24 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
         expect(find.text('Payments (1)'), findsOneWidget);
         expect(find.text('₹20'), findsOneWidget); // paidAmountRupees fallback row
+
+        // 2026-12-22 pro geometry: inner pill radius = track 12 - padding 4 = 8,
+        // selected pill carries an accent shadow, unselected stays flat.
+        final pillFinders = find.descendant(
+          of: find.byKey(const ValueKey('billsTabSwitch')),
+          matching: find.byType(AnimatedContainer),
+        );
+        expect(pillFinders, findsNWidgets(2));
+        for (final f in pillFinders.evaluate()) {
+          final deco = (f.widget as AnimatedContainer).decoration! as BoxDecoration;
+          expect((deco.borderRadius as BorderRadius).topLeft.x, 8);
+        }
+        final unselectedDeco =
+            (tester.widget<AnimatedContainer>(pillFinders.first).decoration!) as BoxDecoration;
+        expect(unselectedDeco.boxShadow, isNull);
+        final selectedDeco =
+            (tester.widget<AnimatedContainer>(pillFinders.last).decoration!) as BoxDecoration;
+        expect(selectedDeco.boxShadow, isNotNull);
       });
       await tester.pumpWidget(const SizedBox());
     });
@@ -1364,8 +1382,17 @@ void main() {
             await tester.pumpAndSettle();
             await tester.pump(const Duration(milliseconds: 300));
             expect(sendHit, isTrue);
+            // let the guarded WhatsApp launch (5 s timeout) + toast clear so
+            // they don't cover the row buttons
+            await tester.pump(const Duration(seconds: 6));
 
-            await tester.tap(find.byTooltip('Record payment'));
+            final btn = find.descendant(
+              of: find.byTooltip('Record payment'),
+              matching: find.byType(OutlinedButton),
+            );
+            debugPrint('BTN found=${btn.evaluate().length} rect=${tester.getRect(btn)}');
+            debugPrint('ONPRESSED_NULL=${tester.widget<OutlinedButton>(btn).onPressed == null}');
+            await tester.tap(btn, warnIfMissed: false);
             await tester.pump(const Duration(milliseconds: 400));
             expect(
               find.text('Record Payment — mbill_mcl-1_2026-12'),

@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../services/api_service.dart';
 import 'farmer_page_common.dart';
 import 'land_connection_dialogs.dart';
+import '../chat/chat_thread_page.dart';
 
 // Verbatim from website src/views/land/shared.tsx (LAND_DIRECT_CONNECT_TERMS).
 const String kLandDirectConnectTerms =
@@ -209,12 +210,19 @@ class _RentLandPageState extends State<RentLandPage> {
             tabs: [
               trLang(widget.lang, 'Find Farm Land', 'खेत खोजें', 'शेत जमीन शोधा'),
               '${trLang(widget.lang, 'My Land Requests', 'मेरे ज़मीन अनुरोध', 'माझ्या जमीन विनंत्या')} (${_myRequests.length})',
+              '${trLang(widget.lang, 'From Landlords', 'मालिकों से', 'मालकांकडून')} (${_landlordResponses.length})',
             ],
             selected: _tab,
             color: _accent,
             onTap: (i) => setState(() => _tab = i),
           ),
-          Expanded(child: _tab == 0 ? _buildFind() : _buildRequests()),
+          Expanded(
+            child: _tab == 0
+                ? _buildFind()
+                : _tab == 1
+                    ? _buildRequests()
+                    : _buildFromLandlords(),
+          ),
         ],
       ),
     );
@@ -1169,16 +1177,202 @@ class _RentLandPageState extends State<RentLandPage> {
     );
   }
 
+  /// Aligned 3+2 status filter grid + Create Request — every cell the same
+  /// 36 px height, 10 radius and font, so the bar reads as one shape.
+  Widget _filterGrid() {
+    Widget pill(String key, String label) {
+      final selected = _reqTab == key;
+      return Expanded(
+        child: GestureDetector(
+          onTap: () => setState(() => _reqTab = key),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            height: 36,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: selected ? _accent : Colors.white,
+              border: Border.all(color: selected ? _accent : const Color(0xFFE2E8F0)),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.inter(
+                fontSize: 10.5,
+                fontWeight: FontWeight.bold,
+                color: selected ? Colors.white : const Color(0xFF64748B),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    const gap = SizedBox(width: 8);
+    return Column(
+      children: [
+        Row(children: [
+          pill('all', trLang(widget.lang, 'All', 'सभी', 'सर्व')),
+          gap,
+          pill('pending', trLang(widget.lang, 'Pending', 'लंबित', 'प्रलंबित')),
+          gap,
+          pill('contacted', trLang(widget.lang, 'Contacted', 'संपर्क हुआ', 'संपर्क झाला')),
+        ]),
+        const SizedBox(height: 8),
+        Row(children: [
+          pill('dealDone', trLang(widget.lang, 'Deal Completed', 'सौदा पूरा', 'करार पूर्ण')),
+          gap,
+          pill('closed', trLang(widget.lang, 'Declined / Withdrawn', 'अस्वीकृत / वापस', 'नाकारलेले / मागे घेतले')),
+          gap,
+          Expanded(
+            child: ElevatedButton.icon(
+              onPressed: _showCreateRequestDialog,
+              icon: const Icon(Icons.campaign_rounded, size: 14),
+              label: Text(trLang(widget.lang, 'Create Request', 'अनुरोध बनाएं', 'विनंती तयार करा')),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _accent,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                fixedSize: const Size.fromHeight(36),
+                padding: EdgeInsets.zero,
+                textStyle: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.bold),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+          ),
+        ]),
+      ],
+    );
+  }
+
+  /// Every landlord response across the farmer's posted requirements —
+  /// the "requests from landlords" feed (newest first).
+  List<Map<String, dynamic>> get _landlordResponses {
+    final out = <Map<String, dynamic>>[];
+    for (final q in _requirements) {
+      for (final r in (q['responses'] as List?) ?? const []) {
+        if (r is Map) {
+          out.add({
+            ...Map<String, dynamic>.from(r),
+            '_acres': strOf(q, ['areaAcres'], ''),
+            '_district': strOf(q, ['district'], ''),
+          });
+        }
+      }
+    }
+    out.sort((a, b) => strOf(b, ['createdAt']).compareTo(strOf(a, ['createdAt'])));
+    return out;
+  }
+
+  Widget _buildFromLandlords() {
+    final items = _landlordResponses;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      children: [
+        if (items.isEmpty)
+          farmerEmptyState(
+            Icons.mark_email_unread_outlined,
+            trLang(widget.lang, 'Nothing from landlords yet.',
+                'मालिकों से अभी कुछ नहीं।', 'मालकांकडून अजून काही नाही.'),
+            trLang(
+              widget.lang,
+              'Post a land request (Create Request) so landlords in your area can respond — their replies land here.',
+              'अपने क्षेत्र के मालिक प्रतिक्रिया दे सकें इसके लिए ज़मीन अनुरोध पोस्ट करें (Create Request) — उनके जवाब यहां आएंगे।',
+              'तुमच्या परिसरातील मालक उत्तर देतील यासाठी जमीन विनंती पोस्ट करा (Create Request) — त्यांची उत्तरे येथे येतील.',
+            ),
+            _accent,
+          )
+        else
+          ...items.map(_landlordResponseCard),
+      ],
+    );
+  }
+
+  Widget _landlordResponseCard(Map<String, dynamic> resp) {
+    final roomId = strOf(resp, ['chatRoomId']);
+    final name = strOf(resp, ['landlordName'],
+        trLang(widget.lang, 'Landlord', 'मालिक', 'मालक'));
+    final acres = strOf(resp, ['_acres']);
+    final district = strOf(resp, ['_district']);
+    return farmerCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: _accent.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(Icons.person_rounded, size: 16, color: _accent),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.inter(
+                                  fontSize: 12, fontWeight: FontWeight.w800,
+                                  color: const Color(0xFF0F172A))),
+                        ),
+                        if (resp['landlordVerified'] == true) ...[
+                          const SizedBox(width: 5),
+                          _tinyBadge(trLang(widget.lang, 'Verified', 'सत्यापित', 'सत्यापित'),
+                              const Color(0xFF0369A1),
+                              icon: Icons.verified_rounded),
+                        ],
+                      ],
+                    ),
+                    if (acres.isNotEmpty || district.isNotEmpty)
+                      Text(
+                        '${acres.isNotEmpty ? '$acres ${trLang(widget.lang, 'acres', 'एकड़', 'एकर')}' : ''}${acres.isNotEmpty && district.isNotEmpty ? ' · ' : ''}$district',
+                        style: GoogleFonts.inter(
+                            fontSize: 10, color: const Color(0xFF64748B)),
+                      ),
+                  ],
+                ),
+              ),
+              ElevatedButton.icon(
+                onPressed: roomId.isEmpty ? null : () => _openChat(roomId, name),
+                icon: const Icon(Icons.chat_bubble_outline_rounded, size: 12),
+                label: Text(trLang(widget.lang, 'Chat', 'चैट', 'चॅट')),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _accent,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  textStyle: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.bold),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                ),
+              ),
+            ],
+          ),
+          if (strOf(resp, ['message']).isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text('“${strOf(resp, ['message'])}”',
+                style: GoogleFonts.inter(
+                    fontSize: 10.5,
+                    fontStyle: FontStyle.italic,
+                    color: const Color(0xFF475569))),
+          ],
+        ],
+      ),
+    );
+  }
+
   // -------------------------- My Land Requests -----------------------------
 
   Widget _buildRequests() {
-    final chips = <(String, String)>[
-      ('all', trLang(widget.lang, 'All', 'सभी', 'सर्व')),
-      ('pending', trLang(widget.lang, 'Pending', 'लंबित', 'प्रलंबित')),
-      ('contacted', trLang(widget.lang, 'Contacted', 'संपर्क हुआ', 'संपर्क झाला')),
-      ('dealDone', trLang(widget.lang, 'Deal Completed', 'सौदा पूरा', 'करार पूर्ण')),
-      ('closed', trLang(widget.lang, 'Declined / Withdrawn', 'अस्वीकृत / वापस', 'नाकारलेले / मागे घेतले')),
-    ];
     final grouped = _reqTab == 'all'
         ? _myRequests
         : _myRequests
@@ -1188,37 +1382,7 @@ class _RentLandPageState extends State<RentLandPage> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: chips
-                      .map((c) => Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child: _statusPill(c.$2, _reqTab == c.$1,
-                                () => setState(() => _reqTab = c.$1)),
-                          ))
-                      .toList(),
-                ),
-              ),
-            ),
-            const SizedBox(width: 6),
-            ElevatedButton.icon(
-              onPressed: _showCreateRequestDialog,
-              icon: const Icon(Icons.campaign_rounded, size: 15),
-              label: Text(trLang(widget.lang, 'Create Request', 'अनुरोध बनाएं', 'विनंती तयार करा')),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _accent,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-            ),
-          ],
-        ),
+        _filterGrid(),
         const SizedBox(height: 12),
         ..._requirements.map(_requirementCard),
         if (grouped.isEmpty)
@@ -1239,26 +1403,6 @@ class _RentLandPageState extends State<RentLandPage> {
     );
   }
 
-  Widget _statusPill(String label, bool selected, VoidCallback onTap) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-        decoration: BoxDecoration(
-          color: selected ? _accent : Colors.white,
-          border: Border.all(color: selected ? _accent : const Color(0xFFE2E8F0)),
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: Text(
-          label,
-          style: GoogleFonts.inter(
-              fontSize: 10.5,
-              fontWeight: FontWeight.bold,
-              color: selected ? Colors.white : const Color(0xFF64748B)),
-        ),
-      ),
-    );
-  }
 
   Widget _requirementCard(Map<String, dynamic> q) {
     final id = strOf(q, ['id', '_id']);
@@ -1393,7 +1537,13 @@ class _RentLandPageState extends State<RentLandPage> {
                       ),
                     ),
                     ElevatedButton.icon(
-                      onPressed: roomId.isEmpty ? null : () => _openChat(roomId),
+                      onPressed: roomId.isEmpty
+                          ? null
+                          : () => _openChat(
+                                roomId,
+                                strOf(Map<String, dynamic>.from(resp), ['landlordName'],
+                                    trLang(widget.lang, 'Landlord', 'मालिक', 'मालक')),
+                              ),
                       icon: const Icon(Icons.chat_bubble_outline_rounded, size: 12),
                       label: Text(trLang(widget.lang, 'Chat', 'चैट', 'चॅट')),
                       style: ElevatedButton.styleFrom(
@@ -1533,7 +1683,12 @@ class _RentLandPageState extends State<RentLandPage> {
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              if (contact != null) ..._contactActions(contact, chatRoomId),
+              if (contact != null)
+                ..._contactActions(
+                  contact,
+                  chatRoomId,
+                  strOf(r, ['landlordName'], trLang(widget.lang, 'Landlord', 'मालिक', 'मालक')),
+                ),
               if (status == 'pending')
                 OutlinedButton.icon(
                   onPressed: _busyId == id ? null : () => _withdraw(r),
@@ -1592,7 +1747,7 @@ class _RentLandPageState extends State<RentLandPage> {
     );
   }
 
-  List<Widget> _contactActions(Map<String, dynamic> contact, String chatRoomId) {
+  List<Widget> _contactActions(Map<String, dynamic> contact, String chatRoomId, String title) {
     final phone = strOf(contact, ['phone', 'mobile', 'tel']);
     final digits = phone.replaceAll(RegExp(r'[^0-9+]'), '');
     return [
@@ -1605,7 +1760,7 @@ class _RentLandPageState extends State<RentLandPage> {
       _contactBtn(
         Icons.forum_outlined,
         trLang(widget.lang, 'Chat', 'चैट', 'चॅट'),
-        chatRoomId.isEmpty ? null : () => _openChat(chatRoomId),
+        chatRoomId.isEmpty ? null : () => _openChat(chatRoomId, title),
       ),
     ];
   }
@@ -1631,17 +1786,16 @@ class _RentLandPageState extends State<RentLandPage> {
     } catch (_) {}
   }
 
-  void _openChat(String roomId) {
-    farmerToast(
-      context,
-      trLang(
-        widget.lang,
-        'In-app chat is coming soon — open this conversation on the Agrovercity website for now.',
-        'इन-ऐप चैट जल्द आ रही है — अभी यह बातचीत Agrovercity वेबसाइट पर खोलें।',
-        'इन-ॲप चॅट लवकरच येत आहे — सध्या हा संवाद Agrovercity वेबसाइटवर उघडा.',
+  void _openChat(String roomId, String title) {
+    if (roomId.isEmpty) return;
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => ChatThreadPage(
+        roomId: roomId,
+        title: title,
+        lang: widget.lang,
+        accent: _accent,
       ),
-      const Color(0xFF0369A1),
-    );
+    ));
   }
 
   Future<void> _withdraw(Map<String, dynamic> r) async {

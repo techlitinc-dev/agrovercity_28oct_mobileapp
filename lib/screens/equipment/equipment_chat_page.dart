@@ -169,10 +169,209 @@ class _EquipmentChatPageState extends State<EquipmentChatPage> {
       );
       if (mounted) await _load();
     } on ApiException catch (e) {
-      if (mounted) farmerToast(context, e.message, Colors.red.shade700);
+      if (!mounted) rethrow;
+      if (e.code == 'CHAT_LOCKED') {
+        // Booking not confirmed / contract not e-signed yet — offer the
+        // unlock actions right here instead of a dead end.
+        await _showChatLockedSheet(key: key, title: title, subtitle: subtitle, roomId: roomId, bookingId: bookingId);
+      } else {
+        farmerToast(context, e.message, Colors.red.shade700);
+      }
     } finally {
       if (mounted) setState(() => _busyKey = null);
     }
+  }
+
+  /// Chat is gated on booking confirmation + contract e-sign — surface the
+  /// actions that get there: accept the booking (owner), generate the
+  /// contract (owner), e-sign (both parties), then retry the chat.
+  Future<void> _showChatLockedSheet({
+    required String key,
+    required String title,
+    required String subtitle,
+    required String roomId,
+    required String bookingId,
+  }) async {
+    bool busy = false;
+    String? error;
+    await showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                trLang(widget.lang, 'Chat unlocks after booking confirmation and contract e-sign',
+                    'चैट बुकिंग पुष्टि और अनुबंध ई-साइन के बाद खुलती है', 'चॅट बुकिंग निश्चिती व करार ई-साइननंतर उघडते'),
+                style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                trLang(widget.lang, 'Complete these steps to open the chat window with the farmer.',
+                    'किसान के साथ चैट विंडो खोलने के लिए ये चरण पूरे करें।', 'शेतकऱ्यासोबत चॅट विंडो उघडण्यासाठी ही पायरे पूर्ण करा.'),
+                style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF64748B)),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ElevatedButton.icon(
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            setSheet(() => busy = true);
+                            try {
+                              await ApiService.approveEquipmentBooking(bookingId);
+                              if (!ctx.mounted) return;
+                              setSheet(() {
+                                busy = false;
+                                error = null;
+                              });
+                            } on ApiException catch (e) {
+                              setSheet(() {
+                                busy = false;
+                                error = e.message;
+                              });
+                            }
+                          },
+                    icon: const Icon(Icons.check_rounded, size: 14),
+                    label: Text(trLang(widget.lang, 'Accept Booking', 'बुकिंग स्वीकारें', 'बुकिंग मान्य करा')),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF7B1FA2),
+                      foregroundColor: Colors.white,
+                      textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            setSheet(() => busy = true);
+                            try {
+                              await ApiService.generateEquipmentContract(bookingId);
+                              if (!ctx.mounted) return;
+                              setSheet(() {
+                                busy = false;
+                                error = null;
+                              });
+                            } on ApiException catch (e) {
+                              setSheet(() {
+                                busy = false;
+                                error = e.message;
+                              });
+                            }
+                          },
+                    icon: const Icon(Icons.description_outlined, size: 14),
+                    label: Text(trLang(widget.lang, 'Generate Contract', 'अनुबंध बनाएं', 'करार तयार करा')),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF7B1FA2),
+                      textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: busy ? null : () => _esignFromSheet(ctx, setSheet, bookingId, () => busy, (v) => busy = v, (m) => error = m),
+                    icon: const Icon(Icons.draw_outlined, size: 14),
+                    label: Text(trLang(widget.lang, 'E-sign Contract', 'अनुबंध ई-साइन करें', 'करार ई-साइन करा')),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF7B1FA2),
+                      textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
+              if (error != null) ...[
+                const SizedBox(height: 8),
+                Text(error!,
+                    style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFFE11D48), fontWeight: FontWeight.w600)),
+              ],
+              const SizedBox(height: 8),
+              ElevatedButton.icon(
+                onPressed: busy
+                    ? null
+                    : () async {
+                        Navigator.pop(ctx);
+                        await _openThread(key: key, title: title, subtitle: subtitle, roomId: roomId, bookingId: bookingId);
+                      },
+                icon: const Icon(Icons.forum_outlined, size: 14),
+                label: Text(trLang(widget.lang, 'Retry Chat', 'चैट पुनः खोलें', 'चॅट पुन्हा उघडा')),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF059669),
+                  foregroundColor: Colors.white,
+                  textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _esignFromSheet(BuildContext sheetCtx, StateSetter setSheet, String bookingId,
+      bool Function() getBusy, void Function(bool) setBusy, void Function(String) setError) async {
+    if (getBusy()) return;
+    final mpinCtrl = TextEditingController();
+    String? err;
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Text(
+            trLang(widget.lang, 'E-sign Contract (MPIN)', 'अनुबंध ई-साइन (MPIN)', 'करार ई-साइन (MPIN)'),
+            style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w800),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: mpinCtrl,
+                obscureText: true,
+                keyboardType: TextInputType.number,
+                maxLength: 4,
+                decoration: farmerInputDeco(
+                  trLang(widget.lang, 'MPIN *', 'MPIN *', 'MPIN *'),
+                  icon: Icons.pin_outlined,
+                ),
+              ),
+              if (err != null)
+                Text(err!,
+                    style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFFE11D48), fontWeight: FontWeight.w600)),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(trLang(widget.lang, 'Cancel', 'रद्द', 'रद्द करा'))),
+            ElevatedButton(
+              onPressed: () async {
+                final mpin = mpinCtrl.text.trim();
+                if (mpin.length != 4) {
+                  setDlg(() => err = trLang(widget.lang, 'Enter your 4-digit MPIN.', 'अपना 4-अंकों का MPIN दर्ज करें।', 'तुमचा 4-अंकी MPIN टाका.'));
+                  return;
+                }
+                try {
+                  await ApiService.esignEquipmentContract(bookingId, mpin: mpin);
+                  if (!ctx.mounted) return;
+                  Navigator.pop(ctx);
+                } on ApiException catch (e) {
+                  setDlg(() => err = e.message);
+                }
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF7B1FA2),
+                foregroundColor: Colors.white,
+                textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+              ),
+              child: Text(trLang(widget.lang, 'Sign', 'हस्ताक्षर', 'सही')),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override

@@ -416,25 +416,39 @@ class _AddLandSheetState extends State<_AddLandSheet> {
     final village = _villageCtrl.text.trim();
     final district = _districtCtrl.text.trim();
     final acres = double.tryParse(_acresCtrl.text.trim());
-    if (village.isEmpty || district.isEmpty || acres == null || acres <= 0) {
+    if (village.length < 2 || acres == null || acres <= 0) {
       farmerToast(
         context,
-        trLang(widget.lang, 'Enter village, district and acres first.',
-            'पहले गांव, ज़िला और एकड़ दर्ज करें।', 'आधी गाव, जिल्हा व एकर टाका.'),
+        trLang(widget.lang, 'Enter village and acres first (e.g. Dindori, 2).',
+            'पहले गांव और एकड़ दर्ज करें (जैसे दिंडोरी, 2)।', 'आधी गाव व एकर टाका (उदा. दिंडोरी, 2).'),
         const Color(0xFF0369A1),
       );
       return;
     }
     setState(() => _suggesting = true);
-    final s = await ApiService.getLandPriceSuggestion(district: district, village: village, acres: acres);
-    if (!mounted) return;
-    setState(() {
-      _suggestion = s;
-      _suggesting = false;
-    });
-    final suggested = s['suggestedRentRupees'];
-    if (suggested is num && suggested > 0) {
-      _rentCtrl.text = '${suggested.round()}';
+    try {
+      final s = await ApiService.getLandPriceSuggestion(district: district, village: village, acres: acres);
+      if (!mounted) return;
+      final suggested = s['suggestedRentRupees'];
+      setState(() {
+        _suggestion = s;
+        _suggesting = false;
+      });
+      if (suggested is num && suggested > 0) {
+        _rentCtrl.text = '${suggested.round()}';
+      } else {
+        farmerToast(
+          context,
+          trLang(widget.lang, 'No lease market data for this village yet — enter your expected rent.',
+              'इस गांव के लिए अभी कोई लीज़ मार्केट डेटा नहीं — अपना अपेक्षित किराया दर्ज करें।',
+              'या गावासाठी अजून लीज मार्केट डेटा नाही — अपेक्षित भाडे टाका.'),
+          const Color(0xFF0369A1),
+        );
+      }
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _suggesting = false);
+      farmerToast(context, e.message, const Color(0xFFB91C1C));
     }
   }
 

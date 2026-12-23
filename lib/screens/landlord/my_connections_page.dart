@@ -135,6 +135,24 @@ class _MyConnectionsPageState extends State<LandlordConnectionsPage> {
   }
 
   Future<void> _openChat(Map<String, dynamic> lead) async {
+    // Contact-unlock / requirement responses carry a live chat room already —
+    // open it directly without requiring an active lease.
+    final existingRoom = strOf(lead, ['chatRoomId', 'roomId']);
+    if (existingRoom.isNotEmpty) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ChatThreadPage(
+            roomId: existingRoom,
+            title: trLang(widget.lang, 'Chat with Farmer', 'किसान से चैट', 'शेतकऱ्याशी चॅट'),
+            subtitle: strOf(lead, ['farmerName', 'farmer', 'name']),
+            lang: widget.lang,
+            accent: _accent,
+          ),
+        ),
+      );
+      return;
+    }
     final leaseId = strOf(lead, ['leaseId', 'lease_id']);
     if (leaseId.isEmpty) {
       farmerToast(

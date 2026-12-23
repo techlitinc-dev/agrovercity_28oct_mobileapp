@@ -10,6 +10,7 @@ import 'package:agrovercity_mobile/models/user_model.dart';
 import 'package:agrovercity_mobile/screens/landlord/landlord_dashboard_page.dart';
 import 'package:agrovercity_mobile/screens/landlord/my_connections_page.dart';
 import 'package:agrovercity_mobile/screens/landlord/post_land_request_page.dart';
+import 'package:agrovercity_mobile/screens/chat/chat_thread_page.dart';
 import 'package:agrovercity_mobile/screens/landlord/requirement_requests_page.dart';
 import 'package:agrovercity_mobile/services/storage_service.dart';
 
@@ -342,7 +343,7 @@ void main() {
         expect(find.text('Lease Requests (1)'), findsOneWidget);
         expect(find.textContaining('Need irrigated plot near Dindori'), findsOneWidget);
         expect(find.textContaining('Offered rent: ₹40000'), findsOneWidget);
-        expect(find.text('Accept'), findsOneWidget);
+        expect(find.text('Accept Contact'), findsOneWidget);
 
         await tester.tap(find.text('Counter'));
         await tester.pump();
@@ -371,7 +372,10 @@ void main() {
           if (request.url.path.endsWith('/respond') &&
               request.url.path.contains('requirements')) {
             respondBody = jsonDecode(request.body) as Map<String, dynamic>;
-            return jsonRes({'ok': true});
+            return jsonRes({
+              'response': {'id': 'resp1', 'chatRoomId': 'room-rqm1'},
+              'chatRoomId': 'room-rqm1',
+            });
           }
           return null;
         },
@@ -390,11 +394,22 @@ void main() {
                 w is TextField &&
                 (w.decoration?.labelText ?? '').contains('Your response')),
             '3 acres available from January.');
+        // terms checkbox is required before the response posts
+        await tester.tap(find.byType(Checkbox));
+        await tester.pump();
         await tester.tap(find.text('Send Response'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
         expect(log, contains('POST /v1/land/requirements/rqm1/respond'));
         expect(respondBody!['message'], '3 acres available from January.');
+        expect(respondBody!['termsAccepted'], isTrue);
+        // the created chat room opens straight away
+        expect(find.byType(ChatThreadPage), findsOneWidget);
+        Navigator.of(tester.element(find.byType(ChatThreadPage))).pop();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        // responded card shows the confirmed state
+        expect(find.textContaining('Responded'), findsOneWidget);
         await tester.pump(const Duration(seconds: 5));
       });
     });
@@ -425,12 +440,89 @@ void main() {
         expect(log, contains('POST /v1/land/leads/lead1/status'));
         await tester.pump(const Duration(seconds: 5));
 
-        // Chat without a lease shows the unlock toast.
+        // Chat without a lease or room shows the unlock toast.
         await tester.tap(find.text('Chat'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         expect(find.text('Chat unlocks once a lease is active with this farmer.'),
             findsOneWidget);
+        await tester.pump(const Duration(seconds: 5));
+      });
+    });
+
+    testWidgets('lead with a chat room opens the chat directly', (tester) async {
+      final client = landlordMock(
+        leads: const {
+          'data': [
+            {
+              'id': 'lead2', 'farmerName': 'Sunita Kisan', 'status': 'contacted',
+              'chatRoomId': 'room-lead2',
+              'listing': {'areaAcres': 2.0, 'village': 'Pimplas'},
+            }
+          ],
+          'byStatus': {'new': 0, 'contacted': 1, 'negotiating': 0, 'converted': 0, 'dropped': 0},
+        },
+      );
+      await pumpPage(tester, const LandlordConnectionsPage(lang: 'en'), client, () async {
+        expect(find.textContaining('Sunita Kisan'), findsOneWidget);
+        await tester.tap(find.text('Chat'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.byType(ChatThreadPage), findsOneWidget);
+        await tester.pump(const Duration(seconds: 5));
+      });
+    });
+  });
+
+  group('Accept Contact (direct-connect)', () {
+    const request = {
+      'id': 'req1',
+      'farmerName': 'Ravi Kisan',
+      'intendedCrop': 'Onion',
+      'durationMonths': 24,
+      'message': 'Need irrigated plot near Dindori',
+      'offeredRentRupees': 40000,
+      'status': 'pending',
+    };
+
+    testWidgets('terms + Share Contact posts accept-contact and opens the chat',
+        (tester) async {
+      final log = <String>[];
+      Map<String, dynamic>? body;
+      final client = landlordMock(
+        requests: const [request],
+        intercept: (request) async {
+          log.add('${request.method} ${request.url.path}');
+          if (request.url.path.endsWith('/accept-contact')) {
+            body = jsonDecode(request.body) as Map<String, dynamic>;
+            return jsonRes({
+              'id': 'req1',
+              'status': 'contacted',
+              'chatRoomId': 'room-req1',
+              'farmerContact': {'phone': '+919876501234'},
+            });
+          }
+          return null;
+        },
+      );
+      await pumpPage(tester, const RequirementRequestsPage(lang: 'en'), client, () async {
+        expect(find.text('Accept Contact'), findsOneWidget);
+        await tester.tap(find.text('Accept Contact'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        // terms gate: Share Contact without ticking shows the inline error
+        await tester.tap(find.text('Share Contact'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.textContaining('direct-connect terms'), findsWidgets);
+        await tester.tap(find.byType(Checkbox));
+        await tester.pump();
+        await tester.tap(find.text('Share Contact'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(log, contains('POST /v1/land/lease-requests/req1/accept-contact'));
+        expect(body!['termsAccepted'], isTrue);
+        expect(find.byType(ChatThreadPage), findsOneWidget);
         await tester.pump(const Duration(seconds: 5));
       });
     });

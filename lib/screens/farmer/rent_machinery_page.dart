@@ -23,11 +23,11 @@ const _kOperatorLabels = {
   'both': 'Operator optional',
 };
 
-/// Request-status filter tabs (Counter added 2026-12-21 per user request).
+/// Request-status filter tabs (Counter Requests renamed 2026-12-22 — negotiation + finalize).
 const _kReqTabs = [
   ('all', 'All'),
   ('pending', 'Pending'),
-  ('countered', 'Counter'),
+  ('countered', 'Counter Requests'),
   ('upcoming', 'Accepted / Upcoming'),
   ('completed', 'Completed'),
   ('closed', 'Declined / Cancelled'),
@@ -70,6 +70,7 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
   List<Map<String, dynamic>> _machines = [];
   List<Map<String, dynamic>> _bookings = [];
   List<Map<String, dynamic>> _demandPosts = [];
+  List<Map<String, dynamic>> _damageClaims = [];
   String _typeFilter = '';
   String _operatorFilter = '';
   final TextEditingController _searchCtrl = TextEditingController();
@@ -112,6 +113,7 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
       ),
       ApiService.getMyEquipmentBookings(),
       ApiService.getMyEquipmentDemandPosts(),
+      ApiService.getMyDamageClaims(),
     ]);
     if (!mounted) return;
     final machines = results[0];
@@ -121,6 +123,7 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
       _machines = machines;
       _bookings = [..._localEquipmentBookings, ...results[1]];
       _demandPosts = results[2];
+      _damageClaims = results[3];
       _loading = false;
     });
   }
@@ -952,6 +955,7 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
             tabs: [
               trLang(widget.lang, 'Find Equipment', 'उपकरण खोजें', 'यंत्र शोधा'),
               '${trLang(widget.lang, 'My Requests', 'मेरे अनुरोध', 'माझ्या विनंत्या')} (${_bookings.length})',
+              trLang(widget.lang, 'Chat', 'चैट', 'चॅट'),
             ],
             selected: _tab,
             color: _accent,
@@ -965,7 +969,9 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
                 ? const Center(child: CircularProgressIndicator(color: _accent))
                 : _tab == 0
                     ? _buildBrowse()
-                    : _buildBookings(),
+                    : _tab == 1
+                        ? _buildBookings()
+                        : _buildChatTab(),
           ),
         ],
       ),
@@ -1312,6 +1318,7 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
             ),
           ),
           const SizedBox(height: 12),
+          if (_reqTab == 'all') _buildDamageClaims(),
           if (!hasAny)
             farmerEmptyState(
               Icons.event_note_rounded,
@@ -1435,6 +1442,147 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
           ..._filteredBookings.map(_buildBookingCard),
         ],
       ),
+    );
+  }
+
+  /// Equipment-owner damage claims filed against the farmer's bookings.
+  Widget _buildDamageClaims() {
+    if (_damageClaims.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '${trLang(widget.lang, 'Damage Claims', 'क्षति दावे', 'नुकसानी दावे')} (${_damageClaims.length})',
+          style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.bold, color: const Color(0xFF334155)),
+        ),
+        const SizedBox(height: 6),
+        ..._damageClaims.map(_buildDamageClaimCard),
+        const SizedBox(height: 12),
+      ],
+    );
+  }
+
+  Widget _buildDamageClaimCard(Map<String, dynamic> c) {
+    final status = strOf(c, ['status'], 'open');
+    final resolved = status == 'resolved';
+    final estimate = numOf(c, ['estimatedRepairCostRupees']);
+    final deduction = numOf(c, ['confirmedDeductionPaisa']);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF7F7),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFFECACA)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  strOf(c, ['equipmentName'], trLang(widget.lang, 'Machinery', 'मशीनरी', 'यंत्र')),
+                  style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w800, color: const Color(0xFF7F1D1D)),
+                ),
+              ),
+              farmerStatusChip(
+                resolved
+                    ? trLang(widget.lang, 'RESOLVED', 'सुलझाया गया', 'सोडवले')
+                    : trLang(widget.lang, 'OPEN', 'खुला', 'खुला'),
+                resolved ? const Color(0xFF15803D) : const Color(0xFFB91C1C),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            [
+              '${trLang(widget.lang, 'Incident', 'घटना', 'प्रसंग')}: ${strOf(c, ['incidentDate'])}',
+              if (estimate != null) '${trLang(widget.lang, 'Estimated repair', 'अनुमानित मरम्मत', 'अंदाजे दुरुस्ती')}: ₹${estimate.round()}',
+              if (deduction != null && deduction > 0)
+                '${trLang(widget.lang, 'Deduction', 'कटौती', 'कपात')}: ₹${(deduction / 100).round()}',
+            ].join(' · '),
+            style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF7F1D1D)),
+          ),
+          if (strOf(c, ['description']).isNotEmpty)
+            Text('“${strOf(c, ['description'])}”',
+                style: GoogleFonts.inter(fontSize: 10.5, fontStyle: FontStyle.italic, color: const Color(0xFF991B1B))),
+        ],
+      ),
+    );
+  }
+
+  /// Chat tab — every booking is a conversation with the owner (negotiation
+  /// window pre-confirmation, booking room after confirmation + e-sign).
+  Widget _buildChatTab() {
+    if (_bookings.isEmpty) {
+      return farmerEmptyState(
+        Icons.forum_outlined,
+        trLang(widget.lang, 'No chats yet.', 'अभी कोई चैट नहीं।', 'अजून चॅट नाही.'),
+        trLang(
+          widget.lang,
+          'Send a booking request — the chat window with the owner opens here.',
+          'बुकिंग अनुरोध भेजें — मालिक के साथ चैट विंडो यहां खुलेगी।',
+          'बुकिंग विनंती पाठवा — मालकासोबतची चॅट विंडो येथे उघडेल.',
+        ),
+        _accent,
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+      itemCount: _bookings.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (ctx, i) {
+        final b = _bookings[i];
+        final id = strOf(b, ['id', '_id']);
+        final machineName = strOf(b, ['equipmentName', 'name', 'equipment'], 'Machinery Booking');
+        final ownerName = strOf(b, ['ownerName', 'owner'], trLang(widget.lang, 'Equipment Owner', 'उपकरण मालिक', 'यंत्र मालक'));
+        final status = strOf(b, ['status'], 'pending');
+        final busy = _bookingBusyId == id;
+        return farmerCard(
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(color: _accent.withValues(alpha: 0.12), shape: BoxShape.circle),
+                child: Icon(Icons.agriculture_rounded, size: 18, color: _accent),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(ownerName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A))),
+                    Text(
+                      [machineName, strOf(b, ['date']), status].where((e) => e.isNotEmpty).join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF64748B)),
+                    ),
+                  ],
+                ),
+              ),
+              ElevatedButton.icon(
+                onPressed: busy ? null : () => _openBookingChat(b),
+                icon: const Icon(Icons.chat_bubble_outline_rounded, size: 13),
+                label: Text(trLang(widget.lang, 'Chat', 'चैट', 'चॅट')),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _accent,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  textStyle: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.bold),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -1600,7 +1748,19 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
     setState(() => _bookingBusyId = id);
     try {
       var roomId = strOf(b, ['chatRoomId', 'roomId']);
-      if (roomId.isEmpty) roomId = await ApiService.openEquipmentBookingChat(id);
+      if (roomId.isEmpty) {
+        try {
+          roomId = await ApiService.openEquipmentBookingChat(id);
+        } on ApiException catch (e) {
+          // Locked until confirmation + e-sign → use the pre-confirmation
+          // negotiation window so both parties can talk the rate over.
+          if (e.code == 'CHAT_LOCKED') {
+            roomId = await ApiService.openEquipmentNegotiationChat(id);
+          } else {
+            rethrow;
+          }
+        }
+      }
       if (!mounted) return;
       if (roomId.isEmpty) {
         farmerToast(

@@ -308,9 +308,21 @@ class _MilkRecordPaymentDialogState extends State<_MilkRecordPaymentDialog> {
   void initState() {
     super.initState();
     final due = milkBillTotalRupees(widget.bill) - (numOf(widget.bill, ['paidAmountRupees']) ?? 0);
-    _amountCtrl = TextEditingController(text: (due > 0 ? due : 0).round().toString());
+    // Exact due — NEVER round up: a due of 100.50 prefilled as 101 is rejected
+    // by the server ("payment exceeds outstanding due").
+    _amountCtrl = TextEditingController(text: due > 0 ? _formatDue(due) : '0');
     _noteCtrl = TextEditingController();
   }
+
+  static String _formatDue(num d) {
+    if (d == d.roundToDouble()) return d.round().toString();
+    var s = d.toStringAsFixed(2);
+    if (s.endsWith('0')) s = s.substring(0, s.length - 1);
+    return s;
+  }
+
+  num get _due =>
+      milkBillTotalRupees(widget.bill) - (numOf(widget.bill, ['paidAmountRupees']) ?? 0);
 
   @override
   void dispose() {
@@ -324,6 +336,15 @@ class _MilkRecordPaymentDialogState extends State<_MilkRecordPaymentDialog> {
     if (amt == null || amt <= 0) {
       setState(() => _error = trLang(widget.lang, 'Enter an amount more than 0.',
           '0 से अधिक राशि दर्ज करें।', '0 पेक्षा जास्त रक्कम टाका.'));
+      return;
+    }
+    if (amt > _due + 0.001) {
+      setState(() => _error = trLang(
+            widget.lang,
+            'Amount exceeds the outstanding due of ₹${_formatDue(_due)}.',
+            'राशि बकाया देय ₹${_formatDue(_due)} से अधिक है।',
+            'रक्कम थकबाकी देय ₹${_formatDue(_due)} पेक्षा जास्त आहे.',
+          ));
       return;
     }
     setState(() {
@@ -505,7 +526,49 @@ class _MilkBillDetailSheetState extends State<_MilkBillDetailSheet> {
     setState(() => _busy = true);
     try {
       await ApiService.sendMilkSellerBill(id);
-      if (mounted) farmerToast(context, 'Bill $id sent to client.', const Color(0xFF047857));
+      if (!mounted) return;
+      // WhatsApp-first delivery: mark sent server-side, then hand the bill to
+      // WhatsApp on the customer's saved number with a prefilled message.
+      final phone = _clientPhone;
+      if (phone.isNotEmpty) {
+        final today = DateTime.now();
+        final todayIso =
+            '${today.year.toString().padLeft(4, '0')}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
+        final total = milkBillTotalRupees(_bill);
+        final paid = numOf(_bill, ['paidAmountRupees']) ?? 0;
+        final msg = buildMilkBillShareMessage(
+          customerFullName: milkBillClientName(_bill, _clients),
+          todayIso: todayIso,
+          billRef: strOf(_bill, ['billNumber'], strOf(_bill, ['id'])),
+          monthText: milkBillMonthLabel(strOf(_bill, ['month'])),
+          periodText: '${strOf(_bill, ['periodStart'], '—')} to ${strOf(_bill, ['periodEnd'], '—')}',
+          total: total,
+          paid: paid,
+          balance: total - paid,
+        );
+        final url = buildMilkBillWhatsAppUrl(phone: phone, message: msg);
+        var ok = false;
+        try {
+          ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication)
+              .timeout(const Duration(seconds: 5));
+        } catch (_) {
+          ok = false; // no WhatsApp / plugin unavailable or slow — bill is still sent
+        }
+        if (mounted) {
+          farmerToast(
+            context,
+            ok ? 'Bill sent — opening WhatsApp…' : 'Bill sent — WhatsApp could not be opened on this device.',
+            ok ? const Color(0xFF047857) : Colors.red.shade700,
+          );
+        }
+      } else if (mounted) {
+        farmerToast(
+          context,
+          trLang(widget.lang, 'Bill marked sent — add the customer WhatsApp number to share it.',
+              'बिल भेजा गया — साझा करने के लिए ग्राहक का WhatsApp नंबर जोड़ें।', 'बिल पाठवले — शेअर करण्यासाठी ग्राहकाचा WhatsApp नंबर जोडा.'),
+          const Color(0xFF0369A1),
+        );
+      }
       await _load();
       widget.onChanged?.call();
     } on ApiException catch (e) {
