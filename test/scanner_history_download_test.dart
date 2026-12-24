@@ -344,8 +344,9 @@ void main() {
         expect(find.text('Joined'), findsWidgets);
         expect(find.textContaining('7/12'), findsNothing);
         expect(find.textContaining('verification'), findsNothing);
-        // share link rendered as an underlined tappable link
-        expect(find.text('https://agrovercity.in/r/ref_u1'), findsOneWidget);
+        // share link rendered as an underlined tappable link — 2026-12-24:
+        // the dead agrovercity.in domain is rewritten to the reachable site.
+        expect(find.text('http://65.20.92.22:5173/register?ref=ref_u1'), findsOneWidget);
         // invite code fully visible
         expect(find.text('ref_u1'), findsWidgets);
       }, inviteMock);

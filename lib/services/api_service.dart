@@ -2145,6 +2145,20 @@ class ApiService {
   }
 
 
+  /// MIME for the vault whitelist {image/jpeg, image/png, application/pdf}
+  /// (2026-12-24: the multipart part must carry a real Content-Type or the
+  /// server 415s even a genuine PDF — live-reproduced).
+  static String vaultMimeTypeFor(String fileName) {
+    final ext = fileName.contains('.') ? fileName.split('.').last.toLowerCase() : '';
+    return switch (ext) {
+      'pdf' => 'application/pdf',
+      'png' => 'image/png',
+      'webp' => 'image/webp',
+      'heic' => 'image/heic',
+      _ => 'image/jpeg',
+    };
+  }
+
   static Future<VaultDocument> uploadVaultDocument({
     required String docType,
     required String fileName,
@@ -2163,6 +2177,7 @@ class ApiService {
           'file',
           fileBytes,
           filename: fileName,
+          contentType: MediaType.parse(vaultMimeTypeFor(fileName)),
         ),
       );
 

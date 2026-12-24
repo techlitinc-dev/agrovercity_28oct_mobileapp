@@ -57,8 +57,40 @@ class _InviteEarnPageState extends State<InviteEarnPage> {
 
   String get _inviteCode => strOf(_summary, ['inviteCode', 'code', 'referralCode']);
 
-  String get _shareMessage => strOf(_summary, ['shareMessage'],
-      _inviteCode.isNotEmpty ? 'Join Agrovercity with my invite code $_inviteCode' : '');
+  /// 2026-12-24: the server used to hardcode `https://agrovercity.in/r/…` —
+  /// a domain that was never registered (NXDOMAIN), so every shared invite
+  /// opened to "site can't be reached". The backend now emits an
+  /// env-configured link, and the app additionally rewrites any dead-domain
+  /// link to the reachable website's /register?ref= (same host as the API,
+  /// port 5173). Referral auto-attribution additionally needs the register
+  /// page to read ?ref= (website TODO — gapmodule0 #64); the code always
+  /// stays visible in the message text.
+  String get _webBase {
+    final base = ApiService.baseUrl;
+    final i = base.lastIndexOf(':');
+    return '${i > 4 ? base.substring(0, i) : base}:5173';
+  }
+
+  String _fixedLink(String link) {
+    if (_inviteCode.isEmpty) return link;
+    if (link.isEmpty || link.contains('agrovercity.in')) {
+      return '$_webBase/register?ref=$_inviteCode';
+    }
+    return link;
+  }
+
+  String get _shareMessage {
+    var msg = strOf(_summary, ['shareMessage'],
+        _inviteCode.isNotEmpty ? 'Join Agrovercity with my invite code $_inviteCode' : '');
+    if (msg.isNotEmpty) {
+      msg = msg.splitMapJoin(
+        RegExp(r'https?://[^\s]+'),
+        onMatch: (m) => _fixedLink(m.group(0)!),
+        onNonMatch: (s) => s,
+      );
+    }
+    return msg;
+  }
 
   Future<void> _copyCode() async {
     if (_inviteCode.isEmpty) return;
@@ -165,8 +197,8 @@ class _InviteEarnPageState extends State<InviteEarnPage> {
         : (_summary['totalCoinsEarned'] is num
             ? _summary['totalCoinsEarned'] as num
             : (stats['totalEarnedCoins'] is num ? stats['totalEarnedCoins'] as num : 0));
-    final shareLink = strOf(_summary, ['shareLink'],
-        _inviteCode.isNotEmpty ? 'https://agrovercity.in/r/$_inviteCode' : '');
+    final shareLink = _fixedLink(strOf(_summary, ['shareLink'],
+        _inviteCode.isNotEmpty ? '$_webBase/register?ref=$_inviteCode' : ''));
 
     return FarmerPageScaffold(
       context: context,
