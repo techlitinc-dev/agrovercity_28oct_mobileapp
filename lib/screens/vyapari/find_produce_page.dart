@@ -288,6 +288,8 @@ class _FindProducePageState extends State<FindProducePage> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    FarmerRefreshButton(onRefresh: _load, lang: widget.lang),
+                    const SizedBox(width: 8),
                     Container(
                       width: 6,
                       height: 6,

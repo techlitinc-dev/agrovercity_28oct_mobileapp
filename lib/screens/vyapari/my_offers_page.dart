@@ -102,16 +102,74 @@ class _VyapariMyOffersPageState extends State<VyapariMyOffersPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
-      body: RefreshIndicator(
-        onRefresh: _load,
-        color: _accent,
-        child: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (_loading)
+      body: Column(
+        children: [
+          Container(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Color(0xFF7C4A03), Color(0xFFB45309), Color(0xFFF57C00)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
+            ),
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(6, 8, 14, 16),
+                child: Row(
+                  children: [
+                    IconButton(
+                      onPressed: () => Navigator.maybePop(context),
+                      icon: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 22),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
+                      ),
+                      child: const Icon(Icons.local_offer_rounded, color: Colors.white, size: 22),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            trLang(widget.lang, 'My Offers', 'मेरे ऑफर', 'माझे ऑफर'),
+                            style: GoogleFonts.inter(
+                                fontSize: 16.5, fontWeight: FontWeight.w800, color: Colors.white),
+                          ),
+                          Text(
+                            trLang(widget.lang, 'Your bids & the farmer\'s response',
+                                'आपकी बोलियाँ व किसान का जवाब', 'तुमच्या बोल्या व शेतकऱ्याचे उत्तर'),
+                            style: GoogleFonts.inter(
+                                fontSize: 11, color: Colors.white.withValues(alpha: 0.85)),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                    FarmerRefreshButton(onRefresh: _load, lang: widget.lang),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: _load,
+              color: _accent,
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (_loading)
                 const Padding(
                   padding: EdgeInsets.only(top: 60),
                   child: Center(child: CircularProgressIndicator(color: _accent)),
@@ -142,9 +200,12 @@ class _VyapariMyOffersPageState extends State<VyapariMyOffersPage> {
                 const SizedBox(height: 6),
                 for (final o in _offers) _offerCard(o),
               ],
-            ],
+                  ],
+                ),
+              ),
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -233,9 +294,9 @@ class _VyapariMyOffersPageState extends State<VyapariMyOffersPage> {
               )
             else
               const Icon(Icons.chevron_right_rounded, size: 18, color: Color(0xFF94A3B8)),
-          ],
-        ),
-      ),
-    );
+                  ],
+                ),
+              ),
+            );
   }
 }

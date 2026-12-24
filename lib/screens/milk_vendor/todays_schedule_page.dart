@@ -29,6 +29,8 @@ class _TodaysSchedulePageState extends State<TodaysSchedulePage> {
   static const Color _accent = Color(0xFFC68A00);
 
   int _tab = 0;
+  // The header refresh button reloads whichever tab is active.
+  final GlobalKey<_TodayTabState> _todayKey = GlobalKey<_TodayTabState>();
 
   @override
   Widget build(BuildContext context) {
@@ -49,7 +51,7 @@ class _TodaysSchedulePageState extends State<TodaysSchedulePage> {
           ),
           Expanded(
             child: _tab == 0
-                ? _TodayTab(lang: widget.lang)
+                ? _TodayTab(key: _todayKey, lang: widget.lang)
                 : _SettingsTab(lang: widget.lang),
           ),
         ],
@@ -106,6 +108,13 @@ class _TodaysSchedulePageState extends State<TodaysSchedulePage> {
                   ],
                 ),
               ),
+              FarmerRefreshButton(
+                onRefresh: () async {
+                  await _todayKey.currentState?.reload();
+                },
+                lang: widget.lang,
+              ),
+              const SizedBox(width: 8),
             ],
           ),
         ),
@@ -119,7 +128,7 @@ class _TodaysSchedulePageState extends State<TodaysSchedulePage> {
 // ---------------------------------------------------------------------------
 class _TodayTab extends StatefulWidget {
   final String lang;
-  const _TodayTab({required this.lang});
+  const _TodayTab({super.key, required this.lang});
 
   @override
   State<_TodayTab> createState() => _TodayTabState();
@@ -127,6 +136,9 @@ class _TodayTab extends StatefulWidget {
 
 class _TodayTabState extends State<_TodayTab> {
   static const Color _accent = Color(0xFFC68A00);
+
+  /// Header refresh hook (the host page's top refresh button).
+  Future<void> reload() => _load();
 
   String get _lang => widget.lang;
 

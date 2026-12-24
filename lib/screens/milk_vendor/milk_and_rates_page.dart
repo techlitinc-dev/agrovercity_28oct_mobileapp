@@ -143,6 +143,8 @@ class _MilkAndRatesPageState extends State<MilkAndRatesPage> {
                   ],
                 ),
               ),
+              FarmerRefreshButton(onRefresh: _load, lang: widget.lang),
+              const SizedBox(width: 8),
             ],
           ),
         ),

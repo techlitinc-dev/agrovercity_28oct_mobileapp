@@ -218,6 +218,8 @@ class _CourseBuilderPageState extends State<CourseBuilderPage> {
                 ),
                 icon: const Icon(Icons.chat_bubble_rounded, color: Colors.white, size: 21),
               ),
+              FarmerRefreshButton(onRefresh: _load, lang: widget.lang),
+              const SizedBox(width: 8),
             ],
           ),
         ),

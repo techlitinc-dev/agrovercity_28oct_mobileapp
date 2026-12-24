@@ -471,6 +471,11 @@ void main() {
   group('VyapariConnectionsPage', () {
     testWidgets('leads tab lists lead; deals tab opens deal detail', (tester) async {
       await pumpPage(tester, const VyapariConnectionsPage(), act: () async {
+        // 2026-12-24: tab 0 is the cross-persona All connections view; the
+        // leads live on the second pill.
+        expect(find.textContaining('All connections'), findsOneWidget);
+        await tester.tap(find.textContaining('Leads (1)'));
+        await tester.pump(const Duration(milliseconds: 300));
         expect(find.text('Ramesh Patil'), findsOneWidget);
         await tester.tap(find.textContaining('Deals (1)'));
         await tester.pump(const Duration(milliseconds: 300));

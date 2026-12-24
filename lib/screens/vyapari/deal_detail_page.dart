@@ -190,6 +190,8 @@ class _DealDetailPageState extends State<DealDetailPage> {
                   ],
                 ),
               ),
+              FarmerRefreshButton(onRefresh: _load, lang: widget.lang),
+              const SizedBox(width: 8),
             ],
           ),
         ),

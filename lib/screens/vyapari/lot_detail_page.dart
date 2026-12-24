@@ -228,6 +228,8 @@ class _LotDetailPageState extends State<LotDetailPage> {
                   ],
                 ),
               ),
+              FarmerRefreshButton(onRefresh: _load, lang: widget.lang),
+              const SizedBox(width: 8),
             ],
           ),
         ),

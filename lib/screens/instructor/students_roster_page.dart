@@ -202,6 +202,8 @@ class _StudentsRosterPageState extends State<StudentsRosterPage> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
+              FarmerRefreshButton(onRefresh: _load, lang: widget.lang),
+              const SizedBox(width: 8),
               ],
             ),
           ),

@@ -322,6 +322,8 @@ class _MilkDashboardPageState extends State<MilkDashboardPage> {
                   ],
                 ),
               ),
+              FarmerRefreshButton(onRefresh: _load, lang: widget.lang),
+              const SizedBox(width: 8),
             ],
           ),
         ),

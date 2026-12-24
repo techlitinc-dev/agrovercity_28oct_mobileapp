@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../services/api_service.dart';
+import '../../widgets/all_connections_list.dart';
 import 'farmer_page_common.dart';
 
 class MyConnectionsPage extends StatefulWidget {
@@ -28,6 +29,10 @@ class _MyConnectionsPageState extends State<MyConnectionsPage> {
   String _myUid = '';
   List<Map<String, dynamic>> _leads = [];
   List<Map<String, dynamic>> _landRequirements = [];
+  // 2026-12-24: every chat room the farmer is part of — the cross-persona
+  // "who am I connected with" list (All Connections tab).
+  List<Map<String, dynamic>> _rooms = [];
+  int _tab = 0; // 0 All connections · 1 Trade leads · 2 Farm land
 
   // Web LEAD_STATUS_LABEL (directConnect.ts).
   String _statusLabel(String s) => switch (s) {
@@ -55,8 +60,16 @@ class _MyConnectionsPageState extends State<MyConnectionsPage> {
 
   Future<void> _load() async {
     setState(() => _loading = true);
-    await Future.wait([_loadLeads(), _loadLand(), _loadProfile()]);
+    await Future.wait([_loadLeads(), _loadLand(), _loadProfile(), _loadRooms()]);
     if (mounted) setState(() => _loading = false);
+  }
+
+  /// Every 1:1 chat room — the cross-persona connections feed for the
+  /// All Connections tab (name + persona badge + last message per row).
+  Future<void> _loadRooms() async {
+    final rooms = await ApiService.getChatRooms();
+    if (!mounted) return;
+    setState(() => _rooms = rooms);
   }
 
   Future<void> _loadProfile() async {
@@ -116,6 +129,7 @@ class _MyConnectionsPageState extends State<MyConnectionsPage> {
       context: context,
       onRefresh: _load,
       lang: widget.lang,
+      scrollable: false, // tabbed body manages its own scrolling (2026-12-24)
       title: trLang(widget.lang, 'My Connections / माझे संपर्क', 'मेरे संपर्क', 'माझे संपर्क'),
       subtitle: trLang(
         widget.lang,
@@ -135,26 +149,96 @@ class _MyConnectionsPageState extends State<MyConnectionsPage> {
                 ),
               ),
             )
-          : Column(
+          : Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+              child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _landSection(),
+                // 2026-12-24 (user requirement): the FIRST tab is the
+                // cross-persona All Connections view — everyone the farmer
+                // has ever connected with (any persona), then the domain
+                // silos. Three LARGE equal blocks, full labels.
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Row(
+                    children: [
+                      for (var i = 0; i < 3; i++) ...[
+                        if (i > 0) const SizedBox(width: 8),
+                        Expanded(
+                          child: GestureDetector(
+                            key: ValueKey('farmerConnTab_$i'),
+                            onTap: () => setState(() => _tab = i),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 160),
+                              height: 56,
+                              alignment: Alignment.center,
+                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                              decoration: BoxDecoration(
+                                color: _tab == i ? _accent : Colors.white,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                    color: _tab == i ? _accent : const Color(0xFFE2E8F0)),
+                                boxShadow: _tab == i
+                                    ? [
+                                        BoxShadow(
+                                          color: _accent.withValues(alpha: 0.35),
+                                          blurRadius: 8,
+                                          offset: const Offset(0, 2),
+                                        ),
+                                      ]
+                                    : null,
+                              ),
+                              child: Text(
+                                switch (i) {
+                                  0 => '${trLang(widget.lang, 'All connections', 'सभी संपर्क', 'सर्व संपर्क')} (${_rooms.length})',
+                                  1 => '${trLang(widget.lang, 'Trade leads', 'व्यापार लीड्स', 'व्यापार लीड्स')} (${_leads.length})',
+                                  _ => trLang(widget.lang, 'Farm land', 'ज़मीन भाड़ा', 'जमीन भाडे'),
+                                },
+                                maxLines: 2,
+                                textAlign: TextAlign.center,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.inter(
+                                  fontSize: 12,
+                                  height: 1.15,
+                                  fontWeight: FontWeight.bold,
+                                  color: _tab == i ? Colors.white : const Color(0xFF475569),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
                 if (!_kycVerified) _kycBanner(),
-                if (_leads.isEmpty)
-                  farmerEmptyState(
-                    Icons.handshake_outlined,
-                    trLang(widget.lang, 'No connections yet.', 'अभी कोई संपर्क नहीं।', 'अजून संपर्क नाहीत.'),
-                    trLang(
-                      widget.lang,
-                      'Post a produce lot or apply to a buyer requirement to start connecting.',
-                      'संपर्क शुरू करने के लिए उत्पाद लॉट पोस्ट करें या खरीदार की मांग पर आवेदन करें।',
-                      'संपर्क सुरू करण्यासाठी उत्पादन लॉट पोस्ट करा किंवा खरेदीदाराच्या मागणीवर अर्ज करा.',
-                    ),
-                    _accent,
-                  )
-                else
-                  ..._leads.map(_leadCard),
+                Expanded(
+                  child: _tab == 0
+                      ? AllConnectionsList(lang: widget.lang, accent: _accent)
+                      : _tab == 1
+                          ? (_leads.isEmpty
+                              ? farmerEmptyState(
+                                  Icons.handshake_outlined,
+                                  trLang(widget.lang, 'No trade connections yet.', 'अभी कोई व्यापार संपर्क नहीं।', 'अजून व्यापार संपर्क नाहीत.'),
+                                  trLang(
+                                    widget.lang,
+                                    'Post a produce lot or apply to a buyer requirement to start connecting.',
+                                    'संपर्क शुरू करने के लिए उत्पाद लॉट पोस्ट करें या खरीदार की मांग पर आवेदन करें।',
+                                    'संपर्क सुरू करण्यासाठी उत्पादन लॉट पोस्ट करा किंवा खरेदीदाराच्या मागणीवर अर्ज करा.',
+                                  ),
+                                  _accent,
+                                )
+                              : ListView(
+                                  padding: EdgeInsets.zero,
+                                  children: [..._leads.map(_leadCard)],
+                                ))
+                          : ListView(
+                              padding: EdgeInsets.zero,
+                              children: [_landSection()],
+                            ),
+                ),
               ],
+              ),
             ),
     );
   }

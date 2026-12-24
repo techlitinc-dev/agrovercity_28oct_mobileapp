@@ -132,6 +132,8 @@ class _TransporterTripDetailPageState extends State<TransporterTripDetailPage> {
                               fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white),
                         ),
                       ),
+                    FarmerRefreshButton(onRefresh: _load, lang: widget.lang),
+                    const SizedBox(width: 8),
                   ],
                 ),
               ),

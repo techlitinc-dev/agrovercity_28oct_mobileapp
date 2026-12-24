@@ -9,6 +9,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
+import '../../widgets/all_connections_list.dart';
 import '../chat/chat_thread_page.dart';
 import '../farmer/farmer_page_common.dart';
 import 'deal_detail_page.dart';
@@ -28,6 +29,8 @@ class _VyapariConnectionsPageState extends State<VyapariConnectionsPage> {
   bool _loading = true;
   List<Map<String, dynamic>> _leads = [];
   List<Map<String, dynamic>> _deals = [];
+  // 2026-12-24: every chat room — the cross-persona All Connections tab.
+  List<Map<String, dynamic>> _rooms = [];
   String? _busyId;
 
   @override
@@ -41,11 +44,13 @@ class _VyapariConnectionsPageState extends State<VyapariConnectionsPage> {
     final results = await Future.wait([
       ApiService.getVyapariLeads(),
       ApiService.getVyapariDeals(),
+      ApiService.getChatRooms(),
     ]);
     if (!mounted) return;
     setState(() {
       _leads = results[0];
       _deals = results[1];
+      _rooms = results[2];
       _loading = false;
     });
   }
@@ -59,6 +64,9 @@ class _VyapariConnectionsPageState extends State<VyapariConnectionsPage> {
           _buildHeader(),
           farmerTabPills(
             tabs: [
+              // 2026-12-24: first pill is the cross-persona view — everyone
+              // the vyapari has ever connected with, badged by persona.
+              trLang(widget.lang, 'All connections (${_rooms.length})', 'सभी संपर्क (${_rooms.length})', 'सर्व संपर्क (${_rooms.length})'),
               trLang(widget.lang, 'Leads (${_leads.length})', 'लीड्स (${_leads.length})', 'लीड्स (${_leads.length})'),
               trLang(widget.lang, 'Deals (${_deals.length})', 'सौदे (${_deals.length})', 'सौदे (${_deals.length})'),
             ],
@@ -78,13 +86,17 @@ class _VyapariConnectionsPageState extends State<VyapariConnectionsPage> {
                         padding: EdgeInsets.only(top: 60),
                         child: Center(child: CircularProgressIndicator(color: _accent)),
                       )
-                    : _tab == 0 ? _buildLeads() : _buildDeals(),
+                    : _tab == 0
+                        ? AllConnectionsList(lang: widget.lang, accent: _accent)
+                        : _tab == 1
+                            ? _buildLeads()
+                            : _buildDeals(),
               ),
             ),
           ),
         ],
       ),
-      floatingActionButton: _tab == 0
+      floatingActionButton: _tab == 1
           ? FloatingActionButton.extended(
               backgroundColor: _accent,
               icon: const Icon(Icons.person_add_alt_rounded, color: Colors.white),
@@ -157,6 +169,8 @@ class _VyapariConnectionsPageState extends State<VyapariConnectionsPage> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    FarmerRefreshButton(onRefresh: _load, lang: widget.lang),
+                    const SizedBox(width: 8),
                     Container(
                       width: 6,
                       height: 6,

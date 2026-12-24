@@ -1192,6 +1192,8 @@ class _CustomerPassbookPageState extends State<CustomerPassbookPage> implements 
                   ],
                 ),
               ),
+              FarmerRefreshButton(onRefresh: _loadClientsOnly, lang: widget.lang),
+              const SizedBox(width: 8),
             ],
           ),
         ),
