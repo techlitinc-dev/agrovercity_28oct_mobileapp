@@ -10,6 +10,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
+import '../../utils/transporter_local.dart';
 import '../chat/chat_thread_page.dart';
 import '../farmer/farmer_page_common.dart';
 
@@ -65,12 +66,21 @@ class _TransporterBookingRequestsPageState extends State<TransporterBookingReque
       ApiService.getTransportLoads(),
       ApiService.getTransportVehicleCatalog(),
       ApiService.getTransportLoadTemplates(),
+      TransportLocalTemplates.load(),
     ]);
     if (!mounted) return;
+    // Server templates + device-local ones. POST /v1/transport/load-templates
+    // is broken server-side (its vehicle-type validator rejects every value
+    // — gapmodule0), so saved templates live on the device until the backend
+    // is fixed; local ones carry `_local: true` for badge/re-post handling.
+    final serverTemplates = results[2];
+    final localTemplates = results[3]
+        .map((t) => {...t, '_local': true})
+        .toList();
     setState(() {
       _requests = results[0];
       _catalog = results[1];
-      _templates = results[2];
+      _templates = [...localTemplates, ...serverTemplates];
       _loading = false;
     });
   }
@@ -567,6 +577,7 @@ class _TransporterBookingRequestsPageState extends State<TransporterBookingReque
 
   Widget _buildTemplateCard(Map<String, dynamic> t) {
     final id = strOf(t, ['id', 'templateId']);
+    final isLocal = t['_local'] == true;
     final name = strOf(t, ['name'], '—');
     final pickup = strOf(t, ['pickupLocation', 'pickup']);
     final drop = strOf(t, ['dropLocation', 'drop']);
@@ -584,11 +595,24 @@ class _TransporterBookingRequestsPageState extends State<TransporterBookingReque
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  name,
-                  style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF1E293B)),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        name,
+                        style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF1E293B)),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (isLocal) ...[
+                      const SizedBox(width: 6),
+                      farmerStatusChip(
+                        trLang(widget.lang, 'ON DEVICE', 'डिवाइस पर', 'डिवाइसवर'),
+                        const Color(0xFFB45309),
+                      ),
+                    ],
+                  ],
                 ),
                 Text(
                   [
@@ -611,8 +635,10 @@ class _TransporterBookingRequestsPageState extends State<TransporterBookingReque
             icon: Icon(Icons.refresh_rounded, size: 18, color: _accent),
             onPressed: _busyId == id
                 ? null
-                : () => _act(id, () => ApiService.repeatTransportLoadTemplate(id),
-                    trLang(widget.lang, 'Template re-posted as a fresh load.', 'टेम्पलेट नए लोड के रूप में पोस्ट हुआ।', 'टेम्पलेट नवीन लोड म्हणून पोस्ट झाले.')),
+                : () => isLocal
+                    ? _repostLocalTemplate(t)
+                    : _act(id, () => ApiService.repeatTransportLoadTemplate(id),
+                        trLang(widget.lang, 'Template re-posted as a fresh load.', 'टेम्पलेट नए लोड के रूप में पोस्ट हुआ।', 'टेम्पलेट नवीन लोड म्हणून पोस्ट झाले.')),
           ),
           IconButton(
             tooltip: trLang(widget.lang, 'Delete template', 'टेम्पलेट हटाएँ', 'टेम्पलेट हटवा'),
@@ -620,12 +646,80 @@ class _TransporterBookingRequestsPageState extends State<TransporterBookingReque
             icon: Icon(Icons.delete_outline_rounded, size: 18, color: Colors.red.shade300),
             onPressed: _busyId == id
                 ? null
-                : () => _act(id, () => ApiService.deleteTransportLoadTemplate(id),
-                    trLang(widget.lang, 'Template deleted.', 'टेम्पलेट हटाया गया।', 'टेम्पलेट हटवले.')),
+                : () => isLocal
+                    ? _deleteLocalTemplate(id)
+                    : _act(id, () => ApiService.deleteTransportLoadTemplate(id),
+                        trLang(widget.lang, 'Template deleted.', 'टेम्पलेट हटाया गया।', 'टेम्पलेट हटवले.')),
           ),
         ],
       ),
     );
+  }
+
+  /// Device-local template re-post — the server repeat endpoint only knows
+  /// server templates, so a local one posts a fresh LOAD built from its
+  /// fields (via the same UNKNOWN_VEHICLE_TYPE-safe path as any load post).
+  Future<void> _repostLocalTemplate(Map<String, dynamic> t) async {
+    final id = strOf(t, ['id']);
+    final now = DateTime.now();
+    var pickupDate =
+        '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: now,
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 60)),
+      helpText: trLang(widget.lang, 'Pickup date for the fresh load', 'नए लोड की पिकअप तिथि', 'नवीन लोडची पिकअप तारीख'),
+    );
+    if (picked == null || !mounted) return;
+    pickupDate =
+        '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+    setState(() => _busyId = id);
+    try {
+      final type = strOf(t, ['preferredVehicleType']);
+      Future<Map<String, dynamic>> post(String vehicleType) => ApiService.createTransportLoad(
+            pickupLocation: strOf(t, ['pickupLocation', 'pickup']),
+            dropLocation: strOf(t, ['dropLocation', 'drop']),
+            crop: strOf(t, ['crop']),
+            quantityQuintals: numOf(t, ['quantityQuintals'])?.toDouble(),
+            packaging: strOf(t, ['packaging'], 'Gunny Bags'),
+            preferredVehicleType: vehicleType,
+            pickupDate: pickupDate,
+            targetFare: numOf(t, ['targetFare'])?.toDouble(),
+            notes: strOf(t, ['notes']),
+          );
+      try {
+        await post(type);
+      } on ApiException catch (e) {
+        if (e.code != 'UNKNOWN_VEHICLE_TYPE') rethrow;
+        final created = await post('Any');
+        await LoadVehiclePrefStore.put(strOf(created, ['id']), type);
+      }
+      if (mounted) {
+        farmerToast(
+          context,
+          trLang(widget.lang, 'Template re-posted as a fresh load.', 'टेम्पलेट नए लोड के रूप में पोस्ट हुआ।', 'टेम्पलेट नवीन लोड म्हणून पोस्ट झाले.'),
+          _accent,
+        );
+      }
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) farmerToast(context, e.message, Colors.red.shade700);
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
+  }
+
+  Future<void> _deleteLocalTemplate(String id) async {
+    await TransportLocalTemplates.remove(id);
+    if (mounted) {
+      farmerToast(
+        context,
+        trLang(widget.lang, 'Template deleted.', 'टेम्पलेट हटाया गया।', 'टेम्पलेट हटवले.'),
+        Colors.red.shade600,
+      );
+    }
+    await _load();
   }
 
   void _showNewTemplateSheet() {
@@ -817,14 +911,44 @@ class _TransporterBookingRequestsPageState extends State<TransporterBookingReque
                               if (fare != null) payload['targetFare'] = fare;
                               if (vehicleType.isNotEmpty) payload['preferredVehicleType'] = vehicleType;
                               if (notesCtrl.text.trim().isNotEmpty) payload['notes'] = notesCtrl.text.trim();
-                              await ApiService.createTransportLoadTemplate(payload);
-                              if (ctx.mounted) Navigator.pop(ctx);
-                              if (mounted) {
-                                farmerToast(
-                                  context,
-                                  trLang(widget.lang, 'Template saved.', 'टेम्पलेट सहेजा गया।', 'टेम्पलेट जतन केले.'),
-                                  _accent,
-                                );
+                              try {
+                                await ApiService.createTransportLoadTemplate(payload);
+                                if (ctx.mounted) Navigator.pop(ctx);
+                                if (mounted) {
+                                  farmerToast(
+                                    context,
+                                    trLang(widget.lang, 'Template saved.', 'टेम्पलेट सहेजा गया।', 'टेम्पलेट जतन झाला.'),
+                                    _accent,
+                                  );
+                                }
+                              } on ApiException catch (e) {
+                                // 2026-12-24: POST /v1/transport/load-templates
+                                // is broken server-side — its vehicle-type
+                                // validator rejects EVERY value (incl. "Any"
+                                // and the field omitted; live-probed). Save
+                                // device-locally so the feature works today;
+                                // it syncs once the backend is fixed.
+                                if (e.code != 'UNKNOWN_VEHICLE_TYPE') {
+                                  setSheet(() {
+                                    busy = false;
+                                    error = e.message;
+                                  });
+                                  return;
+                                }
+                                await TransportLocalTemplates.add(payload);
+                                if (ctx.mounted) Navigator.pop(ctx);
+                                if (mounted) {
+                                  farmerToast(
+                                    context,
+                                    trLang(
+                                      widget.lang,
+                                      'Template saved on this device — cloud sync starts once the server accepts it.',
+                                      'टेम्पलेट इस डिवाइस पर सहेजा गया — सर्वर स्वीकार करते ही क्लाउड सिंक शुरू होगा।',
+                                      'टेम्पलेट या डिवाइसवर जतन झाला — सर्वर स्वीकारताच क्लाउड सिंक सुरू होईल.',
+                                    ),
+                                    const Color(0xFFB45309),
+                                  );
+                                }
                               }
                               await _load();
                             } on ApiException catch (e) {
@@ -964,6 +1088,199 @@ class _TransporterBookingRequestsPageState extends State<TransporterBookingReque
     }
   }
 
+  /// Place a bid on a load-board job — POST /v1/transport/loads/{id}/bid.
+  /// The farmer accepts the bid (terms + MPIN) and only THEN a booking
+  /// exists; the old "Accept Job" hit /bookings/{loadId}/accept and the
+  /// server rightly answered BOOKING_NOT_FOUND.
+  void _showBidSheet(Map<String, dynamic> r) {
+    final id = strOf(r, ['id', 'loadId']);
+    final fareCtrl = TextEditingController(
+        text: numOf(r, ['targetFareRupees', 'targetFare', 'fareRupees'])?.round().toString() ?? '');
+    final notesCtrl = TextEditingController();
+    final mpinCtrl = TextEditingController();
+    final vehicles = _catalog
+        .where((v) => strOf(v, ['id', 'vehicleId']).isNotEmpty)
+        .toList();
+    String? vehicleId;
+    var busy = false;
+    var terms = false;
+    String? error;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40, height: 4,
+                    decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(2)),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  trLang(widget.lang, 'Place a bid', 'बोली लगाएं', 'बोली लावा'),
+                  style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.bold, color: const Color(0xFF1E293B)),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: fareCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: farmerInputDeco(
+                    trLang(widget.lang, 'Your fare (₹) *', 'आपका किराया (₹) *', 'तुमचे भाडे (₹) *'),
+                    icon: Icons.currency_rupee_rounded,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                if (vehicles.isNotEmpty)
+                  DropdownButtonFormField<String>(
+                    initialValue: vehicleId,
+                    decoration: farmerInputDeco(
+                      trLang(widget.lang, 'Vehicle (optional)', 'वाहन (वैकल्पिक)', 'वाहन (ऐच्छिक)'),
+                      icon: Icons.local_shipping_outlined,
+                    ),
+                    items: [
+                      for (final v in vehicles)
+                        DropdownMenuItem(
+                          value: strOf(v, ['id', 'vehicleId']),
+                          child: Text(
+                            '${strOf(v, ['vehicleType', 'type'])} · ${strOf(v, ['registrationNo', 'registrationNumber'])}',
+                            style: GoogleFonts.inter(fontSize: 12),
+                          ),
+                        ),
+                    ],
+                    onChanged: (val) => setSheet(() => vehicleId = val),
+                  ),
+                if (vehicles.isNotEmpty) const SizedBox(height: 10),
+                TextField(
+                  controller: notesCtrl,
+                  maxLines: 2,
+                  decoration: farmerInputDeco(
+                    trLang(widget.lang, 'Notes (optional)', 'टिप्पणी (वैकल्पिक)', 'टीप (ऐच्छिक)'),
+                    icon: Icons.notes_rounded,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: mpinCtrl,
+                  keyboardType: TextInputType.number,
+                  obscureText: true,
+                  maxLength: 4,
+                  decoration: farmerInputDeco(
+                    trLang(widget.lang, '4-digit MPIN *', '4-अंकों का MPIN *', '4-अंकी MPIN *'),
+                    icon: Icons.lock_outline_rounded,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: terms,
+                  onChanged: (v) => setSheet(() => terms = v ?? false),
+                  title: Text(
+                    trLang(widget.lang, 'I accept the direct-connect terms', 'मैं डायरेक्ट-कनेक्ट शर्तें स्वीकारता/स्वीकारती हूं', 'मी डायरेक्ट-कनेक्ट अटी मान्य करतो/करते'),
+                    style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.w600, color: const Color(0xFF334155)),
+                  ),
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF1F2),
+                      border: Border.all(color: const Color(0xFFFDA4AF)),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(error!,
+                        style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFFBE123C), fontWeight: FontWeight.w600)),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _accent,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            final fare = num.tryParse(fareCtrl.text.trim());
+                            if (fare == null || fare <= 0) {
+                              setSheet(() => error = trLang(
+                                  widget.lang, 'Enter your fare in ₹.', 'अपना किराया ₹ में दर्ज करें।', 'तुमचे भाडे ₹ मध्ये टाका.'));
+                              return;
+                            }
+                            if (!terms) {
+                              setSheet(() => error = trLang(
+                                  widget.lang, 'Accept the direct-connect terms to bid.', 'बोली के लिए डायरेक्ट-कनेक्ट शर्तें स्वीकारें।', 'बोलीसाठी डायरेक्ट-कनेक्ट अटी मान्य करा.'));
+                              return;
+                            }
+                            if (mpinCtrl.text.trim().length != 4) {
+                              setSheet(() => error = trLang(
+                                  widget.lang, 'Enter your 4-digit MPIN.', 'अपना 4-अंकों का MPIN दर्ज करें।', 'तुमचा 4-अंकी MPIN टाका.'));
+                              return;
+                            }
+                            setSheet(() {
+                              busy = true;
+                              error = null;
+                            });
+                            try {
+                              final chosen = vehicles.where((v) => strOf(v, ['id', 'vehicleId']) == vehicleId);
+                              await ApiService.bidOnTransportLoad(id, {
+                                'quotedFare': fare,
+                                if (vehicleId != null && vehicleId!.isNotEmpty) 'vehicleId': vehicleId,
+                                if (chosen.isNotEmpty)
+                                  'vehicleNo': strOf(chosen.first, ['registrationNo', 'registrationNumber']),
+                                if (notesCtrl.text.trim().isNotEmpty) 'notes': notesCtrl.text.trim(),
+                                'termsAccepted': true,
+                                // Server-enforced (live-verified:
+                                // WRONG_MPIN "mpin is required to apply").
+                                'mpin': mpinCtrl.text.trim(),
+                              });
+                              if (ctx.mounted) Navigator.pop(ctx);
+                              if (mounted) {
+                                farmerToast(
+                                  context,
+                                  trLang(widget.lang, 'Bid placed — the farmer confirms to create the booking.',
+                                      'बोली लगी — किसान पक्का करेगा तो बुकिंग बनेगी।', 'बोली लावली — शेतकरी निश्चित करेल तर बुकिंग तयार होईल.'),
+                                  _accent,
+                                );
+                              }
+                              await _load();
+                            } on ApiException catch (e) {
+                              setSheet(() {
+                                busy = false;
+                                error = e.message; // verbatim server error
+                              });
+                            }
+                          },
+                    icon: const Icon(Icons.handshake_rounded, size: 17),
+                    label: Text(trLang(widget.lang, 'Submit bid', 'बोली भेजें', 'बोली पाठवा'),
+                        style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w700)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   void _showAcceptSheet(Map<String, dynamic> r) {
     final id = strOf(r, ['id', 'loadId']);
     final farmer = strOf(r, ['farmerName', 'farmer', 'userName', 'bookedBy']);
@@ -981,7 +1298,10 @@ class _TransporterBookingRequestsPageState extends State<TransporterBookingReque
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
                 child: Text(
-                  trLang(widget.lang, 'Accept Job', 'काम स्वीकारें', 'काम स्वीकारा'),
+                  // 2026-12-24: these are LOADS, not bookings — "accepting"
+                  // a load is placing a bid (the old "Accept & open trip"
+                  // called /bookings/{loadId}/accept → BOOKING_NOT_FOUND).
+                  trLang(widget.lang, 'Respond to Load', 'लोड का जवाब दें', 'लोडला उत्तर द्या'),
                   style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold),
                 ),
               ),
@@ -1000,19 +1320,18 @@ class _TransporterBookingRequestsPageState extends State<TransporterBookingReque
                 },
               ),
               ListTile(
-                leading: Icon(Icons.check_circle_outline_rounded, color: _accent),
-                title: Text(trLang(widget.lang, 'Accept & open trip', 'स्वीकारें और ट्रिप खोलें', 'स्वीकारा आणि ट्रिप उघडा'),
+                leading: Icon(Icons.handshake_outlined, color: _accent),
+                title: Text(trLang(widget.lang, 'Place a bid', 'बोली लगाएं', 'बोली लावा'),
                     style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600)),
                 subtitle: Text(
-                  trLang(widget.lang, 'Confirms the booking and starts trip management.',
-                      'बुकिंग पक्की करता है और ट्रिप प्रबंधन शुरू करता है।',
-                      'बुकिंग निश्चित करतो आणि ट्रिप व्यवस्थापन सुरू करतो.'),
+                  trLang(widget.lang, 'Quote your fare — the farmer confirms and the booking is created.',
+                      'अपना किराया बताएं — किसान पक्का करेगा और बुकिंग बनेगी।',
+                      'तुमचे भाडे सांगा — शेतकरी निश्चित करेल आणि बुकिंग तयार होईल.'),
                   style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
                 ),
                 onTap: () {
                   Navigator.pop(ctx);
-                  _act(id, () => ApiService.acceptTransportBooking(id),
-                      trLang(widget.lang, 'Booking accepted.', 'बुकिंग स्वीकारी।', 'बुकिंग स्वीकारली.'));
+                  _showBidSheet(r);
                 },
               ),
               const SizedBox(height: 8),
@@ -1072,12 +1391,16 @@ class _TransporterBookingRequestsPageState extends State<TransporterBookingReque
                         error = null;
                       });
                       try {
-                        await ApiService.rejectTransportBooking(bookingId, reasonCtrl.text.trim());
+                        // The board lists LOADS — declining is a load
+                        // decline (…/loads/{id}/decline), not a booking
+                        // reject (the booking doesn't exist until the
+                        // farmer accepts a bid).
+                        await ApiService.declineTransportLoad(bookingId, reasonCtrl.text.trim());
                         if (ctx.mounted) Navigator.pop(ctx);
                         if (mounted) {
                           farmerToast(
                             context,
-                            trLang(widget.lang, 'Booking rejected.', 'बुकिंग अस्वीकारित।', 'बुकिंग नाकारली.'),
+                            trLang(widget.lang, 'Load declined.', 'लोड अस्वीकारित।', 'लोड नाकारला.'),
                             Colors.red.shade600,
                           );
                         }

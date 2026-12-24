@@ -368,6 +368,66 @@ void main() {
       });
     });
 
+    testWidgets('Respond dialog: Send stays disabled until message (4+) AND terms — no silent no-op',
+        (tester) async {
+      final log = <String>[];
+      final client = landlordMock(
+        requirements: const [requirement],
+        intercept: (request) async {
+          log.add('${request.method} ${request.url.path}');
+          if (request.url.path.endsWith('/respond') &&
+              request.url.path.contains('requirements')) {
+            return jsonRes({
+              'response': {'id': 'resp1', 'chatRoomId': 'room-rqm1'},
+              'chatRoomId': 'room-rqm1',
+            });
+          }
+          return null;
+        },
+      );
+      await pumpPage(tester, const RequirementRequestsPage(lang: 'en'), client, () async {
+        await tester.tap(find.text('Respond'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        ElevatedButton send() => tester.widget<ElevatedButton>(
+            find.widgetWithText(ElevatedButton, 'Send Response'));
+        // Empty message → disabled.
+        expect(send().onPressed, isNull);
+        // Short message → still disabled, amber helper shows the countdown.
+        await tester.enterText(
+            find.byWidgetPredicate((w) =>
+                w is TextField &&
+                (w.decoration?.labelText ?? '').contains('Your response')),
+            'hi');
+        await tester.pump();
+        expect(send().onPressed, isNull);
+        expect(find.textContaining('At least 4 characters'), findsOneWidget);
+        // Long enough message but terms unticked → still disabled + red hint.
+        await tester.enterText(
+            find.byWidgetPredicate((w) =>
+                w is TextField &&
+                (w.decoration?.labelText ?? '').contains('Your response')),
+            '3 acres available from January.');
+        await tester.pump();
+        expect(send().onPressed, isNull);
+        expect(find.textContaining('Required — tick the box'), findsOneWidget);
+        // Tick the terms checkbox → enabled, helper turns green.
+        await tester.tap(find.byType(Checkbox));
+        await tester.pump();
+        expect(send().onPressed, isNotNull);
+        expect(find.text('Message ready'), findsOneWidget);
+        // Tapping the enabled button posts exactly once.
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Send Response'));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(
+            log.where((l) => l == 'POST /v1/land/requirements/rqm1/respond'),
+            hasLength(1));
+        await tester.pump(const Duration(seconds: 5));
+      });
+    });
+
     testWidgets('Accept & Connect / Decline decision on a requirement card (device-local, persists)',
         (tester) async {
       final client = landlordMock(requirements: const [requirement]);

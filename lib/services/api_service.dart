@@ -5928,6 +5928,12 @@ class ApiService {
   static Future<void> withdrawTransportBid(String loadId, String bidId) async =>
       _sendJson('POST', '$_transport/loads/$loadId/bids/$bidId/withdraw');
 
+  /// T7b. Decline a load-board job — POST /v1/transport/loads/{id}/decline
+  /// {reason} (web JobInboxView declineLoad — a load is declined, not
+  /// "rejected" like a booking).
+  static Future<void> declineTransportLoad(String loadId, String reason) async =>
+      _sendJson('POST', '$_transport/loads/$loadId/decline', {'reason': reason});
+
   /// T8-T10. Booking decisions — POST .../accept, .../reject {reason},
   /// .../assign-driver {driverName, driverPhone}.
   static Future<void> acceptTransportBooking(String bookingId) async =>
@@ -6043,18 +6049,38 @@ class ApiService {
     }
   }
 
-  static Future<void> addTransportDriver(String name, {String? phone}) async {
+  /// Returns the created driver record (the server mints a linked driver
+  /// user account — the id is needed for the device-local licence binding).
+  static Future<Map<String, dynamic>> addTransportDriver(String name, {String? phone}) async {
     final payload = <String, dynamic>{'name': name};
     if (phone != null && phone.isNotEmpty) payload['phone'] = phone;
-    await _sendJson('POST', '$_transport/drivers', payload);
+    final d = await _sendJson('POST', '$_transport/drivers', payload);
+    return d is Map ? Map<String, dynamic>.from(d) : {};
   }
+
+  /// T17b. Attach/detach the driver on a vehicle — PUT /v1/transport/vehicles/{id}.
+  /// The server has no driver↔vehicle link table; the vehicle record itself
+  /// carries driverName / driverPhone / driverLicense (OwnerVehicleUpdateRequest).
+  /// Empty strings clear the assignment (live-verified).
+  static Future<void> assignTransportVehicleDriver(String vehicleId,
+      {String driverName = '', String driverPhone = '', String driverLicense = ''}) async =>
+      _sendJson('PUT', '$_transport/vehicles/$vehicleId',
+          {'driverName': driverName, 'driverPhone': driverPhone, 'driverLicense': driverLicense});
 
   /// T18. Chat — GET /v1/chat/rooms ({data, total}); POST /v1/chat/direct
   /// {bookingId} opens the stable room for a booking's user pair
   /// (My Connections, docs/06 — phase 2).
-  static Future<List<Map<String, dynamic>>> getChatRooms() async {
+  ///
+  /// [persona] scopes the list to ONE persona's windows (2026-12-24): rooms
+  /// are keyed by the user+persona pair server-side, so a user with several
+  /// linked personas gets strictly separate chat pages — pass the module's
+  /// persona to keep e.g. the transporter's threads out of the equipment
+  /// owner's page. Empty returns everything (unfiltered, incl. legacy
+  /// unscoped rooms).
+  static Future<List<Map<String, dynamic>>> getChatRooms({String persona = ''}) async {
     try {
-      return _listOf(await _sendJson('GET', '/v1/chat/rooms'), ['data', 'items', 'rooms']);
+      final path = persona.isEmpty ? '/v1/chat/rooms' : '/v1/chat/rooms?persona=$persona';
+      return _listOf(await _sendJson('GET', path), ['data', 'items', 'rooms']);
     } catch (_) {
       return [];
     }

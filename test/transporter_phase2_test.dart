@@ -148,12 +148,17 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('accept sheet posts to .../accept', (tester) async {
-      String? acceptPath;
+    testWidgets('accept sheet opens the bid sheet and posts to .../loads/{id}/bid', (tester) async {
+      // 2026-12-24: the board lists LOADS — "accepting" a job is placing a
+      // bid (POST /loads/{id}/bid). The old flow hit
+      // /bookings/{loadId}/accept and the server answered BOOKING_NOT_FOUND.
+      String? bidPath;
+      Map<String, dynamic>? bidBody;
       final mock = MockClient((req) async {
-        if (req.method == 'POST' && req.url.path == '/v1/transport/bookings/load-new/accept') {
-          acceptPath = req.url.path;
-          return jsonResp({'ok': true}, 200);
+        if (req.method == 'POST' && req.url.path == '/v1/transport/loads/load-new/bid') {
+          bidPath = req.url.path;
+          bidBody = jsonDecode(req.body) as Map<String, dynamic>;
+          return jsonResp({'ok': true}, 201);
         }
         return handlePhase2(req);
       });
@@ -161,19 +166,43 @@ void main() {
         await tester.tap(find.text('Accept Job'));
         await tester.pump(const Duration(milliseconds: 400));
         await tester.pump(const Duration(milliseconds: 200));
-        await tester.tap(find.text('Accept & open trip').last);
+        await tester.tap(find.text('Place a bid').last);
+        await tester.pump(const Duration(milliseconds: 400));
+        // Fare required.
+        await tester.tap(find.text('Submit bid'));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(bidPath, isNull);
+        // Terms required.
+        await tester.enterText(
+            find.widgetWithText(TextField, 'Your fare (₹) *'), '4500');
+        await tester.tap(find.text('Submit bid'));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(bidPath, isNull);
+        await tester.tap(find.byType(Checkbox).last);
+        await tester.pump(const Duration(milliseconds: 200));
+        // MPIN required (server enforces it — WRONG_MPIN).
+        await tester.tap(find.text('Submit bid'));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(bidPath, isNull);
+        await tester.enterText(
+            find.widgetWithText(TextField, '4-digit MPIN *'), '1234');
+        await tester.tap(find.text('Submit bid'));
         await tester.pump(const Duration(milliseconds: 500));
         await tester.pump(const Duration(milliseconds: 200));
-        expect(acceptPath, '/v1/transport/bookings/load-new/accept');
+        expect(bidPath, '/v1/transport/loads/load-new/bid');
+        expect(bidBody!['quotedFare'], 4500);
+        expect(bidBody!['termsAccepted'], isTrue);
+        expect(bidBody!['mpin'], '1234');
       });
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('Reject dialog requires a reason and posts it', (tester) async {
+    testWidgets('Reject dialog requires a reason and declines the load', (tester) async {
+      // 2026-12-24: rejection on the load board is POST /loads/{id}/decline.
       String? rejectPath;
       String? rejectBody;
       final mock = MockClient((req) async {
-        if (req.method == 'POST' && req.url.path == '/v1/transport/bookings/load-new/reject') {
+        if (req.method == 'POST' && req.url.path == '/v1/transport/loads/load-new/decline') {
           rejectPath = req.url.path;
           rejectBody = req.body;
           return jsonResp({'ok': true}, 200);
@@ -191,7 +220,7 @@ void main() {
             find.widgetWithText(TextField, 'Reason (required)'), 'Vehicle busy');
         await tester.tap(find.widgetWithText(ElevatedButton, 'Reject'));
         await tester.pump(const Duration(milliseconds: 500));
-        expect(rejectPath, '/v1/transport/bookings/load-new/reject');
+        expect(rejectPath, '/v1/transport/loads/load-new/decline');
         expect(jsonDecode(rejectBody!), {'reason': 'Vehicle busy'});
       });
       await tester.pumpWidget(const SizedBox());
@@ -231,9 +260,73 @@ void main() {
       });
       await tester.pumpWidget(const SizedBox());
     });
+
+    testWidgets('New Template falls back to a device-local save when the server rejects every vehicle type',
+        (tester) async {
+      // 2026-12-24: POST /v1/transport/load-templates is broken server-side —
+      // its vehicle-type validator rejects EVERY value. The app saves the
+      // template on the device (ON DEVICE badge), deletable locally.
+      final mock = MockClient((req) async {
+        if (req.method == 'POST' && req.url.path == '/v1/transport/load-templates') {
+          return jsonResp({
+            'error': {
+              'code': 'UNKNOWN_VEHICLE_TYPE',
+              'message': 'unknown vehicle type',
+              'fieldErrors': {'vehicleType': 'unknown type'},
+            },
+          }, 400);
+        }
+        return handlePhase2(req);
+      });
+      await pumpPage(tester, const TransporterBookingRequestsPage(), mock: mock, act: () async {
+        await tester.ensureVisible(find.text('New Template'));
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.tap(find.text('New Template'));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.enterText(find.widgetWithText(TextField, 'Template name *'), 'Local lane');
+        await tester.enterText(find.widgetWithText(TextField, 'Pickup *'), 'Nifad');
+        await tester.enterText(find.widgetWithText(TextField, 'Drop *'), 'Vashi');
+        final save = find.widgetWithText(ElevatedButton, 'Save Template');
+        await tester.ensureVisible(save);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.tap(save);
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pump(const Duration(milliseconds: 300));
+        // Saved locally: ON DEVICE badge + stored in the prefs.
+        expect(find.text('Local lane'), findsOneWidget);
+        expect(find.text('ON DEVICE'), findsOneWidget);
+        final prefs = await SharedPreferences.getInstance();
+        final stored = jsonDecode(prefs.getString('transport_local_templates')!) as List;
+        expect(stored, hasLength(1));
+        expect(stored.first['name'], 'Local lane');
+        expect(stored.first['id'], startsWith('local_tmp_'));
+        // Local delete removes it without any server call.
+        await tester.tap(find.byTooltip('Delete template').first);
+        await tester.pump(const Duration(milliseconds: 500));
+        final after = jsonDecode(prefs.getString('transport_local_templates')!) as List;
+        expect(after, isEmpty);
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
   });
 
   group('TransporterConnectionsPage', () {
+    testWidgets('chat rooms load persona-scoped (?persona=transporter)', (tester) async {
+      // 2026-12-24: persona-separated chat windows — the page must request
+      // ONLY the transporter's rooms so another persona's threads never mix in.
+      String? roomsQuery;
+      final mock = MockClient((req) async {
+        if (req.url.path == '/v1/chat/rooms') roomsQuery = req.url.query;
+        return handlePhase2(req);
+      });
+      await pumpPage(tester, const TransporterConnectionsPage(), mock: mock, act: () async {
+        expect(roomsQuery, isNotNull);
+        expect(roomsQuery!, contains('persona=transporter'));
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('counterparties from bookings + chat rooms list render', (tester) async {
       await pumpPage(tester, const TransporterConnectionsPage(), act: () async {
         expect(find.text('From my bookings'), findsOneWidget);

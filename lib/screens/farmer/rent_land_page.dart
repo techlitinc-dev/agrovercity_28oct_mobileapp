@@ -126,6 +126,29 @@ class _RentLandPageState extends State<RentLandPage> {
       _requirements = results[0] as List<Map<String, dynamic>>;
       _decisions = results[1] as Map<String, String>;
     });
+    await _syncResponseDecisions();
+  }
+
+  /// Accept/Decline has no server endpoint (gapmodule0), so both parties
+  /// sync the decision through the chat room as a hidden `agro:decision|…`
+  /// token message. Scan every landlord response's room and merge the latest
+  /// token into the local cache — this is what makes the landlord's choice
+  /// appear here as an ACCEPTED / DECLINED chip.
+  Future<void> _syncResponseDecisions() async {
+    for (final resp in _landlordResponses) {
+      final roomId = strOf(resp, ['chatRoomId']);
+      if (roomId.isEmpty) continue;
+      try {
+        final msgs = await ApiService.getChatRoomMessages(roomId);
+        final d = LandDecisions.latestDecisionFromMessages(msgs);
+        if (d != null) {
+          final key = LandDecisions.responseKey(resp);
+          await LandDecisions.decide(key, d);
+          if (!mounted) return;
+          setState(() => _decisions[key] = d);
+        }
+      } catch (_) {}
+    }
   }
 
   void _debounceListings() {
@@ -1174,22 +1197,36 @@ class _RentLandPageState extends State<RentLandPage> {
     );
   }
 
-  Future<void> _decide(String key, String value) async {
+  Future<void> _decide(String key, String value, String roomId) async {
+    // The decision reaches the landlord's device through the chat room as a
+    // hidden token message (no accept/decline endpoint — gapmodule0).
+    if (roomId.isNotEmpty) {
+      try {
+        await ApiService.sendChatRoomMessage(roomId, LandDecisions.token(value));
+      } on ApiException catch (e) {
+        if (!mounted) return;
+        farmerToast(context, e.message, Colors.red.shade700);
+      }
+    }
     await LandDecisions.decide(key, value);
     if (!mounted) return;
     setState(() => _decisions[key] = value);
     farmerToast(
       context,
       value == 'accepted'
-          ? trLang(widget.lang, 'Accepted — agreed on this device.', 'स्वीकारा — इस डिवाइस पर तय हुआ।', 'मान्य — या डिवाइसवर ठरले.')
-          : trLang(widget.lang, 'Declined — recorded on this device.', 'अस्वीकारा — इस डिवाइस पर दर्ज हुआ।', 'नाकारले — या डिवाइसवर नोंदवले.'),
+          ? trLang(widget.lang, 'Accepted — shared with the landlord.',
+              'स्वीकारा — मालिक के साथ साझा किया।', 'मान्य — मालकासोबत शेअर केले.')
+          : trLang(widget.lang, 'Declined — shared with the landlord.',
+              'अस्वीकार — मालिक के साथ साझा किया।', 'नाकारले — मालकासोबत शेअर केले.'),
       value == 'accepted' ? const Color(0xFF059669) : Colors.red.shade600,
     );
   }
 
   /// Chat + Accept / Decline for one landlord response — the connection
-  /// step after chatting. Device-local (no server endpoint — gapmodule0):
-  /// ACCEPTED / DECLINED chips; the chat stays open either way.
+  /// step after chatting. The decision is posted into the response's chat
+  /// room as a hidden token message (no accept/decline endpoint —
+  /// gapmodule0) so it shows on the landlord's device too; a local cache
+  /// copy keeps it visible offline. ACCEPTED / DECLINED chips once decided.
   Widget _responseDecisionRow(Map<String, dynamic> resp, String name, String roomId) {
     final key = LandDecisions.responseKey(resp);
     final decision = _decisions[key];
@@ -1212,7 +1249,7 @@ class _RentLandPageState extends State<RentLandPage> {
         ),
         if (decision == null) ...[
           ElevatedButton.icon(
-            onPressed: () => _decide(key, 'accepted'),
+            onPressed: () => _decide(key, 'accepted', roomId),
             icon: const Icon(Icons.check_rounded, size: 12),
             label: Text(trLang(widget.lang, 'Accept', 'स्वीकारें', 'मान्य करा')),
             style: ElevatedButton.styleFrom(
@@ -1225,7 +1262,7 @@ class _RentLandPageState extends State<RentLandPage> {
             ),
           ),
           OutlinedButton.icon(
-            onPressed: () => _decide(key, 'declined'),
+            onPressed: () => _decide(key, 'declined', roomId),
             icon: const Icon(Icons.close_rounded, size: 12),
             label: Text(trLang(widget.lang, 'Decline', 'अस्वीकार', 'नाकारा')),
             style: OutlinedButton.styleFrom(

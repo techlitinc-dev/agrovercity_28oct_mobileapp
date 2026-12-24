@@ -62,6 +62,31 @@ class _RequirementRequestsPageState extends State<RequirementRequestsPage> {
         ..addAll(responded);
       _loading = false;
     });
+    await _syncRemoteDecisions();
+  }
+
+  /// Accept/Decline has no server endpoint (gapmodule0), so the decision
+  /// travels through the requirement's 1:1 chat room as a hidden
+  /// `agro:decision|…` token message. Scan every responded requirement's
+  /// room and merge the latest token into the local cache so the farmer's
+  /// choice also shows here.
+  Future<void> _syncRemoteDecisions() async {
+    for (final r in List<Map<String, dynamic>>.from(_requirements)) {
+      final reqId = strOf(r, ['id', 'requirementId', '_id']);
+      final roomId = strOf(
+          _respondedByReq[reqId] ?? const <String, dynamic>{}, ['chatRoomId']);
+      if (roomId.isEmpty) continue;
+      try {
+        final msgs = await ApiService.getChatRoomMessages(roomId);
+        final d = LandDecisions.latestDecisionFromMessages(msgs);
+        if (d != null) {
+          final key = LandDecisions.requirementKey(r);
+          await LandDecisions.decide(key, d);
+          if (!mounted) return;
+          setState(() => _decisions[key] = d);
+        }
+      } catch (_) {}
+    }
   }
 
   void _openChat(String roomId, String title) {
@@ -95,9 +120,32 @@ class _RequirementRequestsPageState extends State<RequirementRequestsPage> {
                   controller: msgCtrl,
                   minLines: 3,
                   maxLines: 4,
+                  // 2026-12-24: live re-validation — the Send button enables
+                  // the moment both gates pass, so it can never silently
+                  // no-op ("button not working" report).
+                  onChanged: (_) => setDlg(() {}),
                   decoration: farmerInputDeco(
                     trLang(widget.lang, 'Your response to the farmer…', 'किसान को आपका जवाब…', 'शेतकऱ्याला तुमचे उत्तर…'),
                     hint: trLang(widget.lang, 'I have 3 acres near Dindori available from January…', 'मेरे पास दिंडोरी के पास 3 एकड़ जनवरी से उपलब्ध है…', 'माझ्याकडे दिंडोरीजवळ जानेवारीपासून ३ एकर उपलब्ध आहे…'),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    msgCtrl.text.trim().length >= 4
+                        ? trLang(widget.lang, 'Message ready', 'संदेश तैयार', 'संदेश तयार')
+                        : trLang(
+                            widget.lang,
+                            'At least 4 characters — ${4 - msgCtrl.text.trim().length} more to go',
+                            'कम से कम 4 अक्षर — और ${4 - msgCtrl.text.trim().length} चाहिए',
+                            'किमान ४ अक्षरे — आणखी ${4 - msgCtrl.text.trim().length} हवे'),
+                    style: GoogleFonts.inter(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w600,
+                      color: msgCtrl.text.trim().length >= 4
+                          ? const Color(0xFF059669)
+                          : const Color(0xFFB45309),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -116,52 +164,72 @@ class _RequirementRequestsPageState extends State<RequirementRequestsPage> {
                   controlAffinity: ListTileControlAffinity.leading,
                   value: terms,
                   onChanged: (v) => setDlg(() => terms = v ?? false),
-                  title: Text(
-                    trLang(widget.lang, 'I accept the direct-connect terms', 'मैं डायरेक्ट-कनेक्ट शर्तें स्वीकारता/स्वीकारती हूं', 'मी डायरेक्ट-कनेक्ट अटी मान्य करतो/करते'),
-                    style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.w600, color: const Color(0xFF334155)),
+                  title: RichText(
+                    text: TextSpan(
+                      children: [
+                        TextSpan(
+                          text: '* ',
+                          style: GoogleFonts.inter(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.red.shade600),
+                        ),
+                        TextSpan(
+                          text: trLang(widget.lang, 'I accept the direct-connect terms', 'मैं डायरेक्ट-कनेक्ट शर्तें स्वीकारता/स्वीकारती हूं', 'मी डायरेक्ट-कनेक्ट अटी मान्य करतो/करते'),
+                          style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.w600, color: const Color(0xFF334155)),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                if (error != null)
+                if (!terms && msgCtrl.text.trim().length >= 4)
                   Padding(
-                    padding: const EdgeInsets.only(top: 4),
+                    padding: const EdgeInsets.only(top: 2),
                     child: Text(
-                      error!,
-                      style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFFE11D48), fontWeight: FontWeight.w600),
+                      trLang(widget.lang, 'Required — tick the box above to send.', 'आवश्यक — भेजने के लिए ऊपर का बॉक्स चुनें।', 'आवश्यक — पाठविण्यासाठी वरील बॉक्स चिन्हांकित करा.'),
+                      style: GoogleFonts.inter(fontSize: 9.5, fontWeight: FontWeight.w600, color: Colors.red.shade600),
+                    ),
+                  ),
+                if (error != null)
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(top: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF1F2),
+                      border: Border.all(color: const Color(0xFFFDA4AF)),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.error_outline_rounded, size: 14, color: Colors.red.shade700),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            error!,
+                            style: GoogleFonts.inter(
+                                fontSize: 10.5,
+                                color: const Color(0xFFBE123C),
+                                fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
               ],
             ),
           ),
           actions: [
-            if (error != null)
-              Flexible(
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 8, top: 6),
-                  child: Text(
-                    error!,
-                    style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFFE11D48), fontWeight: FontWeight.w600),
-                  ),
-                ),
-              ),
             TextButton(
               onPressed: () => Navigator.pop(ctx),
               child: Text(trLang(widget.lang, 'Cancel', 'रद्द', 'रद्द करा')),
             ),
             ElevatedButton(
-              onPressed: busy
+              // Disabled until both gates pass — a tap can never no-op.
+              onPressed: (busy || msgCtrl.text.trim().length < 4 || !terms)
                   ? null
                   : () async {
                       final msg = msgCtrl.text.trim();
-                      if (msg.length < 4) {
-                        setDlg(() => error = trLang(widget.lang,
-                            'Response must be at least 4 characters.', 'उत्तर कम से कम 4 अक्षरों का हो।', 'उत्तर किमान ४ अक्षरांचे हवे.'));
-                        return;
-                      }
-                      if (!terms) {
-                        setDlg(() => error = trLang(widget.lang,
-                            'Accept the direct-connect terms to respond.', 'उत्तर देने के लिए डायरेक्ट-कनेक्ट शर्तें स्वीकारें।', 'उत्तर देण्यासाठी डायरेक्ट-कनेक्ट अटी मान्य करा.'));
-                        return;
-                      }
                       setDlg(() => busy = true);
                       try {
                         final body = await ApiService.respondLandRequirement(id, message: msg, termsAccepted: true);
@@ -199,7 +267,13 @@ class _RequirementRequestsPageState extends State<RequirementRequestsPage> {
                 textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
               ),
-              child: Text(trLang(widget.lang, 'Send Response', 'उत्तर भेजें', 'उत्तर पाठवा')),
+              child: busy
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
+                  : Text(trLang(widget.lang, 'Send Response', 'उत्तर भेजें', 'उत्तर पाठवा')),
             ),
           ],
         ),
@@ -254,10 +328,13 @@ class _RequirementRequestsPageState extends State<RequirementRequestsPage> {
     );
   }
 
-  /// Device-local Accept / Decline for this requirement — the landlord's
-  /// side of the connection decision after chatting. No server endpoint
-  /// exists (gapmodule0): the choice shows as a chip and stays on this
-  /// device until the backend grows requirement accept/decline routes.
+  /// Accept & Connect / Decline for this requirement — the landlord's side
+  /// of the connection decision after chatting. No accept/decline endpoint
+  /// exists (gapmodule0), so the decision reaches the farmer through the
+  /// requirement's 1:1 chat room: if no room exists yet it is created via
+  /// Respond (terms accepted), then a hidden `agro:decision|…` token message
+  /// is posted. The farmer's app parses the token into an ACCEPTED /
+  /// DECLINED chip; the local cache keeps the choice for offline display.
   Widget _decisionBlock(Map<String, dynamic> r) {
     final key = LandDecisions.requirementKey(r);
     final decision = _decisions[key];
@@ -268,18 +345,59 @@ class _RequirementRequestsPageState extends State<RequirementRequestsPage> {
             const <String, dynamic>{},
         ['chatRoomId']);
     Future<void> decide(String v) async {
+      final accepted = v == 'accepted';
+      final reqId = strOf(r, ['id', 'requirementId', '_id']);
+      var effectiveRoom = roomId;
+      String? serverError;
+      try {
+        if (effectiveRoom.isEmpty) {
+          final body = await ApiService.respondLandRequirement(
+            reqId,
+            message: accepted
+                ? 'Accepted — let us connect.'
+                : 'Declined — not a fit right now.',
+            termsAccepted: true,
+          );
+          if (!mounted) return;
+          _respondedByReq[reqId] = body;
+          effectiveRoom = strOf(body, ['chatRoomId']);
+          setState(() => _respondedIds.add(reqId));
+        }
+        if (effectiveRoom.isNotEmpty) {
+          await ApiService.sendChatRoomMessage(
+              effectiveRoom, LandDecisions.token(v));
+        }
+      } on ApiException catch (e) {
+        serverError = e.message; // surface the verbatim server error
+      }
       await LandDecisions.decide(key, v);
       if (!mounted) return;
       setState(() => _decisions[key] = v);
       farmerToast(
         context,
-        v == 'accepted'
-            ? trLang(widget.lang, 'Accepted — agreed on this device.',
-                'स्वीकारा — इस डिवाइस पर तय हुआ।', 'मान्य — या डिवाइसवर ठरले.')
-            : trLang(widget.lang, 'Declined — recorded on this device.',
-                'अस्वीकारा — इस डिवाइस पर दर्ज हुआ।', 'नाकारले — या डिवाइसवर नोंदवले.'),
-        v == 'accepted' ? const Color(0xFF059669) : Colors.red.shade600,
+        serverError ??
+            (accepted
+                ? trLang(
+                    widget.lang,
+                    'Accepted — the farmer can now chat with you.',
+                    'स्वीकारा गया — किसान अब आपसे चैट कर सकता है।',
+                    'मान्य केले — शेतकरी आता तुमच्याशी चॅट करू शकतो.')
+                : trLang(
+                    widget.lang,
+                    'Declined — the farmer was notified.',
+                    'अस्वीकार कर दिया गया — किसान को सूचित कर दिया।',
+                    'नाकारले — शेतकऱ्यास कळवले.')),
+        serverError != null
+            ? Colors.red.shade600
+            : accepted
+                ? const Color(0xFF059669)
+                : Colors.red.shade600,
       );
+      // Accepting opens the negotiation chat straight away.
+      if (accepted && effectiveRoom.isNotEmpty && serverError == null) {
+        _openChat(effectiveRoom, farmer);
+      }
+      await _load();
     }
 
     return Wrap(

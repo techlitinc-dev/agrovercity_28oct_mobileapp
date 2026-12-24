@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../services/api_service.dart';
+import '../../utils/transporter_local.dart';
 import 'farmer_page_common.dart';
 import 'my_produce_page.dart';
 import 'transport_booking_detail_page.dart';
@@ -54,6 +55,9 @@ class _BookVehiclePageState extends State<BookVehiclePage> {
   List<Map<String, dynamic>> _bookings = [];
   List<Map<String, dynamic>> _templates = [];
   List<Map<String, dynamic>> _myLoads = [];
+  // loadId → the vehicle type the farmer actually chose (server stores only
+  // "Any" — its vehicle-type registry is broken, gapmodule0).
+  Map<String, String> _vehiclePrefs = {};
   List<Map<String, dynamic>> _savedAddrs = [];
   String _tripTab = 'all';
   String? _busyId;
@@ -77,21 +81,32 @@ class _BookVehiclePageState extends State<BookVehiclePage> {
       ApiService.getLoadTemplates(),
       ApiService.getMyTransportLoads(),
       ApiService.getSavedAddresses(),
+      LoadVehiclePrefStore.load(),
     ]);
     if (!mounted) return;
     setState(() {
-      _catalog = results[0];
-      _bookings = results[1];
-      _templates = results[2];
-      _myLoads = results[3];
-      _savedAddrs = results[4];
+      _catalog = results[0] as List<Map<String, dynamic>>;
+      _bookings = results[1] as List<Map<String, dynamic>>;
+      _templates = results[2] as List<Map<String, dynamic>>;
+      _myLoads = results[3] as List<Map<String, dynamic>>;
+      _savedAddrs = results[4] as List<Map<String, dynamic>>;
+      _vehiclePrefs = results[5] as Map<String, String>;
       _loading = false;
     });
   }
 
   Future<void> _refreshLoads() async {
     final loads = await ApiService.getMyTransportLoads();
-    if (mounted) setState(() => _myLoads = loads);
+    // The server stores only "Any" (its vehicle-type registry is broken —
+    // see the post fallback above); overlay the farmer's real per-load
+    // preference saved on this device.
+    final prefs = await LoadVehiclePrefStore.load();
+    if (mounted) {
+      setState(() {
+        _myLoads = loads;
+        _vehiclePrefs = prefs;
+      });
+    }
   }
 
   Future<void> _refreshBookings() async {
@@ -603,7 +618,8 @@ class _BookVehiclePageState extends State<BookVehiclePage> {
               strOf(load, ['crop']),
               if (load['quantityQuintals'] is num) '${load['quantityQuintals']} q',
               strOf(load, ['packaging']),
-              strOf(load, ['preferredVehicleType']),
+              _vehiclePrefs[strOf(load, ['id'])] ??
+                  strOf(load, ['preferredVehicleType']),
               '${strOf(load, ['pickupDate'])}${strOf(load, ['pickupTime']).isNotEmpty ? ' · ${strOf(load, ['pickupTime'])}' : ''}',
               targetFare is num ? '${trLang(widget.lang, 'Target', 'लक्ष्य', 'उद्दिष्ट')} ${_inr(targetFare)}' : trLang(widget.lang, 'fare negotiated via quotes', 'किराया कोट्स से तय', 'भाडे कोट्सनुसार'),
             ].where((e) => e.isNotEmpty).join(' · '),
@@ -1448,13 +1464,22 @@ class _BookVehiclePageState extends State<BookVehiclePage> {
                         : () async {
                             setDlg(() => posting = true);
                             try {
-                              await ApiService.createTransportLoad(
+                              // 2026-12-24: the server's load vehicle-type
+                              // registry is broken — POST /v1/transport/loads
+                              // accepts ONLY "Any"/"" and 400s
+                              // UNKNOWN_VEHICLE_TYPE for every real type
+                              // (live-probed). Post the farmer's real choice
+                              // first; on that exact refusal retry as "Any"
+                              // and keep the true preference device-locally
+                              // so the card still shows what was asked for.
+                              Future<Map<String, dynamic>> postLoad(String type) =>
+                                  ApiService.createTransportLoad(
                                 pickupLocation: pickupCtrl.text.trim(),
                                 dropLocation: dropCtrl.text.trim(),
                                 crop: cropCtrl.text.trim(),
                                 quantityQuintals: qty > 0 ? qty : null,
                                 packaging: packaging,
-                                preferredVehicleType: vehicleType,
+                                preferredVehicleType: type,
                                 pickupDate: pickupDate,
                                 pickupTime: pickupTime,
                                 targetFare: (double.tryParse(fareCtrl.text) ?? 0) > 0
@@ -1464,6 +1489,26 @@ class _BookVehiclePageState extends State<BookVehiclePage> {
                                 urgent: urgent,
                                 sourceLotId: strOf(sourceLot ?? {}, ['id']),
                               );
+                              try {
+                                await postLoad(vehicleType);
+                              } on ApiException catch (e) {
+                                if (e.code != 'UNKNOWN_VEHICLE_TYPE') rethrow;
+                                final created = await postLoad('Any');
+                                await LoadVehiclePrefStore.put(
+                                    strOf(created, ['id']), vehicleType);
+                                if (mounted) {
+                                  farmerToast(
+                                    context,
+                                    trLang(
+                                      widget.lang,
+                                      'Posted as "Any vehicle" — the server rejected "${vehicleType == 'Any' ? 'your type' : vehicleType}". Your preference is saved on this device.',
+                                      '"Any vehicle" के रूप में पोस्ट हुआ — सर्वर ने "$vehicleType" अस्वीकार किया। आपकी पसंद इस डिवाइस पर सहेजी गई है।',
+                                      '"Any vehicle" म्हणून पोस्ट झाले — सर्वरने "$vehicleType" नाकारले. तुमची पसंत या डिवाइसवर जतन केली आहे.',
+                                    ),
+                                    const Color(0xFFB45309),
+                                  );
+                                }
+                              }
                               if (ctx.mounted) Navigator.pop(ctx);
                               if (mounted) {
                                 farmerToast(

@@ -14,6 +14,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../services/api_service.dart';
 import '../../services/storage_service.dart';
+import '../../utils/land_decisions.dart';
 import '../farmer/farmer_page_common.dart';
 
 class ChatThreadPage extends StatefulWidget {
@@ -195,11 +196,49 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                         controller: _scrollCtrl,
                         padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
                         itemCount: _messages.length,
-                        itemBuilder: (_, i) => _bubble(_messages[i]),
+                        itemBuilder: (_, i) => _messageItem(_messages[i]),
                       ),
           ),
           _composer(),
         ],
+      ),
+    );
+  }
+
+  /// Renders a hidden land accept/decline token as a decision banner instead
+  /// of a chat bubble (both personas post `agro:decision|…` into land rooms
+  /// — see LandDecisions).
+  Widget _messageItem(Map<String, dynamic> m) {
+    final decision = LandDecisions.parseToken(strOf(m, ['text', 'message', 'body']));
+    if (decision == null) return _bubble(m);
+    final accepted = decision == 'accepted';
+    final color = accepted ? const Color(0xFF059669) : Colors.red.shade600;
+    return Center(
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: color.withValues(alpha: 0.45)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(accepted ? Icons.handshake_rounded : Icons.cancel_rounded,
+                size: 14, color: color),
+            const SizedBox(width: 6),
+            Text(
+              trLang(
+                widget.lang,
+                accepted ? 'Connection accepted' : 'Connection declined',
+                accepted ? 'कनेक्शन स्वीकारा गया' : 'कनेक्शन अस्वीकार किया गया',
+                accepted ? 'कनेक्शन मान्य केले' : 'कनेक्शन नाकारले',
+              ),
+              style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: color),
+            ),
+          ],
+        ),
       ),
     );
   }

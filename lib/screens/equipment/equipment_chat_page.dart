@@ -49,7 +49,8 @@ class _EquipmentChatPageState extends State<EquipmentChatPage> {
     if (mounted) setState(() => _loading = true);
     final results = await Future.wait([
       ApiService.getEquipmentOwnerRequests(),
-      ApiService.getChatRooms(),
+      // 2026-12-24: persona-scoped — only the equipment owner's windows.
+      ApiService.getChatRooms(persona: 'equipmentOwner'),
     ]);
     if (!mounted) return;
     setState(() {

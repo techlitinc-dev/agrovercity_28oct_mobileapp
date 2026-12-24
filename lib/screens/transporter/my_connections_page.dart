@@ -38,7 +38,8 @@ class _TransporterConnectionsPageState extends State<TransporterConnectionsPage>
     setState(() => _loading = true);
     final results = await Future.wait([
       ApiService.getTransportBookings(),
-      ApiService.getChatRooms(),
+      // 2026-12-24: persona-scoped — only the transporter's own windows.
+      ApiService.getChatRooms(persona: 'transporter'),
     ]);
     if (!mounted) return;
     setState(() {
