@@ -274,26 +274,29 @@ void showLandRateDialog(BuildContext context, String lang, Map<String, dynamic> 
                 ? null
                 : () async {
                     setDlg(() => saving = true);
-                    // bookingKind 'land_lease' — web parity (FarmlandView.tsx).
-                    final ok = await ApiService.submitRating(
-                      bookingKind: 'land_lease',
-                      bookingId: id,
-                      stars: stars,
-                      comment: commentCtrl.text.trim(),
-                      targetRole: null,
-                    );
-                    if (ctx.mounted) Navigator.pop(ctx);
-                    if (context.mounted) {
-                      farmerToast(
-                        context,
-                        ok
-                            ? trLang(lang, 'Thanks! Your rating was recorded.',
-                                'धन्यवाद! आपकी रेटिंग दर्ज हो गई।', 'धन्यवाद! तुमची रेटिंग नोंदवली गेली.')
-                            : trLang(lang, 'Could not submit the rating — please try again.',
-                                'रेटिंग दर्ज नहीं हो सकी — कृपया फिर प्रयास करें।',
-                                'रेटिंग नोंदवता आली नाही — कृपया पुन्हा प्रयत्न करा.'),
-                        ok ? kLandAccent : Colors.red.shade700,
+                    try {
+                      // bookingKind 'lead_connection' — the live RatingIn enum
+                      // has no 'land_lease' (it 422'd on every try); a lease
+                      // rating rides the connection kind.
+                      await ApiService.submitRating(
+                        bookingKind: 'lead_connection',
+                        bookingId: id,
+                        stars: stars,
+                        comment: commentCtrl.text.trim(),
+                        targetRole: null,
                       );
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      if (context.mounted) {
+                        farmerToast(
+                          context,
+                          trLang(lang, 'Thanks! Your rating was recorded.',
+                              'धन्यवाद! आपकी रेटिंग दर्ज हो गई।', 'धन्यवाद! तुमची रेटिंग नोंदवली गेली.'),
+                          kLandAccent,
+                        );
+                      }
+                    } on ApiException catch (e) {
+                      setDlg(() => saving = false);
+                      if (context.mounted) farmerToast(context, e.message, Colors.red.shade700);
                     }
                   },
             child: Text(trLang(lang, 'Submit Rating', 'रेटिंग सबमिट करें', 'रेटिंग सबमिट करा')),

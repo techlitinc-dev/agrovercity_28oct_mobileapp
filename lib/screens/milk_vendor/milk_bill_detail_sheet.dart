@@ -19,6 +19,7 @@ import '../../utils/bill_share_url.dart';
 import '../../utils/file_download.dart';
 import '../../utils/passbook_pdf.dart';
 import '../farmer/farmer_page_common.dart';
+import 'milk_custom_bills.dart';
 
 const Color kMilkAccent = Color(0xFFC68A00);
 
@@ -36,6 +37,15 @@ String milkBillMoney(num v) =>
 
 String milkBillQty(num v) =>
     v % 1 == 0 ? v.toStringAsFixed(0) : v.toString();
+
+/// Exact due formatting — NEVER round up (100.50 stays "100.5"): the server
+/// 409s "payment exceeds outstanding due" on any amount above the exact due.
+String milkBillFormatDue(num d) {
+  if (d == d.roundToDouble()) return d.round().toString();
+  var s = d.toStringAsFixed(2);
+  if (s.endsWith('0')) s = s.substring(0, s.length - 1);
+  return s;
+}
 
 const List<String> _kMonthNames = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -85,6 +95,9 @@ Color milkBillStatusColor(String status) {
       return const Color(0xFF0369A1);
     case 'partial':
       return const Color(0xFFB45309);
+    case 'custom':
+      // Device-local custom bill (gapmodule0 #58).
+      return const Color(0xFF6D28D9);
     default:
       return const Color(0xFF64748B);
   }
@@ -122,7 +135,7 @@ class MilkSellerBillCard extends StatelessWidget {
     final total = milkBillTotalRupees(bill);
     final paid = numOf(bill, ['paidAmountRupees']) ?? 0;
     final balance = total - paid;
-    final actionable = const {'draft', 'sent', 'partial'}.contains(status);
+    final actionable = const {'draft', 'sent', 'partial', 'custom'}.contains(status);
     final busy = busyId == id;
 
     return Padding(
@@ -163,7 +176,12 @@ class MilkSellerBillCard extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        farmerStatusChip(status, milkBillStatusColor(status)),
+                        farmerStatusChip(
+                          status == 'custom'
+                              ? trLang(lang, 'CUSTOM', 'कस्टम', 'कस्टम')
+                              : status,
+                          milkBillStatusColor(status),
+                        ),
                         const Icon(Icons.chevron_right_rounded, size: 18, color: Color(0xFF94A3B8)),
                       ],
                     ),
@@ -177,7 +195,12 @@ class MilkSellerBillCard extends StatelessWidget {
                     if (billNo.isNotEmpty && billNo != id)
                       Text(id, maxLines: 1, overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF94A3B8))),
-                    Text(month, style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B))),
+                    Text(
+                      status == 'custom' && strOf(bill, ['periodStart']).isNotEmpty
+                          ? '${strOf(bill, ['periodStart'])} → ${strOf(bill, ['periodEnd'])} · ${trLang(lang, 'on device', 'डिवाइस पर', 'डिवाइसवर')}'
+                          : month,
+                      style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
+                    ),
                     const SizedBox(height: 8),
                     Row(
                       children: [
@@ -310,15 +333,8 @@ class _MilkRecordPaymentDialogState extends State<_MilkRecordPaymentDialog> {
     final due = milkBillTotalRupees(widget.bill) - (numOf(widget.bill, ['paidAmountRupees']) ?? 0);
     // Exact due — NEVER round up: a due of 100.50 prefilled as 101 is rejected
     // by the server ("payment exceeds outstanding due").
-    _amountCtrl = TextEditingController(text: due > 0 ? _formatDue(due) : '0');
+    _amountCtrl = TextEditingController(text: due > 0 ? milkBillFormatDue(due) : '0');
     _noteCtrl = TextEditingController();
-  }
-
-  static String _formatDue(num d) {
-    if (d == d.roundToDouble()) return d.round().toString();
-    var s = d.toStringAsFixed(2);
-    if (s.endsWith('0')) s = s.substring(0, s.length - 1);
-    return s;
   }
 
   num get _due =>
@@ -341,9 +357,9 @@ class _MilkRecordPaymentDialogState extends State<_MilkRecordPaymentDialog> {
     if (amt > _due + 0.001) {
       setState(() => _error = trLang(
             widget.lang,
-            'Amount exceeds the outstanding due of ₹${_formatDue(_due)}.',
-            'राशि बकाया देय ₹${_formatDue(_due)} से अधिक है।',
-            'रक्कम थकबाकी देय ₹${_formatDue(_due)} पेक्षा जास्त आहे.',
+            'Amount exceeds the outstanding due of ₹${milkBillFormatDue(_due)}.',
+            'राशि बकाया देय ₹${milkBillFormatDue(_due)} से अधिक है।',
+            'रक्कम थकबाकी देय ₹${milkBillFormatDue(_due)} पेक्षा जास्त आहे.',
           ));
       return;
     }
@@ -352,6 +368,22 @@ class _MilkRecordPaymentDialogState extends State<_MilkRecordPaymentDialog> {
       _error = null;
     });
     final id = strOf(widget.bill, ['id']);
+    if (MilkCustomBills.isCustomBillId(id)) {
+      // Device-local custom bill (gapmodule0 #58) — ledger on this device.
+      final updated = await MilkCustomBills.recordPayment(id,
+          amount: amt, method: _method, note: _noteCtrl.text.trim());
+      if (!mounted) return;
+      if (updated == null) {
+        setState(() {
+          _busy = false;
+          _error = 'Custom bill not found on this device.';
+        });
+        return;
+      }
+      farmerToast(context, 'Payment recorded against $id.', const Color(0xFF047857));
+      Navigator.of(context).pop(true);
+      return;
+    }
     try {
       await ApiService.recordMilkSellerBillPayment(id, {
         'amount': amt,
@@ -523,9 +555,12 @@ class _MilkBillDetailSheetState extends State<_MilkBillDetailSheet> {
   Future<void> _send() async {
     if (_busy) return;
     final id = strOf(_bill, ['id']);
+    // Device-local custom bill — nothing to mark sent server-side; go
+    // straight to WhatsApp (gapmodule0 #58).
+    final custom = MilkCustomBills.isCustomBillId(id);
     setState(() => _busy = true);
     try {
-      await ApiService.sendMilkSellerBill(id);
+      if (!custom) await ApiService.sendMilkSellerBill(id);
       if (!mounted) return;
       // WhatsApp-first delivery: mark sent server-side, then hand the bill to
       // WhatsApp on the customer's saved number with a prefilled message.
@@ -716,7 +751,7 @@ class _MilkBillDetailSheetState extends State<_MilkBillDetailSheet> {
       if (_bill['payments'] is List)
         ...(_bill['payments'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)),
     ];
-    final actionable = const {'draft', 'sent', 'partial'}.contains(status);
+    final actionable = const {'draft', 'sent', 'partial', 'custom'}.contains(status);
 
     Widget kv(String label, String value) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 2.5),

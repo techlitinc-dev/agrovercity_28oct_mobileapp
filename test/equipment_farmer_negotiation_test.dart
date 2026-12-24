@@ -162,7 +162,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
         await tester.enterText(find.byType(TextField).last, '1234');
-        await tester.tap(find.text('Sign'));
+        await tester.tap(find.text('E-sign'));
         await tester.pump(const Duration(milliseconds: 600));
         expect(calls, ['approve', 'contract', 'esign:1234']);
         await tester.pump(const Duration(seconds: 5));
@@ -251,7 +251,7 @@ void main() {
           if (counterRate != null) 'counterReason': 'Diesel rate revised',
         };
 
-    testWidgets('Counter tab filters countered bookings; Accept Counter & Decline Counter hit real endpoints',
+    testWidgets('countered offers live under All/Pending (Counter tab removed); Accept Counter hits the endpoint and opens the chat',
         (tester) async {
       final store = <Map<String, dynamic>>[
         bk('b-pend', 'Pending Tractor', 'pending'),
@@ -281,6 +281,16 @@ void main() {
           calls.add('farmer-counter');
           return jsonResp({'id': 'b-pend', 'status': 'countered'}, 200);
         }
+        // Post-accept chat: booking room still gated → negotiation fallback.
+        if (req.url.path == '/v1/equipment/bookings/b-cnt/chat-room') {
+          return jsonResp({'error': {'code': 'CHAT_LOCKED', 'message': 'locked'}}, 409);
+        }
+        if (req.method == 'POST' && req.url.path == '/v1/chat/direct') {
+          return jsonResp({'chatRoomId': 'room-acc'}, 200);
+        }
+        if (req.url.path == '/v1/chat/rooms/room-acc') return jsonResp({'id': 'room-acc'}, 200);
+        if (req.url.path == '/v1/chat/rooms/room-acc/messages') return jsonResp({'data': []}, 200);
+        if (req.url.path == '/v1/chat/rooms/room-acc/read') return jsonResp({'ok': true}, 200);
         return jsonResp({'error': 'unexpected ${req.method} ${req.url.path}'}, 500);
       });
 
@@ -288,18 +298,25 @@ void main() {
         await tester.tap(find.text('My Requests (6)'));
         await tester.pump(const Duration(milliseconds: 500));
 
-        // Counter chip exists; Accept Counter confirms at the countered rate.
-        await tester.tap(find.byKey(const ValueKey('reqFilter_countered')));
-        await tester.pump(const Duration(milliseconds: 300));
+        // Counter filter tab is gone (user decision 2026-12-23) — countered
+        // offers surface under All / Pending with their card actions.
+        expect(find.byKey(const ValueKey('reqFilter_countered')), findsNothing);
         expect(find.text('Counter Tractor'), findsOneWidget);
-        expect(find.text('Pending Tractor'), findsNothing);
-        expect(find.text('Open Harvester Post'), findsNothing);
         expect(find.text('Owner counter rate: ₹750'), findsOneWidget);
         expect(find.text('“Diesel rate revised”'), findsOneWidget);
 
+        // Accept Counter confirms at the countered rate, then the chat window
+        // opens automatically (user requirement).
         await tester.tap(find.widgetWithText(ElevatedButton, 'Accept Counter'));
-        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pump(const Duration(milliseconds: 800));
         expect(calls, ['accept']);
+        await tester.pump(const Duration(milliseconds: 800));
+        expect(find.byType(ChatThreadPage), findsOneWidget);
+        // Let the push transition finish before popping (pop mid-push is
+        // dropped), then return to My Requests.
+        await tester.pumpAndSettle();
+        Navigator.of(tester.element(find.byType(ChatThreadPage))).pop();
+        await tester.pumpAndSettle();
 
         // Accepted / Upcoming includes both `booked` (just accepted), `accepted`, `approved`.
         await tester.tap(find.byKey(const ValueKey('reqFilter_upcoming')));
@@ -328,10 +345,6 @@ void main() {
         expect(find.text('Closed Sprayer Post'), findsNothing);
 
         // Declined / Cancelled shows rejected booking + closed demand post only.
-        // (the longer Counter Requests label pushes the last chip off-screen —
-        // scroll the chips row first)
-        await tester.drag(find.byKey(const ValueKey('reqFilter_all')), const Offset(-360, 0));
-        await tester.pump(const Duration(milliseconds: 300));
         await tester.tap(find.byKey(const ValueKey('reqFilter_closed')));
         await tester.pump(const Duration(milliseconds: 300));
         expect(find.text('Rejected Tractor'), findsOneWidget);
@@ -373,7 +386,23 @@ void main() {
         expect(find.text('My Requests (1)'), findsOneWidget);
         expect(find.text('Chat'), findsOneWidget);
 
-        await tester.tap(find.text('Chat'));
+        // 2026-12-23 pro block: the selected pill fill lives in the Material
+        // UNDER the InkWell (solid on tap) and its ripple tints white.
+        final findEqTab = find.text('Find Equipment');
+        final pillMat = tester
+            .widget<Material>(find.ancestor(of: findEqTab, matching: find.byType(Material)).first);
+        expect(pillMat.color, const Color(0xFF6D28D9));
+        final pillInk = tester
+            .widget<InkWell>(find.ancestor(of: findEqTab, matching: find.byType(InkWell)).first);
+        expect(pillInk.splashColor, Colors.white24);
+
+        // Damage claims window shows its empty line (always-visible block).
+        await tester.tap(find.text('My Requests (1)'));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('Damage Claims (0)'), findsOneWidget);
+        expect(find.text('No damage claims filed against your bookings.'), findsOneWidget);
+
+        await tester.tap(find.text('Chat').first); // tab pill (card buttons also say Chat)
         await tester.pump(const Duration(milliseconds: 500));
         expect(find.text('Owner b-pend'), findsOneWidget);
         await tester.tap(find.text('Chat').last);
@@ -386,7 +415,8 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('owner damage claims render in My Requests under All', (tester) async {
+    testWidgets('owner damage claims render in My Requests on every filter tab (always-visible window)',
+        (tester) async {
       final claims = <Map<String, dynamic>>[
         {
           'id': 'claim-1', 'equipmentName': 'John Deere 5050', 'incidentDate': '2026-12-20',
@@ -408,7 +438,110 @@ void main() {
         expect(find.textContaining('John Deere 5050'), findsOneWidget);
         expect(find.textContaining('Broken tine'), findsOneWidget);
         expect(find.text('OPEN'), findsOneWidget);
+        // The window stays visible when another request tab is selected.
+        await tester.tap(find.byKey(const ValueKey('reqFilter_pending')));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Damage Claims (1)'), findsOneWidget);
         await tester.pump(const Duration(seconds: 5));
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('Cancel Booking: 2xx cancels; a server refusal shows its verbatim message', (tester) async {
+      final store = <Map<String, dynamic>>[
+        bk('b-c1', 'Cancel One', 'pending'),
+        bk('b-c2', 'Cancel Two', 'pending'),
+      ];
+      final mock = MockClient((req) async {
+        if (req.url.path == '/v1/equipment') return jsonResp({'data': []}, 200);
+        if (req.url.path == '/v1/equipment/my-bookings') return jsonResp({'data': store}, 200);
+        if (req.url.path == '/v1/equipment/demand-posts/mine') return jsonResp({'data': []}, 200);
+        if (req.url.path == '/v1/equipment/my-damage-claims') return jsonResp({'data': []}, 200);
+        if (req.method == 'POST' && req.url.path == '/v1/equipment/bookings/b-c1/cancel') {
+          store.firstWhere((b) => b['id'] == 'b-c1')['status'] = 'cancelled';
+          return jsonResp({'ok': true}, 200);
+        }
+        if (req.method == 'POST' && req.url.path == '/v1/equipment/bookings/b-c2/cancel') {
+          return jsonResp({
+            'error': {'code': 'BOOKING_STATE', 'message': 'Work already started — cannot cancel now'}
+          }, 409);
+        }
+        return jsonResp({'error': 'unexpected ${req.method} ${req.url.path}'}, 500);
+      });
+
+      await pumpPage(tester, const RentMachineryPage(lang: 'en'), mock, act: () async {
+        await tester.tap(find.text('My Requests (2)'));
+        await tester.pump(const Duration(milliseconds: 500));
+
+        // First booking cancels cleanly.
+        await tester.tap(find.widgetWithText(OutlinedButton, 'Cancel Booking').first);
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Booking cancelled'), findsOneWidget);
+
+        // Second booking's refusal surfaces the server's verbatim reason
+        // (clear the first SnackBar — they queue, not stack).
+        ScaffoldMessenger.of(tester.element(find.byType(RentMachineryPage))).hideCurrentSnackBar();
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(OutlinedButton, 'Cancel Booking').first);
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.text('Work already started — cannot cancel now'), findsOneWidget);
+        ScaffoldMessenger.of(tester.element(find.byType(RentMachineryPage))).hideCurrentSnackBar();
+        await tester.pumpAndSettle();
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('Rate owner posts RatingIn to /v1/ratings and surfaces server refusals verbatim',
+        (tester) async {
+      final store = <Map<String, dynamic>>[
+        bk('b-done', 'Done Tractor', 'completed'),
+      ];
+      var ratingStatus = 404;
+      Map<String, dynamic>? ratingBody;
+      final mock = MockClient((req) async {
+        if (req.url.path == '/v1/equipment') return jsonResp({'data': []}, 200);
+        if (req.url.path == '/v1/equipment/my-bookings') return jsonResp({'data': store}, 200);
+        if (req.url.path == '/v1/equipment/demand-posts/mine') return jsonResp({'data': []}, 200);
+        if (req.url.path == '/v1/equipment/my-damage-claims') return jsonResp({'data': []}, 200);
+        if (req.method == 'POST' && req.url.path == '/v1/ratings') {
+          ratingBody = jsonDecode(req.body) as Map<String, dynamic>;
+          if (ratingStatus == 404) {
+            return jsonResp({
+              'error': {'code': 'BOOKING_NOT_FOUND', 'message': 'booking not found'}
+            }, 404);
+          }
+          return jsonResp({'id': 'r1'}, 201);
+        }
+        return jsonResp({'error': 'unexpected ${req.method} ${req.url.path}'}, 500);
+      });
+
+      await pumpPage(tester, const RentMachineryPage(lang: 'en'), mock, act: () async {
+        await tester.tap(find.text('My Requests (1)'));
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.tap(find.byKey(const ValueKey('reqFilter_completed')));
+        await tester.pump(const Duration(milliseconds: 300));
+
+        await tester.tap(find.text('Rate owner'));
+        await tester.pump(const Duration(milliseconds: 400));
+        // Server refusal → verbatim message, dialog stays open for a retry.
+        await tester.tap(find.text('Submit Rating'));
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(ratingBody, containsPair('bookingKind', 'equipment'));
+        expect(find.text('booking not found'), findsOneWidget);
+        expect(find.text('Submit Rating'), findsOneWidget);
+
+        // Success path (201) → thanks toast and the dialog closes (clear the
+        // refusal SnackBar first — they queue, not stack).
+        ScaffoldMessenger.of(tester.element(find.byType(RentMachineryPage))).hideCurrentSnackBar();
+        await tester.pumpAndSettle();
+        ratingStatus = 201;
+        await tester.tap(find.text('Submit Rating'));
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.text('Thanks! Your rating was recorded.'), findsOneWidget);
+        ScaffoldMessenger.of(tester.element(find.byType(RentMachineryPage))).hideCurrentSnackBar();
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 1));
       });
       await tester.pumpWidget(const SizedBox());
     });
@@ -456,12 +589,9 @@ void main() {
         await tester.pump(const Duration(milliseconds: 500));
         expect(find.text('Counter Tractor'), findsOneWidget); // still visible under All with declined chip
 
-        await tester.tap(find.byKey(const ValueKey('reqFilter_countered')));
-        await tester.pump(const Duration(milliseconds: 300));
-        expect(find.text('Counter Tractor'), findsNothing); // left Counter tab (now declined)
+        // No dedicated Counter tab anymore (user decision 2026-12-23).
+        expect(find.byKey(const ValueKey('reqFilter_countered')), findsNothing);
 
-        await tester.drag(find.byKey(const ValueKey('reqFilter_all')), const Offset(-360, 0));
-        await tester.pump(const Duration(milliseconds: 300));
         await tester.tap(find.byKey(const ValueKey('reqFilter_closed')));
         await tester.pump(const Duration(milliseconds: 300));
         expect(find.text('Counter Tractor'), findsOneWidget);

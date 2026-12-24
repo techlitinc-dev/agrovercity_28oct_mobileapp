@@ -18,9 +18,12 @@
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/api_service.dart';
+import '../../utils/bill_share_url.dart';
 import '../farmer/farmer_page_common.dart';
+import 'milk_custom_bills.dart';
 import 'milk_bill_detail_sheet.dart';
 import 'milk_clients_page.dart';
 import 'milk_route_observer.dart';
@@ -90,11 +93,17 @@ class _MilkBillsPageState extends State<MilkBillsPage> implements RouteAware {
       ApiService.getMilkSellerClients(status: 'all'),
     ]);
     if (!mounted) return;
-    final bills = results[0];
+    final serverBills = results[0];
+    // Merge device-local custom bills (gapmodule0 #58) alongside server
+    // bills, newest first — both render through the same cards.
+    final customBills = await MilkCustomBills.load();
+    final merged = [...customBills, ...serverBills]
+      ..sort((a, b) => strOf(b, ['createdAt']).compareTo(strOf(a, ['createdAt'])));
+    if (!mounted) return;
     setState(() {
-      _bills = bills;
+      _bills = merged;
       _clients = results[1];
-      _payments = _aggregatePayments(bills);
+      _payments = _aggregatePayments(merged);
       _loading = false;
     });
   }
@@ -138,11 +147,89 @@ class _MilkBillsPageState extends State<MilkBillsPage> implements RouteAware {
     return out;
   }
 
+  /// WhatsApp-first share for any bill map (server or custom device bill).
+  Future<void> _shareBillViaWhatsApp(Map<String, dynamic> bill, String id) async {
+    final cid = strOf(bill, ['clientId']);
+    String phone = strOf(bill, ['clientPhone']);
+    if (phone.isEmpty && cid.isNotEmpty) {
+      for (final c in _clients) {
+        if (strOf(c, ['id']) == cid) {
+          phone = strOf(c, ['phone']);
+          break;
+        }
+      }
+    }
+    if (phone.isEmpty) {
+      farmerToast(
+        context,
+        trLang(widget.lang, 'Add the customer WhatsApp number to share it.',
+            'साझा करने के लिए ग्राहक का WhatsApp नंबर जोड़ें।', 'शेअर करण्यासाठी ग्राहकाचा WhatsApp नंबर जोडा.'),
+        const Color(0xFF0369A1),
+      );
+      return;
+    }
+    final today = DateTime.now();
+    final todayIso =
+        '${today.year.toString().padLeft(4, '0')}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
+    final total = milkBillTotalRupees(bill);
+    final paid = numOf(bill, ['paidAmountRupees']) ?? 0;
+    final msg = buildMilkBillShareMessage(
+      customerFullName: milkBillClientName(bill, _clients),
+      todayIso: todayIso,
+      billRef: strOf(bill, ['billNumber'], strOf(bill, ['id'], id)),
+      monthText: strOf(bill, ['month']).isNotEmpty
+          ? milkBillMonthLabel(strOf(bill, ['month']))
+          : trLang(widget.lang, 'Custom period', 'कस्टम अवधि', 'कस्टम कालावधी'),
+      periodText: '${strOf(bill, ['periodStart'], '—')} to ${strOf(bill, ['periodEnd'], '—')}',
+      total: total,
+      paid: paid,
+      balance: total - paid,
+    );
+    final url = buildMilkBillWhatsAppUrl(phone: phone, message: msg);
+    var launched = false;
+    try {
+      launched = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication)
+          .timeout(const Duration(seconds: 5));
+    } catch (_) {
+      launched = false;
+    }
+    if (mounted) {
+      farmerToast(
+        context,
+        launched ? 'Opening WhatsApp…' : 'WhatsApp could not be opened on this device.',
+        launched ? const Color(0xFF047857) : Colors.red.shade700,
+      );
+    }
+  }
+
   Future<void> _sendBill(String id) async {
+    // Device-local custom bill — nothing to mark sent server-side; share
+    // straight away (gapmodule0 #58).
+    if (MilkCustomBills.isCustomBillId(id)) {
+      setState(() => _busyId = id);
+      try {
+        final bill = _bills.firstWhere(
+          (b) => strOf(b, ['id']) == id,
+          orElse: () => const <String, dynamic>{},
+        );
+        await _shareBillViaWhatsApp(bill, id);
+      } finally {
+        if (mounted) setState(() => _busyId = null);
+      }
+      return;
+    }
     setState(() => _busyId = id);
     try {
       await ApiService.sendMilkSellerBill(id);
-      if (mounted) farmerToast(context, 'Bill $id sent to client.', const Color(0xFF047857));
+      if (!mounted) return;
+      // WhatsApp-first delivery (user decision): mark sent server-side, then
+      // hand the bill to WhatsApp on the customer's saved number with a
+      // prefilled bill message — same flow as Monthly Billing & bill detail.
+      final bill = _bills.firstWhere(
+        (b) => strOf(b, ['id']) == id,
+        orElse: () => const <String, dynamic>{},
+      );
+      await _shareBillViaWhatsApp(bill, id);
       await _load();
     } on ApiException catch (e) {
       if (mounted) farmerToast(context, e.message, Colors.red.shade700);
@@ -220,7 +307,7 @@ class _MilkBillsPageState extends State<MilkBillsPage> implements RouteAware {
         child: Row(
           children: [
             _seg('billsSwitch_bills', trLang(lang, 'Bills (${_bills.length})', 'बिल (${_bills.length})', 'बिल (${_bills.length})'), Icons.receipt_long_rounded, 0),
-            const SizedBox(width: 6),
+            const SizedBox(width: 4),
             _seg('billsSwitch_payments', trLang(lang, 'Payments (${_payments.length})', 'भुगतान (${_payments.length})', 'देयके (${_payments.length})'), Icons.payments_rounded, 1),
           ],
         ),
@@ -299,27 +386,20 @@ class _MilkBillsPageState extends State<MilkBillsPage> implements RouteAware {
 
   Widget _seg(String key, String label, IconData icon, int idx) {
     final selected = _tab == idx;
+    // Clients-page recipe (the user's "perfect fill" reference): a plain
+    // GestureDetector with NO ink — the gold fill stays untouched on tap,
+    // fading in over 160 ms via the AnimatedContainer.
     return Expanded(
-      child: InkWell(
+      child: GestureDetector(
         key: ValueKey(key),
-        borderRadius: BorderRadius.circular(8),
         onTap: () => setState(() => _tab = idx),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOut,
+          duration: const Duration(milliseconds: 160),
           decoration: BoxDecoration(
             color: selected ? _accent : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
-            boxShadow: selected
-                ? [
-                    BoxShadow(
-                      color: _accent.withValues(alpha: 0.35),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ]
-                : null,
+            borderRadius: BorderRadius.circular(9),
           ),
+          alignment: Alignment.center,
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -532,6 +612,12 @@ class _CreateSellerBillDialogState extends State<_CreateSellerBillDialog> {
   late String _clientId;
   late String _periodStart;
   late String _periodEnd;
+  // Cycle presets mirror the website's VendorDesk create-bill form
+  // (weekly | fifteenDays | monthly) plus Custom for a fully manual from-to
+  // (e.g. billing a previous month). Only 'custom' keeps manual pickers;
+  // presets auto-fill the period window. The server contract bills ONE
+  // calendar month (BillGenerateIn.month) — see _spansMonths / the note.
+  String _cycle = 'monthly';
   late final TextEditingController _adjustCtrl;
   late final TextEditingController _notesCtrl;
 
@@ -575,6 +661,50 @@ class _CreateSellerBillDialogState extends State<_CreateSellerBillDialog> {
       if (m >= 1 && m <= 12) return '${_monthNames[m - 1]} ${p[0]}';
     }
     return ym;
+  }
+
+  /// True when the selected from-to crosses a month boundary — the server
+  /// (BillGenerateIn.month) can only bill one calendar month, so Generate
+  /// is blocked with an explanation instead of silently billing the
+  /// from-month only.
+  bool get _spansMonths =>
+      _periodStart.length >= 7 && _periodEnd.length >= 7 &&
+      _periodStart.substring(0, 7) != _periodEnd.substring(0, 7);
+
+  /// True when the selected window is a proper subset of its month (Custom
+  /// cycles) — the bill still covers the whole calendar month server-side.
+  bool get _isPartialMonth {
+    if (_spansMonths || _periodStart.length < 10 || _periodEnd.length < 10) return false;
+    final mk = _periodStart.substring(0, 7);
+    final first = '$mk-01';
+    final lastDay = DateTime(int.parse(mk.substring(0, 4)), int.parse(mk.substring(5, 7)) + 1, 0).day;
+    final last = '$mk-${lastDay.toString().padLeft(2, '0')}';
+    return _periodStart != first || _periodEnd != last;
+  }
+
+  /// Website-parity cycle math: presets position the from-to window.
+  void _applyCycle(String cycle) {
+    final now = DateTime.now();
+    switch (cycle) {
+      case 'weekly':
+        final monday = now.subtract(Duration(days: now.weekday - 1));
+        final start = DateTime(monday.year, monday.month, monday.day);
+        _periodStart = _isoDay(start);
+        _periodEnd = _isoDay(start.add(const Duration(days: 6)));
+      case 'fifteenDays':
+        if (now.day <= 15) {
+          _periodStart = _isoDay(DateTime(now.year, now.month, 1));
+          _periodEnd = _isoDay(DateTime(now.year, now.month, 15));
+        } else {
+          _periodStart = _isoDay(DateTime(now.year, now.month, 16));
+          _periodEnd = _isoDay(DateTime(now.year, now.month + 1, 0));
+        }
+      case 'custom':
+        break; // from/to stay where the user put them
+      default: // monthly
+        _periodStart = _isoDay(DateTime(now.year, now.month, 1));
+        _periodEnd = _isoDay(DateTime(now.year, now.month + 1, 0));
+    }
   }
 
   String _mmddyyyy(String iso) {
@@ -720,6 +850,7 @@ class _CreateSellerBillDialogState extends State<_CreateSellerBillDialog> {
     );
     if (d == null || !mounted) return;
     setState(() {
+      _cycle = 'custom'; // a manual date pick overrides any preset window
       if (isStart) {
         _periodStart = _isoDay(d);
         if (_periodEnd.compareTo(_periodStart) < 0) _periodEnd = _periodStart;
@@ -741,7 +872,8 @@ class _CreateSellerBillDialogState extends State<_CreateSellerBillDialog> {
       setState(() => _error = 'Enter a valid adjustment.');
       return;
     }
-    if (_existingBillFor(_clientId, _monthKey) != null) {
+    final customDevice = _cycle == 'custom' && (_spansMonths || _isPartialMonth);
+    if (!customDevice && _existingBillFor(_clientId, _monthKey) != null) {
       setState(() => _error = 'A bill already exists for this client in $_monthKey.');
       return;
     }
@@ -749,6 +881,10 @@ class _CreateSellerBillDialogState extends State<_CreateSellerBillDialog> {
       _busy = true;
       _error = null;
     });
+    if (customDevice) {
+      await _createCustomBill(adjust);
+      return;
+    }
     final count = _preview != null && _preview!['month'] == _monthKey
         ? (_preview!['count'] as int? ?? 0)
         : -1;
@@ -817,10 +953,96 @@ class _CreateSellerBillDialogState extends State<_CreateSellerBillDialog> {
     }
   }
 
+  /// Build the device-local custom bill: snapshot the EXACT selected range
+  /// from real deliveries, stored under `local_<clientId>_<from>_<to>`.
+  /// Regenerating the same period overwrites the snapshot but keeps any
+  /// payments already recorded against it.
+  Future<void> _createCustomBill(num adjust) async {
+    try {
+      final rows = await ApiService.getMilkSellerDeliveries(
+        clientId: _clientId,
+        fromDate: _periodStart,
+        toDate: _periodEnd,
+        throwOnError: true,
+      );
+      if (!mounted) return;
+      final delivered = rows
+          .where((d) => strOf(d, ['status'], 'delivered').toLowerCase() == 'delivered')
+          .toList();
+      if (delivered.isEmpty) {
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (cctx) => AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Text('Create a ₹0 custom bill?',
+                style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
+            content: Text(
+              'No delivered milk entries for this client between ${_mmddyyyy(_periodStart)} and ${_mmddyyyy(_periodEnd)}.',
+              style: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFF475569)),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(cctx, false), child: const Text('Cancel')),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: _accent, foregroundColor: Colors.white),
+                onPressed: () => Navigator.pop(cctx, true),
+                child: const Text('Create anyway'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted) return;
+        if (ok != true) {
+          setState(() => _busy = false);
+          return;
+        }
+      }
+      final client = _clients.firstWhere(
+        (c) => strOf(c, ['id']) == _clientId,
+        orElse: () => const <String, dynamic>{},
+      );
+      final lineItems = [
+        for (final d in delivered)
+          <String, dynamic>{
+            'date': strOf(d, ['date']),
+            'quantityLiters': numOf(d, ['quantityLiters']) ?? 0,
+            'ratePerLiter': numOf(d, ['ratePerLiter']) ?? 0,
+            'amountRupees': numOf(d, ['amountRupees']) ?? 0,
+            'note': strOf(d, ['note']),
+          }
+      ];
+      await MilkCustomBills.upsert(
+        clientId: _clientId,
+        clientName: milkBillClientName({'clientId': _clientId}, _clients),
+        phone: strOf(client, ['phone']),
+        periodStart: _periodStart,
+        periodEnd: _periodEnd,
+        lineItems: lineItems,
+        adjustmentsRupees: adjust,
+        note: _notesCtrl.text.trim(),
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = e.message;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = 'Could not create the custom bill — please try again.';
+        });
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final existing = _existingBillFor(_clientId, _monthKey);
-    final canSubmit = !_busy && _clientId.isNotEmpty && existing == null;
+    final canSubmit = !_busy && _clientId.isNotEmpty && existing == null && (!_spansMonths || _cycle == 'custom');
     final hasClientItem = _clients.any((c) => strOf(c, ['id']) == _clientId);
     final p = _preview;
 
@@ -872,9 +1094,26 @@ class _CreateSellerBillDialogState extends State<_CreateSellerBillDialog> {
                 ),
               ),
             const SizedBox(height: 10),
-            InputDecorator(
+            DropdownButtonFormField<String>(
+              key: const ValueKey('createBillCycle'),
+              initialValue: _cycle,
+              isExpanded: true,
               decoration: farmerInputDeco(trLang(widget.lang, 'Cycle', 'चक्र', 'चक्र')),
-              child: Text('Monthly', style: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFF334155))),
+              items: [
+                DropdownMenuItem(value: 'monthly', child: Text(trLang(widget.lang, 'Monthly', 'मासिक', 'मासिक'), style: GoogleFonts.inter(fontSize: 12))),
+                DropdownMenuItem(value: 'weekly', child: Text(trLang(widget.lang, 'Weekly', 'साप्ताहिक', 'साप्ताहिक'), style: GoogleFonts.inter(fontSize: 12))),
+                DropdownMenuItem(value: 'fifteenDays', child: Text(trLang(widget.lang, 'Fifteen days', 'पंद्रह दिन', 'पंधरा दिवस'), style: GoogleFonts.inter(fontSize: 12))),
+                DropdownMenuItem(value: 'custom', child: Text(trLang(widget.lang, 'Custom (pick from – to)', 'कस्टम (से – तक चुनें)', 'कस्टम (पासून – पर्यंत निवडा)'), style: GoogleFonts.inter(fontSize: 12))),
+              ],
+              onChanged: _busy
+                  ? null
+                  : (v) async {
+                      setState(() => _cycle = v ?? 'monthly');
+                      if (_cycle != 'custom') {
+                        setState(() => _applyCycle(_cycle));
+                      }
+                      await _refreshPreview();
+                    },
             ),
             const SizedBox(height: 10),
             TextField(
@@ -918,6 +1157,72 @@ class _CreateSellerBillDialogState extends State<_CreateSellerBillDialog> {
                 ),
               ],
             ),
+            // Guard chain: cross-month spans block ONLY the server paths
+            // (monthly cycles bill one calendar month); a Custom cycle turns
+            // a non-whole-month range into a device-local custom bill
+            // (gapmodule0 #58) — including ranges that span two months.
+            if (_spansMonths && _cycle != 'custom') ...[
+              const SizedBox(height: 8),
+              Container(
+                key: const ValueKey('createBillSpanError'),
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF2F2),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFFFCA5A5)),
+                ),
+                child: Text(
+                  trLang(
+                    widget.lang,
+                    'From and To are in different months — the server bills one calendar month at a time. Pick a from-to within a single month, or use the Custom cycle for a device bill.',
+                    'से और तक अलग-अलग महीनों में हैं — सर्वर एक कैलेंडर माह का ही बिल बनाता है। एक ही महीने के भीतर तारीखें चुनें, या डिवाइस बिल के लिए Custom चक्र चुनें।',
+                    'पासून व पर्यंत वेगळ्या महिन्यांत आहेत — सर्व्हर एकाच कॅलेंडर महिन्याचे बिल बनवतो. एकाच महिन्यातील तारखा निवडा, किंवा डिवाइस बिलसाठी Custom चक्र निवडा.',
+                  ),
+                  style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w600, color: const Color(0xFFB91C1C)),
+                ),
+              ),
+            ] else if (_isPartialMonth && _cycle != 'custom') ...[
+              const SizedBox(height: 8),
+              Container(
+                key: const ValueKey('createBillPartialMonthNote'),
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFFBEB),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFFFCD34D)),
+                ),
+                child: Text(
+                  trLang(
+                    widget.lang,
+                    'The server bills a full calendar month — the generated bill will cover ${_monthLabel(_monthKey)} (the preview reflects your selected dates).',
+                    'सर्वर पूरे कैलेंडर माह का बिल बनाता है — बनाया गया बिल ${_monthLabel(_monthKey)} का होगा (प्रीव्यू आपकी चुनी तारीखों को दिखाता है)।',
+                    'सर्व्हर संपूर्ण कॅलेंडर महिन्याचे बिल बनवतो — तयार बिल ${_monthLabel(_monthKey)} चे असेल (प्रीव्यू तुमच्या निवडलेल्या तारखा दाखवतो).',
+                  ),
+                  style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF92400E)),
+                ),
+              ),
+            ],
+            if (_cycle == 'custom' && (_isPartialMonth || _spansMonths)) ...[
+              const SizedBox(height: 8),
+              Container(
+                key: const ValueKey('createBillCustomNote'),
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEFF6FF),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFFBFDBFE)),
+                ),
+                child: Text(
+                  trLang(
+                    widget.lang,
+                    'Custom bill for ${_mmddyyyy(_periodStart)} – ${_mmddyyyy(_periodEnd)}: created on this device — the server stores calendar months only (gapmodule0 #58). You can create many custom bills; payments are recorded on this device.',
+                    'कस्टम बिल ${_mmddyyyy(_periodStart)} – ${_mmddyyyy(_periodEnd)}: इस डिवाइस पर बनता है — सर्वर केवल कैलेंडर माह सहेजता है (gapmodule0 #58)। कई कस्टम बिल बनाए जा सकते हैं; भुगतान इस डिवाइस पर दर्ज होता है।',
+                    'कस्टम बिल ${_mmddyyyy(_periodStart)} – ${_mmddyyyy(_periodEnd)}: या डिवाइसवर बनते — सर्व्हर फक्त कॅलेंडर महिने जतन करतो (gapmodule0 #58). अनेक कस्टम बिल बनवता येतात; पेमेंट या डिवाइसवर नोंदवले जाते.',
+                  ),
+                  style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w600, color: const Color(0xFF1D4ED8)),
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             TextField(
               controller: _notesCtrl,
@@ -1076,13 +1381,17 @@ class _BillPaymentPickerDialogState extends State<_BillPaymentPickerDialog> {
     super.initState();
     _actionable = widget.bills.where((b) {
       final st = strOf(b, ['status'], 'draft').toLowerCase();
-      return const {'draft', 'sent', 'partial'}.contains(st) &&
+      // 'custom' = device-local bill (gapmodule0 #58) — payments recorded
+      // on-device; every other status is a server bill.
+      return const {'draft', 'sent', 'partial', 'custom'}.contains(st) &&
           (milkBillTotalRupees(b) - (numOf(b, ['paidAmountRupees']) ?? 0)) > 0;
     }).toList();
     if (_actionable.isNotEmpty) {
       _billId = strOf(_actionable.first, ['id']);
     }
-    _amountCtrl = TextEditingController(text: _billId.isEmpty ? '' : _dueFor(_billId).round().toString());
+    // Exact due — NEVER round up: a due of 100.50 prefilled as 101 is rejected
+    // by the server ("payment exceeds outstanding due").
+    _amountCtrl = TextEditingController(text: _billId.isEmpty ? '' : milkBillFormatDue(_dueFor(_billId)));
   }
 
   @override
@@ -1108,10 +1417,37 @@ class _BillPaymentPickerDialogState extends State<_BillPaymentPickerDialog> {
       setState(() => _error = 'Pick a bill and enter an amount more than 0.');
       return;
     }
+    final due = _dueFor(_billId);
+    if (amt > due + 0.001) {
+      // Block client-side with the exact due — the server 409s otherwise.
+      setState(() => _error = trLang(
+            widget.lang,
+            'Amount exceeds the outstanding due of ₹${milkBillFormatDue(due)}.',
+            'राशि बकाया देय ₹${milkBillFormatDue(due)} से अधिक है।',
+            'रक्कम थकबाकी देय ₹${milkBillFormatDue(due)} पेक्षा जास्त आहे.',
+          ));
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
     });
+    if (MilkCustomBills.isCustomBillId(_billId)) {
+      // Device-local ledger — no server POST for custom bills.
+      final updated = await MilkCustomBills.recordPayment(_billId,
+          amount: amt, method: _method, note: _noteCtrl.text.trim());
+      if (updated == null) {
+        if (mounted) {
+          setState(() {
+            _busy = false;
+            _error = 'Custom bill not found on this device.';
+          });
+        }
+        return;
+      }
+      if (mounted) Navigator.of(context).pop(true);
+      return;
+    }
     try {
       await ApiService.recordMilkSellerBillPayment(_billId, {
         'amount': amt,
@@ -1175,7 +1511,7 @@ class _BillPaymentPickerDialogState extends State<_BillPaymentPickerDialog> {
                   ? null
                   : (v) => setState(() {
                         _billId = v ?? '';
-                        _amountCtrl.text = _billId.isEmpty ? '' : _dueFor(_billId).round().toString();
+                        _amountCtrl.text = _billId.isEmpty ? '' : milkBillFormatDue(_dueFor(_billId));
                       }),
             ),
             if (_actionable.isEmpty)

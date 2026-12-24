@@ -578,28 +578,27 @@ class _EquipmentProgressStatusPageState extends State<EquipmentProgressStatusPag
                   ? null
                   : () async {
                       setDlg(() => saving = true);
-                      // bookingKind 'equipment' — web parity (EquipmentJobsView.tsx).
-                      final ok = await ApiService.submitRating(
-                        bookingKind: 'equipment',
-                        bookingId: id,
-                        stars: stars,
-                        comment: commentCtrl.text.trim(),
-                        targetRole: null,
-                      );
-                      if (ctx.mounted) Navigator.pop(ctx);
-                      if (mounted) {
-                        farmerToast(
-                          context,
-                          ok
-                              ? trLang(widget.lang, 'Thanks! Your rating was recorded.',
-                                  'धन्यवाद! आपकी रेटिंग दर्ज हो गई।', 'धन्यवाद! तुमची रेटिंग नोंदवली गेली.')
-                              : trLang(
-                                  widget.lang,
-                                  'Could not submit the rating — please try again.',
-                                  'रेटिंग दर्ज नहीं हो सकी — कृपया फिर प्रयास करें।',
-                                  'रेटिंग नोंदवता आली नाही — कृपया पुन्हा प्रयत्न करा.'),
-                          ok ? _accent : Colors.red.shade700,
+                      try {
+                        // bookingKind 'equipment' — web parity (EquipmentJobsView.tsx).
+                        await ApiService.submitRating(
+                          bookingKind: 'equipment',
+                          bookingId: id,
+                          stars: stars,
+                          comment: commentCtrl.text.trim(),
+                          targetRole: null,
                         );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          farmerToast(
+                            context,
+                            trLang(widget.lang, 'Thanks! Your rating was recorded.',
+                                'धन्यवाद! आपकी रेटिंग दर्ज हो गई।', 'धन्यवाद! तुमची रेटिंग नोंदवली गेली.'),
+                            _accent,
+                          );
+                        }
+                      } on ApiException catch (e) {
+                        setDlg(() => saving = false);
+                        if (mounted) farmerToast(context, e.message, Colors.red.shade700);
                       }
                     },
               child: Text(trLang(widget.lang, 'Submit Rating', 'रेटिंग सबमिट करें', 'रेटिंग सबमिट करा')),

@@ -12,6 +12,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
 import '../../services/storage_service.dart';
 import '../chat/chat_thread_page.dart';
+import '../equipment/equipment_chat_lock_sheet.dart';
 import 'farmer_page_common.dart';
 
 final List<Map<String, dynamic>> _localEquipmentBookings = [];
@@ -23,21 +24,23 @@ const _kOperatorLabels = {
   'both': 'Operator optional',
 };
 
-/// Request-status filter tabs (Counter Requests renamed 2026-12-22 — negotiation + finalize).
+/// Request-status filter tabs (Counter Requests tab removed 2026-12-23 per
+/// user decision — countered offers now surface under Pending / All with
+/// their Accept/Decline Counter actions on the card).
 const _kReqTabs = [
   ('all', 'All'),
   ('pending', 'Pending'),
-  ('countered', 'Counter Requests'),
   ('upcoming', 'Accepted / Upcoming'),
   ('completed', 'Completed'),
   ('closed', 'Declined / Cancelled'),
 ];
 
 /// Normalized booking statuses per tab — includes server `accepted` /
-/// `approved` / `work_started` so accepted jobs never vanish from Upcoming.
+/// `approved` / `work_started` so accepted jobs never vanish from Upcoming,
+/// and the countered statuses so owner counter offers stay visible under
+/// Pending after the dedicated Counter tab was removed.
 const _kReqStatusMap = {
-  'pending': {'pending', 'requested'},
-  'countered': {'countered', 'counter_offered'},
+  'pending': {'pending', 'requested', 'countered', 'counter_offered'},
   'upcoming': {
     'booked', 'accepted', 'approved', 'confirmed',
     'in_progress', 'work_started', 'scheduled', 'not_started',
@@ -45,6 +48,10 @@ const _kReqStatusMap = {
   'completed': {'completed', 'done'},
   'closed': {'rejected', 'cancelled', 'declined', 'expired', 'withdrawn'},
 };
+
+/// Counter-offer statuses (card chip + Accept/Decline Counter actions) — a
+/// card-level concept since the Counter filter tab was removed 2026-12-23.
+const _kCounteredStatuses = {'countered', 'counter_offered'};
 
 /// Web SORTS verbatim.
 const _kSorts = [
@@ -1318,7 +1325,10 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
             ),
           ),
           const SizedBox(height: 12),
-          if (_reqTab == 'all') _buildDamageClaims(),
+          // Damage claims window — always visible on every request tab
+          // (equipment-owner claims filed against the farmer's bookings).
+          _buildDamageClaims(),
+          const SizedBox(height: 4),
           if (!hasAny)
             farmerEmptyState(
               Icons.event_note_rounded,
@@ -1446,18 +1456,38 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
   }
 
   /// Equipment-owner damage claims filed against the farmer's bookings.
+  /// Always visible at the top of My Requests (every filter tab), so the
+  /// window exists even when a claim arrives while another tab is selected.
   Widget _buildDamageClaims() {
-    if (_damageClaims.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          '${trLang(widget.lang, 'Damage Claims', 'क्षति दावे', 'नुकसानी दावे')} (${_damageClaims.length})',
-          style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.bold, color: const Color(0xFF334155)),
+        Row(
+          children: [
+            const Icon(Icons.report_gmailerrorred_rounded, size: 15, color: Color(0xFFB91C1C)),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                '${trLang(widget.lang, 'Damage Claims', 'क्षति दावे', 'नुकसानी दावे')} (${_damageClaims.length})',
+                style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.bold, color: const Color(0xFF334155)),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 6),
-        ..._damageClaims.map(_buildDamageClaimCard),
-        const SizedBox(height: 12),
+        if (_damageClaims.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(
+              trLang(widget.lang, 'No damage claims filed against your bookings.',
+                  'आपकी बुकिंग पर कोई क्षति दावा दर्ज नहीं है।', 'तुमच्या बुकिंगवर कोणतीही नुकसानी दावा नोंदलेला नाही.'),
+              style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF94A3B8)),
+            ),
+          )
+        else ...[
+          ..._damageClaims.map(_buildDamageClaimCard),
+          const SizedBox(height: 12),
+        ],
       ],
     );
   }
@@ -1590,7 +1620,7 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
     final status = strOf(b, ['status'], 'pending');
     final norm = status.toLowerCase().replaceAll(' ', '_');
     final isClosed = _kReqStatusMap['closed']!.contains(norm);
-    final isCountered = _kReqStatusMap['countered']!.contains(norm);
+    final isCountered = _kCounteredStatuses.contains(norm);
     final isPending = _kReqStatusMap['pending']!.contains(norm);
     final isCompleted = _kReqStatusMap['completed']!.contains(norm);
     final id = strOf(b, ['id', '_id']);
@@ -1785,7 +1815,22 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
       );
       if (mounted) await _load();
     } on ApiException catch (e) {
-      if (mounted) farmerToast(context, e.message, Colors.red.shade700);
+      if (!mounted) rethrow;
+      if (e.code == 'CHAT_LOCKED') {
+        // Confirmed booking whose contract isn't e-signed yet — offer the
+        // farmer-side unlock steps (e-sign + retry) instead of a dead end.
+        await showEquipmentChatLockedSheet(
+          context,
+          lang: widget.lang,
+          bookingId: id,
+          isOwner: false,
+          accent: _accent,
+          onRetry: () => _openBookingChat(b),
+          onChanged: _load,
+        );
+      } else {
+        farmerToast(context, e.message, Colors.red.shade700);
+      }
     } finally {
       if (mounted) setState(() => _bookingBusyId = null);
     }
@@ -1805,6 +1850,10 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
         );
       }
       await _load();
+      // The chat window is expected right after accepting — open it (falls
+      // back to the negotiation room if the booking room is still gated on
+      // contract e-sign, with the unlock sheet if both refuse).
+      if (mounted) await _openBookingChat(b);
     } on ApiException catch (e) {
       if (mounted) farmerToast(context, e.message, Colors.red.shade700);
     } finally {
@@ -1859,22 +1908,28 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
     setState(() => _bookingBusyId = id);
     try {
       final isLocal = _localEquipmentBookings.any((e) => e['id'] == id);
-      final ok = isLocal || await ApiService.cancelEquipmentBooking(id);
-      if (ok) {
-        setState(() => b['status'] = 'cancelled');
+      if (isLocal) {
         _localEquipmentBookings.removeWhere((e) => e['id'] == id);
+        setState(() => b['status'] = 'cancelled');
         if (mounted) {
           farmerToast(context, trLang(widget.lang, 'Booking cancelled', 'बुकिंग रद्द हुई', 'बुकिंग रद्द झाली'),
               const Color(0xFFB91C1C));
         }
         await _load();
-      } else if (mounted) {
-        farmerToast(
-          context,
-          trLang(widget.lang, 'Could not cancel — please try again.', 'रद्द नहीं हो सका — पुनः प्रयास करें।', 'रद्द होऊ शकले नाही — पुन्हा प्रयत्न करा.'),
-          Colors.red.shade700,
-        );
+        return;
       }
+      // Server contract: POST /bookings/{id}/cancel (reason optional). Throws
+      // ApiException with the server's verbatim reason when the booking
+      // state refuses cancellation — no more silent "please try again".
+      await ApiService.cancelEquipmentBooking(id);
+      setState(() => b['status'] = 'cancelled');
+      if (mounted) {
+        farmerToast(context, trLang(widget.lang, 'Booking cancelled', 'बुकिंग रद्द हुई', 'बुकिंग रद्द झाली'),
+            const Color(0xFFB91C1C));
+      }
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) farmerToast(context, e.message, Colors.red.shade700);
     } finally {
       if (mounted) setState(() => _bookingBusyId = null);
     }
@@ -2003,22 +2058,28 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
                   ? null
                   : () async {
                       setDlg(() => saving = true);
-                      final ok = await ApiService.submitRating(
-                        bookingKind: 'equipment',
-                        bookingId: id,
-                        stars: stars,
-                        comment: commentCtrl.text.trim(),
-                        targetRole: null,
-                      );
-                      if (ctx.mounted) Navigator.pop(ctx);
-                      if (mounted) {
-                        farmerToast(
-                          context,
-                          ok
-                              ? trLang(widget.lang, 'Thanks! Your rating was recorded.', 'धन्यवाद! रेटिंग दर्ज हुई।', 'धन्यवाद! रेटिंग नोंदवली.')
-                              : trLang(widget.lang, 'Could not submit rating.', 'रेटिंग दर्ज नहीं हुई।', 'रेटिंग नोंदवता आली नाही.'),
-                          ok ? _accent : Colors.red.shade700,
+                      try {
+                        // Server contract: POST /v1/ratings (RatingIn) → 201;
+                        // the server 404s/refuses unknown or unratable
+                        // bookings — surface that verbatim message.
+                        await ApiService.submitRating(
+                          bookingKind: 'equipment',
+                          bookingId: id,
+                          stars: stars,
+                          comment: commentCtrl.text.trim(),
+                          targetRole: null,
                         );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          farmerToast(
+                            context,
+                            trLang(widget.lang, 'Thanks! Your rating was recorded.', 'धन्यवाद! रेटिंग दर्ज हुई।', 'धन्यवाद! रेटिंग नोंदवली.'),
+                            _accent,
+                          );
+                        }
+                      } on ApiException catch (e) {
+                        setDlg(() => saving = false);
+                        if (mounted) farmerToast(context, e.message, Colors.red.shade700);
                       }
                     },
               child: Text(trLang(widget.lang, 'Submit Rating', 'रेटिंग सबमिट करें', 'रेटिंग सबमिट करा')),

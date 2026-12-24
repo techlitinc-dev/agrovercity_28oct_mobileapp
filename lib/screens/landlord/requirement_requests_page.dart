@@ -10,6 +10,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
+import '../../utils/land_decisions.dart';
 import '../farmer/farmer_page_common.dart';
 import '../chat/chat_thread_page.dart';
 
@@ -24,12 +25,15 @@ class RequirementRequestsPage extends StatefulWidget {
 class _RequirementRequestsPageState extends State<RequirementRequestsPage> {
   static const Color _accent = Color(0xFF00897B);
 
-  int _tab = 0;
+  Map<String, String> _decisions = {};
   bool _loading = true;
-  List<Map<String, dynamic>> _requests = [];
   List<Map<String, dynamic>> _requirements = [];
   String? _busyId;
   final Set<String> _respondedIds = {};
+  // requirementId → the landlord's own response record (carries chatRoomId),
+  // loaded from GET /v1/land/requirements/responded so the responded state
+  // and the pre-lease chat survive reloads.
+  final Map<String, Map<String, dynamic>> _respondedByReq = {};
 
   @override
   void initState() {
@@ -40,310 +44,24 @@ class _RequirementRequestsPageState extends State<RequirementRequestsPage> {
   Future<void> _load() async {
     setState(() => _loading = true);
     final results = await Future.wait([
-      ApiService.getIncomingLeaseRequests(),
       ApiService.getLandRequirementsBoard(),
+      ApiService.getMyRequirementResponses(),
+      LandDecisions.load(),
     ]);
     if (!mounted) return;
+    final responded = <String, Map<String, dynamic>>{};
+    for (final r in results[1] as List) {
+      final rid = strOf(r, ['requirementId', 'requirement_id']);
+      if (rid.isNotEmpty) responded[rid] = r;
+    }
     setState(() {
-      _requests = results[0];
-      _requirements = results[1];
+      _requirements = results[0] as List<Map<String, dynamic>>;
+      _decisions = results[2] as Map<String, String>;
+      _respondedByReq
+        ..clear()
+        ..addAll(responded);
       _loading = false;
     });
-  }
-
-  Future<void> _run(String id, Future<void> Function() action, String okMsg) async {
-    setState(() => _busyId = id);
-    try {
-      await action();
-      if (mounted) farmerToast(context, okMsg, const Color(0xFF059669));
-      await _load();
-    } on ApiException catch (e) {
-      if (mounted) farmerToast(context, e.message, Colors.red.shade700);
-    } finally {
-      if (mounted) setState(() => _busyId = null);
-    }
-  }
-
-  /// Accept Contact (direct-connect): terms + optional MPIN → contact unlock,
-  /// both contacts revealed and a 1:1 chat room created. Does NOT finalize a
-  /// lease (the legacy /accept endpoint stays server-side for old clients).
-  void _showAcceptContactDialog(Map<String, dynamic> r) {
-    final id = strOf(r, ['id', 'requestId', '_id']);
-    final mpinCtrl = TextEditingController();
-    bool busy = false;
-    bool terms = false;
-    String? error;
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text(
-            trLang(widget.lang, 'Accept Contact Request', 'संपर्क अनुरोध स्वीकारें', 'संपर्क विनंती मान्य करा'),
-            style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w800),
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  trLang(
-                    widget.lang,
-                    'Sharing contact details lets the farmer call, WhatsApp and chat with you. Agrovercity only connects both parties — inspection, final rent, agreement and payment happen directly between you and the farmer.',
-                    'संपर्क विवरण साझा करने से किसान आपको कॉल, WhatsApp और चैट कर सकता है। Agrovercity केवल दोनों पक्षों को जोड़ता है — निरीक्षण, अंतिम किराया, समझौता और भुगतान सीधे आपके और किसान के बीच होता है।',
-                    'संपर्क तपशील शेअर केल्याने शेतकरी तुम्हाला कॉल, WhatsApp व चॅट करू शकतो. Agrovercity फक्त दोन्ही पक्षांना जोडतो — तपासणी, अंतिम भाडे, करार व पेमेंट थेट तुमच्या व शेतकऱ्यामध्ये होते.',
-                  ),
-                  style: GoogleFonts.inter(fontSize: 9.5, color: const Color(0xFF64748B), height: 1.35),
-                ),
-                CheckboxListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  value: terms,
-                  onChanged: (v) => setDlg(() => terms = v ?? false),
-                  title: Text(
-                    trLang(widget.lang, 'I accept the direct-connect terms', 'मैं डायरेक्ट-कनेक्ट शर्तें स्वीकारता/स्वीकारती हूं', 'मी डायरेक्ट-कनेक्ट अटी मान्य करतो/करते'),
-                    style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.w600, color: const Color(0xFF334155)),
-                  ),
-                ),
-                TextField(
-                  controller: mpinCtrl,
-                  obscureText: true,
-                  keyboardType: TextInputType.number,
-                  maxLength: 4,
-                  decoration: farmerInputDeco(
-                    trLang(widget.lang, 'MPIN (if set on your account)', 'MPIN (यदि आपके खाते पर सेट है)', 'MPIN (तुमच्या खात्यावर असल्यास)'),
-                    icon: Icons.pin_outlined,
-                  ),
-                ),
-                if (error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      error!,
-                      style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFFE11D48), fontWeight: FontWeight.w600),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(trLang(widget.lang, 'Cancel', 'रद्द', 'रद्द करा')),
-            ),
-            ElevatedButton(
-              onPressed: busy
-                  ? null
-                  : () async {
-                      if (!terms) {
-                        setDlg(() => error = trLang(widget.lang,
-                            'Accept the direct-connect terms to share contact details.', 'संपर्क विवरण साझा करने के लिए डायरेक्ट-कनेक्ट शर्तें स्वीकारें।', 'संपर्क तपशील शेअर करण्यासाठी डायरेक्ट-कनेक्ट अटी मान्य करा.'));
-                        return;
-                      }
-                      setDlg(() => busy = true);
-                      try {
-                        final body = await ApiService.acceptLeaseContact(
-                          id,
-                          termsAccepted: true,
-                          mpin: mpinCtrl.text.trim().isEmpty ? null : mpinCtrl.text.trim(),
-                        );
-                        if (!ctx.mounted || !mounted) return;
-                        Navigator.pop(ctx);
-                        farmerToast(
-                          context,
-                          trLang(widget.lang, 'Contact shared — chat opened with the farmer.', 'संपर्क साझा हुआ — किसान के साथ चैट खुली।', 'संपर्क शेअर झाला — शेतकऱ्यासोबत चॅट उघडली.'),
-                          const Color(0xFF059669),
-                        );
-                        _openChat(
-                          strOf(body, ['chatRoomId']),
-                          strOf(r, ['farmerName', 'farmer', 'requesterName'],
-                              trLang(widget.lang, 'Farmer', 'किसान', 'शेतकरी')),
-                        );
-                        await _load();
-                      } on ApiException catch (e) {
-                        setDlg(() {
-                          busy = false;
-                          error = e.message;
-                        });
-                      }
-                    },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF059669),
-                foregroundColor: Colors.white,
-                textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-              child: Text(trLang(widget.lang, 'Share Contact', 'संपर्क साझा करें', 'संपर्क शेअर करा')),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _showCounterDialog(Map<String, dynamic> r) {
-    final id = strOf(r, ['id', 'requestId', '_id']);
-    final rentCtrl = TextEditingController();
-    final noteCtrl = TextEditingController();
-    final monthsCtrl = TextEditingController();
-    bool busy = false;
-    String? error;
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text(
-            trLang(widget.lang, 'Counter Offer', 'काउंटर ऑफ़र', 'काउंटर ऑफर'),
-            style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w800),
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                controller: rentCtrl,
-                keyboardType: TextInputType.number,
-                decoration: farmerInputDeco(trLang(widget.lang, 'Counter rent (₹/acre/yr) *', 'काउंटर किराया (₹/एकड़/वर्ष) *', 'काउंटर भाडे (₹/एकर/वर्ष) *')),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: monthsCtrl,
-                keyboardType: TextInputType.number,
-                decoration: farmerInputDeco(trLang(widget.lang, 'Duration (months)', 'अवधि (महीने)', 'कालावधी (महिने)')),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: noteCtrl,
-                minLines: 2,
-                maxLines: 3,
-                decoration: farmerInputDeco(trLang(widget.lang, 'Note to the farmer', 'किसान के लिए टिप्पणी', 'शेतकऱ्यासाठी टीप')),
-              ),
-            ],
-          ),
-          actions: [
-            if (error != null)
-              Flexible(
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 8, top: 6),
-                  child: Text(
-                    error!,
-                    style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFFE11D48), fontWeight: FontWeight.w600),
-                  ),
-                ),
-              ),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(trLang(widget.lang, 'Cancel', 'रद्द', 'रद्द करा')),
-            ),
-            ElevatedButton(
-              onPressed: busy
-                  ? null
-                  : () async {
-                      final rent = double.tryParse(rentCtrl.text.trim());
-                      if (rent == null || rent <= 0) {
-                        setDlg(() => error = trLang(
-                            widget.lang, 'Enter a valid counter rent.', 'सही काउंटर किराया दर्ज करें।', 'योग्य काउंटर भाडे टाका.'));
-                        return;
-                      }
-                      setDlg(() => busy = true);
-                      try {
-                        await ApiService.counterLeaseRequest(
-                          id,
-                          counterRentRupees: rent,
-                          note: noteCtrl.text.trim(),
-                          durationMonths: int.tryParse(monthsCtrl.text.trim()),
-                        );
-                        if (!ctx.mounted) return;
-                        Navigator.pop(ctx);
-                        _run(id, () async {}, trLang(widget.lang, 'Counter offer sent.', 'काउंटर ऑफ़र भेजा गया।', 'काउंटर ऑफर पाठवला.'));
-                      } on ApiException catch (e) {
-                        setDlg(() {
-                          busy = false;
-                          error = e.message;
-                        });
-                      }
-                    },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _accent,
-                foregroundColor: Colors.white,
-                textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-              child: Text(trLang(widget.lang, 'Send Counter', 'काउंटर भेजें', 'काउंटर पाठवा')),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _showRejectDialog(Map<String, dynamic> r) {
-    final id = strOf(r, ['id', 'requestId', '_id']);
-    final reasonCtrl = TextEditingController();
-    bool busy = false;
-    String? error;
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text(
-            trLang(widget.lang, 'Reject Request', 'अनुरोध अस्वीकृत करें', 'विनंती नाकारा'),
-            style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w800),
-          ),
-          content: TextField(
-            controller: reasonCtrl,
-            minLines: 2,
-            maxLines: 3,
-            decoration: farmerInputDeco(trLang(widget.lang, 'Reason (optional)', 'कारण (वैकल्पिक)', 'कारण (ऐच्छिक)')),
-          ),
-          actions: [
-            if (error != null)
-              Flexible(
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 8, top: 6),
-                  child: Text(
-                    error!,
-                    style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFFE11D48), fontWeight: FontWeight.w600),
-                  ),
-                ),
-              ),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(trLang(widget.lang, 'Cancel', 'रद्द', 'रद्द करा')),
-            ),
-            ElevatedButton(
-              onPressed: busy
-                  ? null
-                  : () async {
-                      setDlg(() => busy = true);
-                      try {
-                        await ApiService.rejectLeaseRequest(id, reason: reasonCtrl.text.trim());
-                        if (!ctx.mounted) return;
-                        Navigator.pop(ctx);
-                        _run(id, () async {}, trLang(widget.lang, 'Request rejected.', 'अनुरोध अस्वीकृत।', 'विनंती नाकारली.'));
-                      } on ApiException catch (e) {
-                        setDlg(() {
-                          busy = false;
-                          error = e.message;
-                        });
-                      }
-                    },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFE11D48),
-                foregroundColor: Colors.white,
-                textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-              child: Text(trLang(widget.lang, 'Reject', 'अस्वीकृत', 'नाकारा')),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   void _openChat(String roomId, String title) {
@@ -450,6 +168,9 @@ class _RequirementRequestsPageState extends State<RequirementRequestsPage> {
                         if (!ctx.mounted || !mounted) return;
                         Navigator.pop(ctx);
                         setState(() => _respondedIds.add(id));
+                        // Keep the created room so the card's Chat button works
+                        // even before the responded-list reload lands.
+                        _respondedByReq[id] = body;
                         farmerToast(
                           context,
                           trLang(widget.lang, 'Response sent.', 'उत्तर भेजा गया।', 'उत्तर पाठवले.'),
@@ -495,191 +216,124 @@ class _RequirementRequestsPageState extends State<RequirementRequestsPage> {
       title: trLang(widget.lang, 'Requirement Requests', 'आवश्यकता अनुरोध', 'मागणी विनंत्या'),
       subtitle: trLang(
         widget.lang,
-        'Incoming lease requests & farmer land requirements',
-        'आने वाले लीज़ अनुरोध और किसानों की भूमि आवश्यकताएं',
-        'येणाऱ्या लीज विनंत्या व शेतकऱ्यांच्या जमीन मागण्या',
+        'Farmer land requirements — respond, chat, accept or decline',
+        'किसानों की भूमि आवश्यकताएं — उत्तर दें, चैट करें, स्वीकारें या अस्वीकारें',
+        'शेतकऱ्यांच्या जमीन मागण्या — उत्तर द्या, चॅट करा, मान्य करा किंवा नाकारा',
       ),
       icon: Icons.inbox_rounded,
       iconColor: _accent,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          farmerTabPills(
-            tabs: [
-              '${trLang(widget.lang, 'Lease Requests', 'लीज़ अनुरोध', 'लीज विनंत्या')} (${_requests.length})',
-              '${trLang(widget.lang, 'Farmer Requirements', 'किसान आवश्यकताएं', 'शेतकरी मागण्या')} (${_requirements.length})',
-            ],
-            selected: _tab,
-            color: _accent,
-            onTap: (i) => setState(() => _tab = i),
-          ),
           const SizedBox(height: 10),
-          if (_loading)
+          if (_loading) ...[
             Padding(
               padding: const EdgeInsets.all(30),
               child: Center(
                 child: Text(trLang(widget.lang, 'Loading…', 'लोड हो रहा है…', 'लोड होत आहे…'),
                     style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: const Color(0xFF94A3B8))),
               ),
-            )
-          else if (_tab == 0) ...[
-            if (_requests.isEmpty)
-              farmerEmptyState(
-                Icons.inbox_outlined,
-                trLang(widget.lang, 'No lease requests yet', 'अभी कोई लीज़ अनुरोध नहीं', 'अजून लीज विनंत्या नाहीत'),
-                trLang(
-                  widget.lang,
-                  'When a farmer sends interest on your listing, the request appears here.',
-                  'जब कोई किसान आपकी लिस्टिंग पर रुचि भेजेगा, अनुरोध यहां दिखेगा।',
-                  'जेव्हा शेतकरी तुमच्या लिस्टिंगवर रस दाखवेल, विनंती येथे दिसेल.',
-                ),
-                _accent,
-              )
-            else
-              ..._requests.map(_requestCard),
+            ),
+          ] else if (_requirements.isEmpty) ...[
+            farmerEmptyState(
+              Icons.search_off_rounded,
+              trLang(widget.lang, 'No farmer requirements right now', 'अभी कोई किसान आवश्यकता नहीं', 'सध्या शेतकरी मागण्या नाहीत'),
+              trLang(
+                widget.lang,
+                'Farmers looking for land post requirements here — respond to lease your plot.',
+                'ज़मीन ढूंढ रहे किसान यहां आवश्यकता पोस्ट करते हैं — अपनी ज़मीन लीज़ पर देने हेतु उत्तर दें।',
+                'जमीन शोधणारे शेतकरी येथे मागण्या पोस्ट करतात — तुमची जमीन लीजवर देण्यासाठी उत्तर द्या.',
+              ),
+              _accent,
+            ),
           ] else ...[
-            if (_requirements.isEmpty)
-              farmerEmptyState(
-                Icons.search_off_rounded,
-                trLang(widget.lang, 'No farmer requirements right now', 'अभी कोई किसान आवश्यकता नहीं', 'सध्या शेतकरी मागण्या नाहीत'),
-                trLang(
-                  widget.lang,
-                  'Farmers looking for land post requirements here — respond to lease your plot.',
-                  'ज़मीन ढूंढ रहे किसान यहां आवश्यकता पोस्ट करते हैं — अपनी ज़मीन लीज़ पर देने हेतु उत्तर दें।',
-                  'जमीन शोधणारे शेतकरी येथे मागण्या पोस्ट करतात — तुमची जमीन लीजवर देण्यासाठी उत्तर द्या.',
-                ),
-                _accent,
-              )
-            else
-              ..._requirements.map(_requirementCard),
+            ..._requirements.map(_requirementCard),
           ],
         ],
       ),
     );
   }
 
-  Widget _requestCard(Map<String, dynamic> r) {
-    final id = strOf(r, ['id', 'requestId', '_id']);
-    final status = strOf(r, ['status'], 'pending');
-    final busy = _busyId == id;
-    final offered = r['offeredRentRupees'];
-    return farmerCard(
-      borderColor: const Color(0xFFB2DFDB),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              farmerStatusChip(status.toUpperCase(), status == 'accepted' ? const Color(0xFF059669) : _accent),
-              const Spacer(),
-              Text(
-                '#$id',
-                style: GoogleFonts.inter(fontSize: 9, color: const Color(0xFF94A3B8)),
-              ),
-            ],
+  /// Device-local Accept / Decline for this requirement — the landlord's
+  /// side of the connection decision after chatting. No server endpoint
+  /// exists (gapmodule0): the choice shows as a chip and stays on this
+  /// device until the backend grows requirement accept/decline routes.
+  Widget _decisionBlock(Map<String, dynamic> r) {
+    final key = LandDecisions.requirementKey(r);
+    final decision = _decisions[key];
+    final farmer = strOf(r, ['farmerName', 'name'],
+        trLang(widget.lang, 'Farmer', 'किसान', 'शेतकरी'));
+    final roomId = strOf(
+        _respondedByReq[strOf(r, ['id', 'requirementId', '_id'])] ??
+            const <String, dynamic>{},
+        ['chatRoomId']);
+    Future<void> decide(String v) async {
+      await LandDecisions.decide(key, v);
+      if (!mounted) return;
+      setState(() => _decisions[key] = v);
+      farmerToast(
+        context,
+        v == 'accepted'
+            ? trLang(widget.lang, 'Accepted — agreed on this device.',
+                'स्वीकारा — इस डिवाइस पर तय हुआ।', 'मान्य — या डिवाइसवर ठरले.')
+            : trLang(widget.lang, 'Declined — recorded on this device.',
+                'अस्वीकारा — इस डिवाइस पर दर्ज हुआ।', 'नाकारले — या डिवाइसवर नोंदवले.'),
+        v == 'accepted' ? const Color(0xFF059669) : Colors.red.shade600,
+      );
+    }
+
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        if (decision == null) ...[
+          ElevatedButton.icon(
+            onPressed: () => decide('accepted'),
+            icon: const Icon(Icons.handshake_rounded, size: 14),
+            label: Text(trLang(widget.lang, 'Accept & Connect', 'स्वीकारें और जुड़ें', 'मान्य करा व जुळा')),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF059669),
+              foregroundColor: Colors.white,
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
           ),
-          const SizedBox(height: 6),
-          Text(
-            [
-              strOf(r, ['farmerName', 'farmer', 'requesterName']),
-              if (strOf(r, ['intendedCrop']).isNotEmpty)
-                '${trLang(widget.lang, 'crop', 'फसल', 'पीक')}: ${strOf(r, ['intendedCrop'])}',
-              if (r['durationMonths'] is num)
-                '${r['durationMonths']} ${trLang(widget.lang, 'months', 'महीने', 'महिने')}',
-            ].where((e) => e.isNotEmpty).join(' · '),
-            style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
+          OutlinedButton.icon(
+            onPressed: () => decide('declined'),
+            icon: const Icon(Icons.close_rounded, size: 14),
+            label: Text(trLang(widget.lang, 'Decline', 'अस्वीकार', 'नाकारा')),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.red.shade600,
+              side: BorderSide(color: Colors.red.withValues(alpha: 0.4)),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
           ),
-          if (strOf(r, ['message']).isNotEmpty) ...[
-            const SizedBox(height: 3),
-            Text(
-              '“${strOf(r, ['message'])}”',
-              style: GoogleFonts.inter(fontSize: 10.5, fontStyle: FontStyle.italic, color: const Color(0xFF475569), height: 1.35),
-            ),
-          ],
-          if (offered is num) ...[
-            const SizedBox(height: 3),
-            Text(
-              '${trLang(widget.lang, 'Offered rent', 'प्रस्तावित किराया', 'प्रस्तावित भाडे')}: ₹${offered.round()} ${trLang(widget.lang, 'per acre/year', 'प्रति एकड़/वर्ष', 'प्रति एकर/वर्ष')}',
-              style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.w700, color: const Color(0xFF047857)),
-            ),
-          ],
-          if (strOf(r, ['chatRoomId']).isNotEmpty) ...[
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: busy
-                    ? null
-                    : () => _openChat(
-                          strOf(r, ['chatRoomId']),
-                          strOf(r, ['farmerName', 'farmer', 'requesterName'],
-                              trLang(widget.lang, 'Farmer', 'किसान', 'शेतकरी')),
-                        ),
-                icon: const Icon(Icons.chat_bubble_outline_rounded, size: 14),
-                label: Text(trLang(widget.lang, 'Chat with Farmer', 'किसान से चैट', 'शेतकऱ्याशी चॅट')),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _accent,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 9),
-                  textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
+        ] else ...[
+          farmerStatusChip(
+            decision == 'accepted'
+                ? trLang(widget.lang, 'ACCEPTED', 'स्वीकृत', 'मान्य')
+                : trLang(widget.lang, 'DECLINED', 'अस्वीकृत', 'नाकारले'),
+            decision == 'accepted' ? const Color(0xFF059669) : Colors.red.shade600,
+          ),
+          if (roomId.isNotEmpty)
+            OutlinedButton.icon(
+              onPressed: () => _openChat(roomId, farmer),
+              icon: const Icon(Icons.chat_bubble_outline_rounded, size: 13),
+              label: Text(trLang(widget.lang, 'Chat', 'चैट', 'चॅट')),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: _accent,
+                side: BorderSide(color: _accent.withValues(alpha: 0.45)),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                textStyle: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.bold),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
               ),
             ),
-          ],
-          if (status == 'pending' || status == 'countered') ...[
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: busy ? null : () => _showAcceptContactDialog(r),
-                    icon: const Icon(Icons.contact_phone_rounded, size: 14),
-                    label: Text(trLang(widget.lang, 'Accept Contact', 'संपर्क स्वीकारें', 'संपर्क मान्य')),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF059669),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      textStyle: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.bold),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: busy ? null : () => _showCounterDialog(r),
-                    icon: const Icon(Icons.swap_horiz_rounded, size: 13),
-                    label: Text(trLang(widget.lang, 'Counter', 'काउंटर', 'काउंटर')),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: _accent,
-                      side: const BorderSide(color: Color(0xFFB2DFDB)),
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      textStyle: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.bold),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: busy ? null : () => _showRejectDialog(r),
-                    icon: const Icon(Icons.close_rounded, size: 13),
-                    label: Text(trLang(widget.lang, 'Reject', 'अस्वीकृत', 'नाकारा')),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFFE11D48),
-                      side: const BorderSide(color: Color(0xFFFECACA)),
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      textStyle: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.bold),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
         ],
-      ),
+      ],
     );
   }
 
@@ -720,26 +374,55 @@ class _RequirementRequestsPageState extends State<RequirementRequestsPage> {
             ),
           ],
           const SizedBox(height: 8),
-          if (_respondedIds.contains(strOf(r, ['id', 'requirementId', '_id'])))
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 9),
-              decoration: BoxDecoration(
-                color: const Color(0xFFECFDF5),
-                border: Border.all(color: const Color(0xFFA7F3D0)),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(Icons.check_circle_rounded, size: 14, color: Color(0xFF059669)),
-                  const SizedBox(width: 6),
-                  Text(
-                    trLang(widget.lang, 'Responded — the farmer can chat with you.', 'उत्तर दिया गया — किसान आपसे चैट कर सकता है।', 'उत्तर दिले — शेतकरी तुमच्याशी चॅट करू शकतो.'),
-                    style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.bold, color: const Color(0xFF059669)),
+          if (_respondedIds.contains(strOf(r, ['id', 'requirementId', '_id'])) ||
+                  _respondedByReq.containsKey(strOf(r, ['id', 'requirementId', '_id']))
+              )
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(vertical: 9),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFECFDF5),
+                    border: Border.all(color: const Color(0xFFA7F3D0)),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.check_circle_rounded, size: 14, color: Color(0xFF059669)),
+                      const SizedBox(width: 6),
+                      Text(
+                        trLang(widget.lang, 'Responded — the farmer can chat with you.', 'उत्तर दिया गया — किसान आपसे चैट कर सकता है।', 'उत्तर दिले — शेतकरी तुमच्याशी चॅट करू शकतो.'),
+                        style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.bold, color: const Color(0xFF059669)),
+                      ),
+                    ],
+                  ),
+                ),
+                // The respond call created the 1:1 room server-side — reopen
+                // it any time, no lease needed (pre-lease negotiation).
+                if (strOf(_respondedByReq[strOf(r, ['id', 'requirementId', '_id'])] ?? const <String, dynamic>{}, ['chatRoomId']).isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () => _openChat(
+                        strOf(_respondedByReq[strOf(r, ['id', 'requirementId', '_id'])] ?? const <String, dynamic>{}, ['chatRoomId']),
+                        strOf(r, ['farmerName', 'name'], trLang(widget.lang, 'Farmer', 'किसान', 'शेतकरी')),
+                      ),
+                      icon: const Icon(Icons.chat_bubble_outline_rounded, size: 14),
+                      label: Text(trLang(widget.lang, 'Chat with Farmer', 'किसान से चैट', 'शेतकऱ्याशी चॅट')),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: _accent,
+                        side: BorderSide(color: _accent.withValues(alpha: 0.45)),
+                        padding: const EdgeInsets.symmetric(vertical: 9),
+                        textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
                   ),
                 ],
-              ),
+              ],
             )
           else
           SizedBox(
@@ -759,6 +442,8 @@ class _RequirementRequestsPageState extends State<RequirementRequestsPage> {
               ),
             ),
           ),
+          const SizedBox(height: 8),
+          _decisionBlock(r),
         ],
       ),
     );

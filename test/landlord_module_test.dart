@@ -56,6 +56,7 @@ void main() {
     List<Map<String, dynamic>>? listings,
     List<Map<String, dynamic>>? requests,
     List<Map<String, dynamic>>? requirements,
+    List<Map<String, dynamic>>? responded,
     Map<String, dynamic>? leads,
     Future<http.Response?> Function(http.Request request)? intercept,
   }) {
@@ -98,6 +99,8 @@ void main() {
           return jsonRes({'data': requests ?? const []});
         case '/v1/land/requirements/browse':
           return jsonRes({'data': requirements ?? const []});
+        case '/v1/land/requirements/responded':
+          return jsonRes({'data': responded ?? const []});
         case '/v1/land/leads':
           return jsonRes(leads ??
               {
@@ -307,15 +310,6 @@ void main() {
   });
 
   group('Requirement Requests', () {
-    const request = {
-      'id': 'req1',
-      'farmerName': 'Ravi Kisan',
-      'intendedCrop': 'Onion',
-      'durationMonths': 24,
-      'message': 'Need irrigated plot near Dindori',
-      'offeredRentRupees': 40000,
-      'status': 'pending',
-    };
     const requirement = {
       'id': 'rqm1',
       'areaAcres': 2.5,
@@ -324,43 +318,6 @@ void main() {
       'budgetRupees': 50000,
       'notes': 'Wanted before January',
     };
-
-    testWidgets('lease request card renders; Counter posts the offer', (tester) async {
-      final log = <String>[];
-      Map<String, dynamic>? counterBody;
-      final client = landlordMock(
-        requests: const [request],
-        intercept: (request) async {
-          log.add('${request.method} ${request.url.path}');
-          if (request.url.path.endsWith('/counter')) {
-            counterBody = jsonDecode(request.body) as Map<String, dynamic>;
-            return jsonRes({'ok': true});
-          }
-          return null;
-        },
-      );
-      await pumpPage(tester, const RequirementRequestsPage(lang: 'en'), client, () async {
-        expect(find.text('Lease Requests (1)'), findsOneWidget);
-        expect(find.textContaining('Need irrigated plot near Dindori'), findsOneWidget);
-        expect(find.textContaining('Offered rent: ₹40000'), findsOneWidget);
-        expect(find.text('Accept Contact'), findsOneWidget);
-
-        await tester.tap(find.text('Counter'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
-        await tester.enterText(
-            find.byWidgetPredicate((w) =>
-                w is TextField &&
-                (w.decoration?.labelText ?? '').startsWith('Counter rent')),
-            '45000');
-        await tester.tap(find.text('Send Counter'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 500));
-        expect(log, contains('POST /v1/land/lease-requests/req1/counter'));
-        expect(counterBody!['counterRentRupees'], 45000);
-        await tester.pump(const Duration(seconds: 5));
-      });
-    });
 
     testWidgets('requirements board responds with a message', (tester) async {
       final log = <String>[];
@@ -381,9 +338,6 @@ void main() {
         },
       );
       await pumpPage(tester, const RequirementRequestsPage(lang: 'en'), client, () async {
-        await tester.tap(find.text('Farmer Requirements (1)'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
         expect(find.textContaining('2.5 acres wanted'), findsOneWidget);
 
         await tester.tap(find.text('Respond'));
@@ -410,6 +364,56 @@ void main() {
         await tester.pump(const Duration(milliseconds: 500));
         // responded card shows the confirmed state
         expect(find.textContaining('Responded'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 5));
+      });
+    });
+
+    testWidgets('Accept & Connect / Decline decision on a requirement card (device-local, persists)',
+        (tester) async {
+      final client = landlordMock(requirements: const [requirement]);
+      await pumpPage(tester, const RequirementRequestsPage(lang: 'en'), client, () async {
+        expect(find.textContaining('2.5 acres wanted'), findsOneWidget);
+        expect(find.widgetWithText(ElevatedButton, 'Accept & Connect'), findsOneWidget);
+        expect(find.widgetWithText(OutlinedButton, 'Decline'), findsOneWidget);
+
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Accept & Connect'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('ACCEPTED'), findsOneWidget);
+
+        final prefs = await SharedPreferences.getInstance();
+        final decisions = jsonDecode(prefs.getString('land_decisions')!) as Map;
+        expect(decisions['req_rqm1'], 'accepted');
+
+        // Switch the decision to Declined.
+        // (chip state only — no second button after deciding)
+        await tester.pump(const Duration(seconds: 5));
+      });
+    });
+
+    testWidgets('previously-responded requirement (responded list) stays marked with a pre-lease Chat button',
+        (tester) async {
+      final client = landlordMock(
+        requirements: const [requirement],
+        responded: const [
+          {
+            'id': 'resp1',
+            'requirementId': 'rqm1',
+            'farmerName': 'Ravi Kisan',
+            'message': '3 acres available from January.',
+            'chatRoomId': 'room-rqm1',
+          }
+        ],
+      );
+      await pumpPage(tester, const RequirementRequestsPage(lang: 'en'), client, () async {
+        // Reloaded state: Respond is NOT offered again…
+        expect(find.text('Respond'), findsNothing);
+        expect(find.textContaining('Responded'), findsOneWidget);
+        // …and the respond-created room opens the farmer chat pre-lease.
+        await tester.tap(find.text('Chat with Farmer'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.byType(ChatThreadPage), findsOneWidget);
         await tester.pump(const Duration(seconds: 5));
       });
     });
@@ -465,66 +469,50 @@ void main() {
       );
       await pumpPage(tester, const LandlordConnectionsPage(lang: 'en'), client, () async {
         expect(find.textContaining('Sunita Kisan'), findsOneWidget);
-        await tester.tap(find.text('Chat'));
+        await tester.tap(find.text('Chat').last); // lead card button (tab pill is 'Chat (1)')
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 600));
         expect(find.byType(ChatThreadPage), findsOneWidget);
         await tester.pump(const Duration(seconds: 5));
       });
     });
-  });
 
-  group('Accept Contact (direct-connect)', () {
-    const request = {
-      'id': 'req1',
-      'farmerName': 'Ravi Kisan',
-      'intendedCrop': 'Onion',
-      'durationMonths': 24,
-      'message': 'Need irrigated plot near Dindori',
-      'offeredRentRupees': 40000,
-      'status': 'pending',
-    };
-
-    testWidgets('terms + Share Contact posts accept-contact and opens the chat',
+    testWidgets('Chat tab merges conversations from leads and requirement responses (lease requests removed 2026-12-23)',
         (tester) async {
-      final log = <String>[];
-      Map<String, dynamic>? body;
       final client = landlordMock(
-        requests: const [request],
-        intercept: (request) async {
-          log.add('${request.method} ${request.url.path}');
-          if (request.url.path.endsWith('/accept-contact')) {
-            body = jsonDecode(request.body) as Map<String, dynamic>;
-            return jsonRes({
-              'id': 'req1',
-              'status': 'contacted',
-              'chatRoomId': 'room-req1',
-              'farmerContact': {'phone': '+919876501234'},
-            });
-          }
-          return null;
+        leads: const {
+          'data': [
+            {
+              'id': 'lead2', 'farmerName': 'Sunita Kisan', 'status': 'contacted',
+              'chatRoomId': 'room-lead2',
+              'listing': {'areaAcres': 2.0, 'village': 'Pimplas'},
+            }
+          ],
+          'byStatus': {'new': 0, 'contacted': 1, 'negotiating': 0, 'converted': 0, 'dropped': 0},
         },
+        responded: const [
+          {'id': 'resp1', 'requirementId': 'rqm1', 'farmerName': 'Meena Patil', 'chatRoomId': 'room-rsp1'},
+        ],
       );
-      await pumpPage(tester, const RequirementRequestsPage(lang: 'en'), client, () async {
-        expect(find.text('Accept Contact'), findsOneWidget);
-        await tester.tap(find.text('Accept Contact'));
+      await pumpPage(tester, const LandlordConnectionsPage(lang: 'en'), client, () async {
+        expect(find.text('Connections (1)'), findsOneWidget);
+        expect(find.text('Chat (2)'), findsOneWidget);
+        await tester.tap(find.text('Chat (2)'));
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
-        // terms gate: Share Contact without ticking shows the inline error
-        await tester.tap(find.text('Share Contact'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
-        expect(find.textContaining('direct-connect terms'), findsWidgets);
-        await tester.tap(find.byType(Checkbox));
-        await tester.pump();
-        await tester.tap(find.text('Share Contact'));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Sunita Kisan'), findsOneWidget);
+        expect(find.text('Meena Patil'), findsOneWidget);
+        expect(find.text('Connection lead'), findsOneWidget);
+        expect(find.text('Requirement response'), findsOneWidget);
+        expect(find.text('Lease request'), findsNothing);
+        await tester.tap(find.text('Chat').first);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 600));
-        expect(log, contains('POST /v1/land/lease-requests/req1/accept-contact'));
-        expect(body!['termsAccepted'], isTrue);
         expect(find.byType(ChatThreadPage), findsOneWidget);
         await tester.pump(const Duration(seconds: 5));
       });
     });
   });
+
+
 }

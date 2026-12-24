@@ -164,6 +164,24 @@ void main() {
           expect(find.text('Day punch'), findsOneWidget);
           expect(find.text('Entries'), findsOneWidget);
 
+          // 2026-12-23 Clients-recipe fill (the user's "perfect fill"
+          // reference): GestureDetector + AnimatedContainer — NO Material or
+          // InkWell in the switch, so the gold fill stays untouched on tap.
+          final dayPill = find.byKey(const ValueKey('punchSwitch_day'));
+          final dayDeco = (tester
+                  .widget<AnimatedContainer>(find.descendant(of: dayPill, matching: find.byType(AnimatedContainer)).first)
+                  .decoration!
+              as BoxDecoration);
+          expect(dayDeco.color, const Color(0xFFC68A00));
+          expect(
+            find.descendant(of: find.byKey(const ValueKey('punchViewSwitch')), matching: find.byType(Material)),
+            findsNothing,
+          );
+          expect(
+            find.descendant(of: find.byKey(const ValueKey('punchViewSwitch')), matching: find.byType(InkWell)),
+            findsNothing,
+          );
+
           expect(find.byKey(const ValueKey('dayRow_mcl-1')), findsOneWidget);
           expect(find.byKey(const ValueKey('dayRow_mcl-2')), findsOneWidget);
           expect(find.text('Saved'), findsOneWidget);
@@ -190,6 +208,13 @@ void main() {
           expect(find.text('Delivery Entries (1)'), findsOneWidget);
           expect(find.text('Record Delivery Entry'), findsOneWidget);
           expect(find.text('Bulk Mark Day'), findsOneWidget);
+          // Selected pill fill rides the switch (gold now on Entries).
+          final entriesPill = find.byKey(const ValueKey('punchSwitch_entries'));
+          final entriesDeco = (tester
+                  .widget<AnimatedContainer>(find.descendant(of: entriesPill, matching: find.byType(AnimatedContainer)).first)
+                  .decoration!
+              as BoxDecoration);
+          expect(entriesDeco.color, const Color(0xFFC68A00));
 
           // Back to Day punch
           await tapVis(tester, find.byKey(const ValueKey('punchSwitch_day')));

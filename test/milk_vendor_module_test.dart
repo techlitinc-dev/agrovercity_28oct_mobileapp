@@ -5,6 +5,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+// ignore: depend_on_referenced_packages
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
+// ignore: depend_on_referenced_packages
+import 'package:url_launcher_platform_interface/link.dart';
+// ignore: depend_on_referenced_packages
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
 import 'package:agrovercity_mobile/screens/milk_vendor/milk_analytics_page.dart';
 import 'package:agrovercity_mobile/screens/milk_vendor/milk_bills_page.dart';
@@ -17,6 +23,33 @@ import 'package:agrovercity_mobile/screens/milk_vendor/todays_schedule_page.dart
 
 /// Milk Vendor module pages (docs/09) against a mocked /v1/milk-vendor/*
 /// (+ /v1/milk-seller/analytics) backend.
+
+/// Captures url_launcher calls so WhatsApp-first Send bill can be asserted.
+class FakeUrlLauncher extends UrlLauncherPlatform with MockPlatformInterfaceMixin {
+  final List<String> launched = [];
+
+  @override
+  LinkDelegate? get linkDelegate => null;
+
+  @override
+  Future<bool> canLaunch(String url) async => true;
+
+  @override
+  Future<bool> launch(
+    String url, {
+    required bool useSafariVC,
+    required bool useWebView,
+    required bool enableJavaScript,
+    required bool enableDomStorage,
+    required bool universalLinksOnly,
+    required Map<String, String> headers,
+    String? webOnlyWindowName,
+  }) async {
+    launched.add(url);
+    return true;
+  }
+}
+
 void main() {
   const fakeAccess =
       'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ0ZXN0LXVzZXIiLCJ0eXBlIjoiYWNjZXNzIiwiZXhwIjo0MDAwMDAwMDAwLCJpYXQiOjE3MDAwMDAwMDB9.testsig';
@@ -614,8 +647,10 @@ void main() {
         expect(find.text('Payments (1)'), findsOneWidget);
         expect(find.text('₹20'), findsOneWidget); // paidAmountRupees fallback row
 
-        // 2026-12-22 pro geometry: inner pill radius = track 12 - padding 4 = 8,
-        // selected pill carries an accent shadow, unselected stays flat.
+        // 2026-12-23 Clients-recipe geometry (the user's "perfect fill"
+        // reference): GestureDetector + AnimatedContainer, radius 9, no
+        // shadow — and NO Material/InkWell anywhere in the switch, so the
+        // gold fill stays untouched on tap.
         final pillFinders = find.descendant(
           of: find.byKey(const ValueKey('billsTabSwitch')),
           matching: find.byType(AnimatedContainer),
@@ -623,14 +658,117 @@ void main() {
         expect(pillFinders, findsNWidgets(2));
         for (final f in pillFinders.evaluate()) {
           final deco = (f.widget as AnimatedContainer).decoration! as BoxDecoration;
-          expect((deco.borderRadius as BorderRadius).topLeft.x, 8);
+          expect((deco.borderRadius as BorderRadius).topLeft.x, 9);
+          expect(deco.boxShadow, isNull);
         }
-        final unselectedDeco =
-            (tester.widget<AnimatedContainer>(pillFinders.first).decoration!) as BoxDecoration;
-        expect(unselectedDeco.boxShadow, isNull);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('billsTabSwitch')),
+            matching: find.byType(Material),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('billsTabSwitch')),
+            matching: find.byType(InkWell),
+          ),
+          findsNothing,
+        );
+        // The selected pill carries the solid gold directly on its
+        // AnimatedContainer; the unselected pill stays transparent.
         final selectedDeco =
             (tester.widget<AnimatedContainer>(pillFinders.last).decoration!) as BoxDecoration;
-        expect(selectedDeco.boxShadow, isNotNull);
+        expect(selectedDeco.color, const Color(0xFFC68A00));
+        final unselectedDeco =
+            (tester.widget<AnimatedContainer>(pillFinders.first).decoration!) as BoxDecoration;
+        expect(unselectedDeco.color, Colors.transparent);
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('MilkBillsPage WhatsApp-first send + exact-due Record Payment (2026-12-23)', () {
+    testWidgets('Send bill on a card posts /send then opens WhatsApp on the client number',
+        (tester) async {
+      final fake = FakeUrlLauncher();
+      final orig = UrlLauncherPlatform.instance;
+      UrlLauncherPlatform.instance = fake;
+      addTearDown(() => UrlLauncherPlatform.instance = orig);
+      var sendPath = '';
+      final mock = MockClient((req) async {
+        if (req.method == 'POST' &&
+            req.url.path == '/v1/milk-seller/bills/mbill_mcl-1_2026-12/send') {
+          sendPath = req.url.path;
+          return jsonResp({'ok': true}, 200);
+        }
+        if (req.url.path == '/v1/milk-vendor/clients') return jsonResp({'data': []}, 200);
+        if (req.url.path == '/v1/milk-vendor/rates') return jsonResp({'data': []}, 200);
+        return handleMilk(req);
+      });
+      await pumpPage(tester, const MilkBillsPage(), mock: mock, act: () async {
+        await tester.tap(find.widgetWithText(OutlinedButton, 'Send bill'));
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(sendPath, '/v1/milk-seller/bills/mbill_mcl-1_2026-12/send');
+        expect(fake.launched, hasLength(1));
+        expect(fake.launched.single, startsWith('https://wa.me/919812345678?text='));
+        expect(Uri.decodeComponent(fake.launched.single), contains('Tushar Chaudhari'));
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('Record Payment picker prefills exact due (180.50-20=160.5, not 161) and blocks over-due client-side',
+        (tester) async {
+      Map<String, dynamic>? body;
+      final mock = MockClient((req) async {
+        if (req.method == 'POST' &&
+            req.url.path == '/v1/milk-seller/bills/mbill_mcl-1_2026-12/payments') {
+          body = jsonDecode(req.body) as Map<String, dynamic>;
+          return jsonResp({'ok': true}, 201);
+        }
+        if (req.url.path == '/v1/milk-vendor/clients') return jsonResp({'data': []}, 200);
+        if (req.url.path == '/v1/milk-vendor/rates') return jsonResp({'data': []}, 200);
+        if (req.url.path == '/v1/milk-seller/bills') {
+          return jsonResp({
+            'data': [
+              {
+                'id': 'mbill_mcl-1_2026-12',
+                'clientId': 'mcl-1',
+                'clientName': 'Tushar Chaudhari',
+                'month': '2026-12',
+                'status': 'sent',
+                'paidAmountRupees': 20,
+                'summary': {'totalRupees': 180.50},
+              }
+            ],
+            'total': 1,
+          }, 200);
+        }
+        return handleMilk(req);
+      });
+      await pumpPage(tester, const MilkBillsPage(), mock: mock, act: () async {
+        await tester.tap(find.byKey(const ValueKey('billsSwitch_payments')));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Record Payment'));
+        await tester.pump(const Duration(milliseconds: 400));
+        // Exact due prefill — 160.5, never rounded up to 101-style 161.
+        expect(
+          tester.widget<TextField>(find.widgetWithText(TextField, 'Amount (₹) *')).controller?.text,
+          '160.5',
+        );
+        // Over-due amount blocked client-side with the exact due — no POST.
+        await tester.enterText(find.widgetWithText(TextField, 'Amount (₹) *'), '161');
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Record payment'));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.textContaining('Amount exceeds the outstanding due of ₹160.5'), findsOneWidget);
+        expect(body, isNull);
+        // Exact due goes through.
+        await tester.enterText(find.widgetWithText(TextField, 'Amount (₹) *'), '160.5');
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Record payment'));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(body, {'amount': 160.5, 'method': 'cash', 'note': ''});
       });
       await tester.pumpWidget(const SizedBox());
     });
@@ -2057,6 +2195,222 @@ void main() {
           'note': 'bill note',
         });
         expect(vendorBillCalls, 0);
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('Create bill Cycle presets auto-fill from-to; Custom guards cross-month spans and notes partial months',
+        (tester) async {
+      final now = DateTime.now();
+      String mmddyyyy(DateTime dt) =>
+          '${dt.month.toString().padLeft(2, '0')}/${dt.day.toString().padLeft(2, '0')}/${dt.year}';
+      final mock = MockClient((req) async {
+        if (req.url.path == '/v1/milk-seller/bills' && req.method == 'GET') {
+          return jsonResp({'data': <dynamic>[], 'total': 0}, 200);
+        }
+        if (req.url.path == '/v1/milk-seller/deliveries' && req.method == 'GET') {
+          return jsonResp({'data': [], 'total': 0}, 200);
+        }
+        if (req.url.path == '/v1/milk-vendor/clients') return jsonResp({'data': []}, 200);
+        return handleMilk(req);
+      });
+      await pumpPage(tester, const MilkBillsPage(), mock: mock, act: () async {
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Create bill'));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 600));
+
+        // Cycle dropdown offers the website presets + Custom (2026-12-23).
+        await tester.tap(find.byKey(const ValueKey('createBillCycle')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        for (final label in ['Monthly', 'Weekly', 'Fifteen days', 'Custom (pick from – to)']) {
+          expect(find.text(label), findsWidgets);
+        }
+
+        // Weekly preset → from-to set to this week (Mon–Sun — always a
+        // partial month) and the honest partial-month note appears.
+        await tester.tap(find.text('Weekly').last);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        final monday = now.subtract(Duration(days: now.weekday - 1));
+        final sunday = monday.add(const Duration(days: 6));
+        expect(find.text(mmddyyyy(monday)), findsOneWidget);
+        expect(find.text(mmddyyyy(sunday)), findsOneWidget);
+        expect(find.byKey(const ValueKey('createBillPartialMonthNote')), findsOneWidget);
+
+        // Fifteen days preset → 1st–15th or 16th–end of month.
+        await tester.tap(find.byKey(const ValueKey('createBillCycle')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('Fifteen days').last);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        if (now.day <= 15) {
+          expect(find.text(mmddyyyy(DateTime(now.year, now.month, 1))), findsOneWidget);
+          expect(find.text(mmddyyyy(DateTime(now.year, now.month, 15))), findsOneWidget);
+        } else {
+          expect(find.text(mmddyyyy(DateTime(now.year, now.month, 16))), findsOneWidget);
+          expect(find.text(mmddyyyy(DateTime(now.year, now.month + 1, 0))), findsOneWidget);
+        }
+
+        // Manual From pick (previous month's 1st) → the cycle flips to
+        // Custom (manual picks override presets) and the cross-month span
+        // becomes a DEVICE custom bill — allowed, Generate stays enabled
+        // (gapmodule0 #58).
+        await tester.tap(find.byKey(const ValueKey('createBillPeriodStart')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.byIcon(Icons.chevron_left));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 700));
+        await tester.tap(find.text('1').hitTestable());
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('OK'));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Custom (pick from – to)'), findsOneWidget); // cycle flipped
+        expect(find.byKey(const ValueKey('createBillSpanError')), findsNothing);
+        expect(find.byKey(const ValueKey('createBillCustomNote')), findsOneWidget);
+        expect(tester.widget<ElevatedButton>(dialogElevatedButton('Generate')).onPressed, isNotNull);
+
+        // Pull To back into the same month → still a partial CUSTOM device
+        // bill (custom note, not the monthly partial-month note).
+        await tester.tap(find.byKey(const ValueKey('createBillPeriodEnd')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.byIcon(Icons.chevron_left));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 700));
+        await tester.tap(find.text('15').hitTestable());
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('OK'));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byKey(const ValueKey('createBillSpanError')), findsNothing);
+        expect(find.byKey(const ValueKey('createBillPartialMonthNote')), findsNothing);
+        expect(find.byKey(const ValueKey('createBillCustomNote')), findsOneWidget);
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('Custom cycle creates device-local bills (many times) with local payments — no server generate',
+        (tester) async {
+      final now = DateTime.now();
+      final ym =
+          '${now.year}-${now.month.toString().padLeft(2, '0')}';
+      final paths = <String>[];
+      Map<String, String>? customRangeQuery;
+      final mock = MockClient((req) async {
+        paths.add('${req.method} ${req.url.path}');
+        if (req.url.path == '/v1/milk-seller/deliveries' && req.method == 'GET') {
+          final from = req.url.queryParameters['fromDate'] ?? '';
+          final to = req.url.queryParameters['toDate'] ?? '';
+          if (from == '$ym-01' && to == '$ym-15') {
+            customRangeQuery = req.url.queryParameters;
+            return jsonResp({
+              'data': [
+                {'id': 'cd1', 'clientId': 'mcl-1', 'date': '$ym-03', 'status': 'delivered', 'quantityLiters': 1.5, 'ratePerLiter': 60, 'amountRupees': 90.0, 'note': ''},
+                {'id': 'cd2', 'clientId': 'mcl-1', 'date': '$ym-10', 'status': 'delivered', 'quantityLiters': 1, 'ratePerLiter': 60, 'amountRupees': 60.0, 'note': ''},
+                {'id': 'cd3', 'clientId': 'mcl-1', 'date': '$ym-12', 'status': 'missed', 'quantityLiters': 0, 'ratePerLiter': 60, 'amountRupees': 0.0, 'note': ''},
+              ],
+              'total': 3,
+            }, 200);
+          }
+          if (from == '$ym-16' && to == '$ym-${DateTime(now.year, now.month + 1, 0).day.toString().padLeft(2, '0')}') {
+            return jsonResp({
+              'data': [
+                {'id': 'cd4', 'clientId': 'mcl-1', 'date': '$ym-20', 'status': 'delivered', 'quantityLiters': 1.5, 'ratePerLiter': 60, 'amountRupees': 90.0, 'note': ''},
+              ],
+              'total': 1,
+            }, 200);
+          }
+          return jsonResp({'data': [], 'total': 0}, 200);
+        }
+        if (req.url.path == '/v1/milk-seller/bills' && req.method == 'GET') {
+          return jsonResp({'data': <dynamic>[], 'total': 0}, 200);
+        }
+        if (req.url.path == '/v1/milk-vendor/clients') return jsonResp({'data': []}, 200);
+        return handleMilk(req);
+      });
+
+      Future<void> pickDay(String fieldKey, String day) async {
+        await tester.tap(find.byKey(ValueKey(fieldKey)));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text(day).hitTestable());
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('OK'));
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+
+      await pumpPage(tester, const MilkBillsPage(), mock: mock, act: () async {
+        // First custom bill: Dec 1–15 (partial month → device bill).
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Create bill'));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.tap(find.byKey(const ValueKey('createBillCycle')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('Custom (pick from – to)').last);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await pickDay('createBillPeriodEnd', '15');
+        // The honest custom-bill note appears.
+        expect(find.byKey(const ValueKey('createBillCustomNote')), findsOneWidget);
+        await tester.tap(dialogElevatedButton('Generate'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pump(const Duration(milliseconds: 400));
+
+        // Device bill created: deliveries fetched for the EXACT range and
+        // NO server generate call.
+        expect(customRangeQuery?['fromDate'], '$ym-01');
+        expect(customRangeQuery?['toDate'], '$ym-15');
+        expect(paths.where((p) => p.contains('bills/generate')), isEmpty);
+        // Card on the Bills list: local id, CUSTOM chip, period line, ₹150.
+        expect(find.text('local_mcl-1_$ym-01_$ym-15'), findsOneWidget);
+        expect(find.text('CUSTOM'), findsOneWidget);
+        expect(find.textContaining('$ym-01 → $ym-15'), findsOneWidget);
+        expect(find.text('₹150'), findsWidgets);
+
+        // Record a payment — device ledger, NO server /payments POST.
+        await tester.ensureVisible(find.widgetWithText(OutlinedButton, 'Record payment'));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.widgetWithText(OutlinedButton, 'Record payment'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(
+          tester.widget<TextField>(find.widgetWithText(TextField, 'Amount ₹ *')).controller?.text,
+          '150',
+        );
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Record payment'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(paths.where((p) => p.contains('/payments')), isEmpty);
+        final prefs = await SharedPreferences.getInstance();
+        final stored = jsonDecode(prefs.getString('milk_custom_bills')!) as List;
+        expect(stored.length, 1);
+        expect((stored.first as Map)['paidAmountRupees'], 150);
+        expect(((stored.first as Map)['payments'] as List).length, 1);
+
+        // Many times: a second custom bill for Dec 16–end coexists.
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Create bill'));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.tap(find.byKey(const ValueKey('createBillCycle')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('Custom (pick from – to)').last);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await pickDay('createBillPeriodStart', '16');
+        await tester.tap(dialogElevatedButton('Generate'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('local_mcl-1_$ym-01_$ym-15'), findsOneWidget);
+        expect(find.text('local_mcl-1_$ym-16_$ym-${DateTime(now.year, now.month + 1, 0).day.toString().padLeft(2, '0')}'), findsOneWidget);
+        final stored2 = jsonDecode(prefs.getString('milk_custom_bills')!) as List;
+        expect(stored2.length, 2);
+        await tester.pump(const Duration(seconds: 5));
       });
       await tester.pumpWidget(const SizedBox());
     });

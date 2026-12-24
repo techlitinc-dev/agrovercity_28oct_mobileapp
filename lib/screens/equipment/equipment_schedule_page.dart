@@ -115,7 +115,17 @@ class _EquipmentSchedulePageState extends State<EquipmentSchedulePage> {
       }
     }
     final pricing = machine['pricing'] is Map ? Map<String, dynamic>.from(machine['pricing'] as Map) : <String, dynamic>{};
-    final blockedRaw = machine['blockedDates'] is List ? machine['blockedDates'] : pricing['blockedDates'];
+    // Server read-back shapes (live-verified 2026-12-23): the PUT response
+    // and fleet rows carry the rules under `pricingRules` (older builds used
+    // `pricing` / top-level `blockedDates`) — check every home.
+    final pricingRules = machine['pricingRules'] is Map
+        ? Map<String, dynamic>.from(machine['pricingRules'] as Map)
+        : <String, dynamic>{};
+    final blockedRaw = machine['blockedDates'] is List
+        ? machine['blockedDates']
+        : (pricing['blockedDates'] is List
+            ? pricing['blockedDates']
+            : pricingRules['blockedDates']);
     if (blockedRaw is List) {
       for (final raw in blockedRaw) {
         if (raw is String) {
@@ -501,7 +511,6 @@ class _AvailabilityBatchDialogState extends State<_AvailabilityBatchDialog> {
   late String _startTime;
   late String _endTime;
   late final TextEditingController _labelCtrl;
-  late final TextEditingController _reasonCtrl;
   bool _busy = false;
   String? _error;
 
@@ -515,14 +524,12 @@ class _AvailabilityBatchDialogState extends State<_AvailabilityBatchDialog> {
     _startTime = '06:00';
     _endTime = '18:00';
     _labelCtrl = TextEditingController();
-    _reasonCtrl = TextEditingController();
     if (!active) _mode = 'toggleActive';
   }
 
   @override
   void dispose() {
     _labelCtrl.dispose();
-    _reasonCtrl.dispose();
     super.dispose();
   }
 
@@ -622,16 +629,28 @@ class _AvailabilityBatchDialogState extends State<_AvailabilityBatchDialog> {
         await ApiService.saveEquipment(_machinePayload(m, slotTemplate: template, active: true), equipmentId: id);
       } else if (_mode == 'unavailable') {
         final existing = m['pricing'] is Map ? Map<String, dynamic>.from(m['pricing'] as Map) : <String, dynamic>{};
-        final blocked = <dynamic>[
-          if (existing['blockedDates'] is List) ...existing['blockedDates'] as List,
-          if (m['blockedDates'] is List && existing['blockedDates'] == null) ...m['blockedDates'] as List,
-        ];
-        blocked.add({
-          'fromDate': _fromDate,
-          'toDate': _toDate,
-          if (strOf(m, ['reason']).isNotEmpty || _reasonCtrl.text.trim().isNotEmpty)
-            'reason': _reasonCtrl.text.trim(),
-        });
+        // Server contract (LIVE-verified 2026-12-23): `blockedDates` is an
+        // array of SINGLE YYYY-MM-DD STRINGS — sending range objects
+        // {fromDate, toDate} 422s with "blockedDates must be YYYY-MM-DD"
+        // (the user's "request validation failed"). Expand the picked
+        // from-to range into individual dates, merged with the existing
+        // string entries (legacy object entries are dropped — the server
+        // would reject them). The optional reason has no server field.
+        final blockedSet = <String>{
+          if (existing['blockedDates'] is List)
+            for (final e in (existing['blockedDates'] as List))
+              if (e is String && e.length >= 10) e.substring(0, 10),
+          if (m['blockedDates'] is List && existing['blockedDates'] == null)
+            for (final e in (m['blockedDates'] as List))
+              if (e is String && e.length >= 10) e.substring(0, 10),
+        };
+        var blockDay = DateTime.parse(_fromDate);
+        final lastBlockDay = DateTime.parse(_toDate);
+        while (!blockDay.isAfter(lastBlockDay)) {
+          blockedSet.add(_iso(blockDay));
+          blockDay = blockDay.add(const Duration(days: 1));
+        }
+        final blocked = blockedSet.toList()..sort();
         final rules = <String, dynamic>{
           if (numOf(existing, ['minBillingRupees']) != null) 'minBillingRupees': numOf(existing, ['minBillingRupees']),
           if (numOf(existing, ['travelChargePerKmRupees']) != null)
@@ -693,8 +712,10 @@ class _AvailabilityBatchDialogState extends State<_AvailabilityBatchDialog> {
   Widget build(BuildContext context) {
     final lang = widget.lang;
     final isActive = widget.machine['active'] != false && widget.machine['isActive'] != false;
-    final canSubmit = !_busy &&
-        (_mode == 'toggleActive' || (_toDate.compareTo(_fromDate) >= 0 && (_mode != 'available' || _validTimeRange)));
+    // Save stays enabled for a bad time range — the inline hint below and the
+    // _save guard explain what's wrong. A silently disabled Save button was
+    // the user-reported "Save batch not working" (label optional or not).
+    final canSubmit = !_busy && (_mode == 'toggleActive' || _toDate.compareTo(_fromDate) >= 0);
     return AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       title: Text(trLang(lang, 'Set Availability', 'उपलब्धता तय करें', 'उपलब्धता ठरवा'),
@@ -734,6 +755,7 @@ class _AvailabilityBatchDialogState extends State<_AvailabilityBatchDialog> {
                 children: [
                   Expanded(
                     child: InkWell(
+                      key: const ValueKey('availabilityFromDate'),
                       onTap: _busy ? null : () => _pickDate(true),
                       child: InputDecorator(
                         decoration: farmerInputDeco(trLang(lang, 'From date *', 'से तारीख *', 'पासून तारीख *')),
@@ -744,6 +766,7 @@ class _AvailabilityBatchDialogState extends State<_AvailabilityBatchDialog> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: InkWell(
+                      key: const ValueKey('availabilityToDate'),
                       onTap: _busy ? null : () => _pickDate(false),
                       child: InputDecorator(
                         decoration: farmerInputDeco(trLang(lang, 'To date *', 'तक तारीख *', 'पर्यंत तारीख *')),
@@ -784,6 +807,15 @@ class _AvailabilityBatchDialogState extends State<_AvailabilityBatchDialog> {
                 ],
               ),
               const SizedBox(height: 10),
+              if (!_validTimeRange)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    trLang(lang, 'End time must be after start time.',
+                        'समाप्ति समय शुरुआत के बाद होना चाहिए।', 'शेवटची वेळ सुरुवातीच्या नंतरची असावी.'),
+                    style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.w600, color: Colors.red.shade700),
+                  ),
+                ),
               TextField(
                 controller: _labelCtrl,
                 decoration: farmerInputDeco(
@@ -793,13 +825,11 @@ class _AvailabilityBatchDialogState extends State<_AvailabilityBatchDialog> {
               ),
             ],
             if (_mode == 'unavailable') ...[
-              const SizedBox(height: 10),
-              TextField(
-                controller: _reasonCtrl,
-                decoration: farmerInputDeco(
-                  trLang(lang, 'Reason (optional)', 'कारण (वैकल्पिक)', 'कारण (ऐच्छिक)'),
-                  hint: trLang(lang, 'Maintenance / personal use…', 'रखरखाव / निजी उपयोग…', 'देखभाल / वैयक्तिक वापर…'),
-                ),
+              const SizedBox(height: 6),
+              Text(
+                trLang(lang, 'Each day in the range is blocked individually.',
+                    'रेंज की हर तारीख अलग-अलग ब्लॉक होती है।', 'रेंजमधील प्रत्येक तारीख वेगवेगळी ब्लॉक होते.'),
+                style: GoogleFonts.inter(fontSize: 9.5, color: const Color(0xFF94A3B8)),
               ),
             ],
             if (_error != null) ...[

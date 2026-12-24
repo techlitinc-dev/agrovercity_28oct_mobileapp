@@ -155,25 +155,54 @@ Widget farmerTabPills({
     child: Row(
       children: List.generate(tabs.length, (i) {
         final active = i == selected;
+        // Pro paint order: the fill lives in the Material UNDER the InkWell
+        // so it stays solid on tap; the ripple paints above it and tints
+        // white on the active pill instead of veiling it grey.
         return Expanded(
-          child: GestureDetector(
-            onTap: () => onTap(i),
-            child: AnimatedContainer(
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              boxShadow: active
+                  ? [
+                      BoxShadow(
+                        color: color.withValues(alpha: 0.35),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: TweenAnimationBuilder<Color?>(
+              tween: ColorTween(end: active ? color : Colors.transparent),
               duration: const Duration(milliseconds: 180),
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              decoration: BoxDecoration(
-                color: active ? color : Colors.transparent,
-                borderRadius: BorderRadius.circular(9),
+              curve: Curves.easeOut,
+              builder: (context, fill, child) => Material(
+                color: fill ?? Colors.transparent,
+                borderRadius: BorderRadius.circular(8),
+                clipBehavior: Clip.antiAlias,
+                child: child,
               ),
-              child: Text(
-                tabs[i],
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.inter(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.bold,
-                  color: active ? Colors.white : const Color(0xFF64748B),
+              child: InkWell(
+                onTap: () => onTap(i),
+                borderRadius: BorderRadius.circular(8),
+                splashColor: active ? Colors.white24 : Colors.black.withValues(alpha: 0.08),
+                highlightColor:
+                    active ? Colors.white.withValues(alpha: 0.14) : Colors.black.withValues(alpha: 0.05),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text(
+                    tabs[i],
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.bold,
+                      color: active ? Colors.white : const Color(0xFF64748B),
+                    ),
+                  ),
                 ),
               ),
             ),

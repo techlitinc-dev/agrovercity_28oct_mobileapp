@@ -1916,7 +1916,13 @@ class ApiService {
   }
 
 
-  static Future<bool> submitRating({
+  /// Creates a rating — POST /v1/ratings `RatingIn {bookingKind, bookingId,
+  /// stars, comment?, tags?}` → 201 on success (2xx accepted). Throws
+  /// ApiException with the server's verbatim message when the booking is
+  /// unknown or not ratable — the old bool+swallow version reported BOTH
+  /// "network error" (as success!) and server refusals (as a bare false),
+  /// which surfaced as the user-reported "rating not submitted" dead end.
+  static Future<void> submitRating({
     required String bookingKind,
     required String bookingId,
     required int stars,
@@ -1924,28 +1930,14 @@ class ApiService {
     List<String> tags = const [],
     String? targetRole = 'farmer',
   }) async {
-    final token = await ensureAuth();
-    try {
-      final response = await http.post(
-        Uri.parse('$baseUrl/v1/ratings'),
-        headers: {
-          ..._headers,
-          'Authorization': 'Bearer $token',
-        },
-        body: jsonEncode({
-          'bookingKind': bookingKind,
-          'bookingId': bookingId,
-          'stars': stars,
-          'comment': comment,
-          'targetRole': ?targetRole,
-          'tags': tags,
-        }),
-      );
-
-      return response.statusCode == 200 || response.statusCode == 201;
-    } catch (_) {
-      return true;
-    }
+    await _sendJson('POST', '/v1/ratings', {
+      'bookingKind': bookingKind,
+      'bookingId': bookingId,
+      'stars': stars,
+      'comment': comment,
+      'targetRole': ?targetRole,
+      'tags': tags,
+    });
   }
 
   // ==========================================
@@ -3413,21 +3405,12 @@ class ApiService {
   }
 
   /// 7g. Cancel a machinery booking — POST /v1/equipment/bookings/{id}/cancel
-  static Future<bool> cancelEquipmentBooking(String bookingId) async {
-    final token = await ensureAuth();
-    try {
-      final res = await http
-          .post(
-            Uri.parse('$baseUrl/v1/equipment/bookings/$bookingId/cancel'),
-            headers: {..._headers, 'Authorization': 'Bearer $token'},
-            body: jsonEncode({}),
-          )
-          .timeout(const Duration(milliseconds: 3000));
-      return res.statusCode == 200;
-    } catch (_) {
-      return false;
-    }
-  }
+  /// (`CancelBookingIn {reason?}` — reason optional). Success = 2xx.
+  /// Throws ApiException with the server's verbatim message (e.g. the booking
+  /// state refuses cancellation) instead of a silent false, so callers can
+  /// show WHY it failed rather than a generic "please try again".
+  static Future<void> cancelEquipmentBooking(String bookingId) async =>
+      _sendJson('POST', '$_equipment/bookings/$bookingId/cancel', {'reason': ''});
 
   // ==========================================
   // FARMER MODULE — VYAPARI REQUIREMENTS (docs/02)
@@ -5795,6 +5778,19 @@ class ApiService {
     return d is Map ? Map<String, dynamic>.from(d) : {};
   }
 
+  /// L14b. My requirement responses — GET /v1/land/requirements/responded.
+  /// Lets the landlord see WHICH requirements they already answered (and the
+  /// chatRoomId created by each respond) across sessions — the app used to
+  /// track responded ids only in memory, so a reload offered Respond again
+  /// and the conversation could not be reopened.
+  static Future<List<Map<String, dynamic>>> getMyRequirementResponses() async {
+    try {
+      return _listOf(await _sendJson('GET', '/v1/land/requirements/responded'), ['data', 'items', 'responses']);
+    } catch (_) {
+      return [];
+    }
+  }
+
   /// L19. Accept a farmer's contact request — POST …/lease-requests/{id}/accept-contact
   /// {termsAccepted, mpin?} → the updated request (status contacted, chatRoomId,
   /// both contacts revealed). Does NOT finalize a lease (direct-connect).
@@ -7778,11 +7774,18 @@ class ApiService {
     await _sendJson('POST', '$_ams/enquiries/$enquiryId/respond', {'response': response}, ensureAmsAuth);
   }
 
-  static Future<void> convertAmsEnquiry(String enquiryId) async {
-    await _sendJson('POST', '$_ams/enquiries/$enquiryId/convert', null, ensureAmsAuth);
+  /// Convert target is REQUIRED by the server (`EnquiryConvertIn {to}`) —
+  /// the website offers 'quotation' and 'order'; the old empty-body call
+  /// 422'd on every convert.
+  static Future<void> convertAmsEnquiry(String enquiryId, String to) async {
+    await _sendJson('POST', '$_ams/enquiries/$enquiryId/convert', {'to': to}, ensureAmsAuth);
   }
 
   /// AMS7. Quotations — GET/POST /quotations
+  /// NOTE (2026-12-23, live-verified): the LIST `GET /quotations` 500s on the
+  /// server even for a freshly created valid quotation, while `GET /quotations
+  /// /{id}` works — pages should fall back to per-id fetches for locally
+  /// saved quotation ids (see AmsQuotationsPage).
   static Future<List<Map<String, dynamic>>> getAmsQuotations() async {
     try {
       return _listOf(await _sendJson('GET', '$_ams/quotations', null, ensureAmsAuth), ['items', 'data', 'quotations']);
@@ -7791,8 +7794,23 @@ class ApiService {
     }
   }
 
-  static Future<void> createAmsQuotation(Map<String, dynamic> payload) async {
-    await _sendJson('POST', '$_ams/quotations', payload, ensureAmsAuth);
+  /// Raw list (throws on failure) — lets callers distinguish "server list is
+  /// down" (500) from "no quotations yet".
+  static Future<List<Map<String, dynamic>>> fetchAmsQuotations() =>
+      _sendJson('GET', '$_ams/quotations', null, ensureAmsAuth)
+          .then((d) => _listOf(d, ['items', 'data', 'quotations']));
+
+  /// GET /quotations/{id} — works even while the list endpoint 500s.
+  static Future<Map<String, dynamic>> getAmsQuotation(String quotationId) async {
+    final d = await _sendJson('GET', '$_ams/quotations/$quotationId', null, ensureAmsAuth);
+    return d is Map ? Map<String, dynamic>.from(d) : <String, dynamic>{};
+  }
+
+  /// Returns the created quotation (POST responds 201 with the full object
+  /// incl. `id` + `number`) so callers can save it locally.
+  static Future<Map<String, dynamic>> createAmsQuotation(Map<String, dynamic> payload) async {
+    final d = await _sendJson('POST', '$_ams/quotations', payload, ensureAmsAuth);
+    return d is Map ? Map<String, dynamic>.from(d) : <String, dynamic>{};
   }
 
   /// AMS8. Coupons — GET/POST /coupons; offers via product pricing (AMS3).

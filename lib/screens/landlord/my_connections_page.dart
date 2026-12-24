@@ -27,7 +27,9 @@ class _MyConnectionsPageState extends State<LandlordConnectionsPage> {
   static const _statuses = ['new', 'contacted', 'negotiating', 'converted', 'dropped'];
 
   bool _loading = true;
+  int _tab = 0; // 0 = Connections, 1 = Chat
   List<Map<String, dynamic>> _leads = [];
+  List<Map<String, dynamic>> _responded = [];
   Map<String, dynamic> _byStatus = {};
   String _filter = '';
   String? _busyId;
@@ -40,17 +42,65 @@ class _MyConnectionsPageState extends State<LandlordConnectionsPage> {
 
   Future<void> _load() async {
     setState(() => _loading = true);
-    final d = await ApiService.getLandLeads();
+    final results = await Future.wait([
+      ApiService.getLandLeads(),
+      ApiService.getMyRequirementResponses(),
+    ]);
     if (!mounted) return;
+    final d = results[0] as Map<String, dynamic>;
     setState(() {
       _leads = d['data'] is List
           ? List<Map<String, dynamic>>.from((d['data'] as List).whereType<Map>())
           : [];
+      _responded = results[1] as List<Map<String, dynamic>>;
       _byStatus = d['byStatus'] is Map
           ? Map<String, dynamic>.from(d['byStatus'] as Map)
           : {};
       _loading = false;
     });
+  }
+
+  /// Every farmer↔landlord conversation, merged from leads with a room and
+  /// requirement responses (Respond creates the room), deduped by chat
+  /// room. First row for a room wins.
+  List<Map<String, dynamic>> get _conversations {
+    final byRoom = <String, Map<String, dynamic>>{};
+    void add(String roomId, String name, String context, String status) {
+      if (roomId.isEmpty) return;
+      byRoom.putIfAbsent(roomId, () => {
+        'roomId': roomId,
+        'name': name,
+        'context': context,
+        'status': status,
+      });
+    }
+    for (final l in _leads) {
+      add(
+        strOf(l, ['chatRoomId', 'roomId']),
+        strOf(l, ['farmerName', 'name'], trLang(widget.lang, 'Farmer', 'किसान', 'शेतकरी')),
+        trLang(widget.lang, 'Connection lead', 'संपर्क लीड', 'संपर्क लीड'),
+        strOf(l, ['status'], 'new'),
+      );
+    }
+    for (final r in _responded) {
+      add(
+        strOf(r, ['chatRoomId']),
+        strOf(r, ['farmerName', 'name'], trLang(widget.lang, 'Farmer', 'किसान', 'शेतकरी')),
+        trLang(widget.lang, 'Requirement response', 'ज़रूरत उत्तर', 'गरज उत्तर'),
+        trLang(widget.lang, 'responded', 'उत्तर दिया', 'उत्तर दिले'),
+      );
+    }
+    return byRoom.values.toList();
+  }
+
+  void _openChatByRoom(String roomId, String title) {
+    if (roomId.isEmpty) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ChatThreadPage(roomId: roomId, title: title, lang: widget.lang, accent: _accent),
+      ),
+    );
   }
 
   Future<void> _updateStatus(String leadId, String status) async {
@@ -224,76 +274,167 @@ class _MyConnectionsPageState extends State<LandlordConnectionsPage> {
       title: trLang(widget.lang, 'My Connections', 'मेरे संपर्क', 'माझे संपर्क'),
       subtitle: trLang(
         widget.lang,
-        'Leasing leads & farmer connections',
-        'लीज़ लीड और किसान संपर्क',
-        'लीज लीड्स व शेतकरी संपर्क',
+        'Leasing leads, farmer chats & connections',
+        'लीज़ लीड, किसान चैट और संपर्क',
+        'लीज लीड्स, शेतकरी चॅट व संपर्क',
       ),
       icon: Icons.people_alt_rounded,
       iconColor: _accent,
+      scrollable: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (_loading)
-            Padding(
-              padding: const EdgeInsets.all(30),
-              child: Center(
-                child: Text(trLang(widget.lang, 'Loading connections…', 'संपर्क लोड हो रहे हैं…', 'संपर्क लोड होत आहेत…'),
-                    style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: const Color(0xFF94A3B8))),
-              ),
-            )
-          else ...[
-            // byStatus summary chips
-            farmerCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    trLang(widget.lang, 'LEADS BY STATUS', 'स्थिति अनुसार लीड', 'स्थितीनुसार लीड्स'),
-                    style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w800, color: const Color(0xFF64748B)),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      _statusChip(
-                        trLang(widget.lang, 'All', 'सभी', 'सर्व'),
-                        _leads.length,
-                        _filter.isEmpty,
-                        () => setState(() => _filter = ''),
-                      ),
-                      for (final s in _statuses)
-                        _statusChip(
-                          s,
-                          _byStatus[s] is num ? (_byStatus[s] as num).toInt() : 0,
-                          _filter == s,
-                          () => setState(() => _filter = s),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            if (visible.isEmpty)
-              farmerEmptyState(
-                Icons.people_outline_rounded,
-                trLang(widget.lang, 'No connections here yet', 'यहां अभी कोई संपर्क नहीं', 'येथे अजून संपर्क नाहीत'),
-                trLang(
-                  widget.lang,
-                  'When farmers show interest in your listings, their leads appear here.',
-                  'जब किसान आपकी लिस्टिंग में रुचि दिखाएंगे, उनके लीड यहां दिखेंगे।',
-                  'जेव्हा शेतकरी तुमच्या लिस्टिंगमध्ये रस दाखवतील, त्यांचे लीड्स येथे दिसतील.',
-                ),
-                _accent,
-              )
-            else
-              ...visible.map(_leadCard),
-          ],
+          farmerTabPills(
+            tabs: [
+              '${trLang(widget.lang, 'Connections', 'संपर्क', 'संपर्क')} (${_leads.length})',
+              '${trLang(widget.lang, 'Chat', 'चैट', 'चॅट')} (${_conversations.length})',
+            ],
+            selected: _tab,
+            color: _accent,
+            onTap: (i) => setState(() => _tab = i),
+          ),
+          Expanded(
+            child: _loading
+                ? Padding(
+                    padding: const EdgeInsets.all(30),
+                    child: Center(
+                      child: Text(
+                          trLang(widget.lang, 'Loading connections…', 'संपर्क लोड हो रहे हैं…', 'संपर्क लोड होत आहेत…'),
+                          style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: const Color(0xFF94A3B8))),
+                    ),
+                  )
+                : _tab == 0
+                    ? _buildConnectionsList(visible)
+                    : _buildChatTab(),
+          ),
         ],
       ),
     );
   }
 
+  Widget _buildConnectionsList(List<Map<String, dynamic>> visible) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      children: [
+        // byStatus summary chips
+        farmerCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                trLang(widget.lang, 'LEADS BY STATUS', 'स्थिति अनुसार लीड', 'स्थितीनुसार लीड्स'),
+                style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w800, color: const Color(0xFF64748B)),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  _statusChip(
+                    trLang(widget.lang, 'All', 'सभी', 'सर्व'),
+                    _leads.length,
+                    _filter.isEmpty,
+                    () => setState(() => _filter = ''),
+                  ),
+                  for (final s in _statuses)
+                    _statusChip(
+                      s,
+                      _byStatus[s] is num ? (_byStatus[s] as num).toInt() : 0,
+                      _filter == s,
+                      () => setState(() => _filter = s),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        if (visible.isEmpty)
+          farmerEmptyState(
+            Icons.people_outline_rounded,
+            trLang(widget.lang, 'No connections here yet', 'यहां अभी कोई संपर्क नहीं', 'येथे अजून संपर्क नाहीत'),
+            trLang(
+              widget.lang,
+              'When farmers show interest in your listings, their leads appear here.',
+              'जब किसान आपकी लिस्टिंग में रुचि दिखाएंगे, उनके लीड यहां दिखेंगे।',
+              'जेव्हा शेतकरी तुमच्या लिस्टिंगमध्ये रस दाखवतील, त्यांचे लीड्स येथे दिसतील.',
+            ),
+            _accent,
+          )
+        else
+          ...visible.map(_leadCard),
+      ],
+    );
+  }
+
+  /// Chat window tab — every farmer conversation across leads, lease
+  /// requests and requirement responses, so both parties can talk before
+  /// accepting / rejecting the request from their own side.
+  Widget _buildChatTab() {
+    final items = _conversations;
+    if (items.isEmpty) {
+      return farmerEmptyState(
+        Icons.forum_outlined,
+        trLang(widget.lang, 'No farmer chats yet.', 'अभी कोई किसान चैट नहीं।', 'अजून शेतकरी चॅट नाही.'),
+        trLang(
+          widget.lang,
+          'Accept a lease request or respond to a farmer requirement — the chat window opens here.',
+          'लीज़ अनुरोध स्वीकारें या किसान की ज़रूरत का उत्तर दें — चैट विंडो यहां खुलती है।',
+          'लीज विनंती मान्य करा किंवा शेतकऱ्याच्या गरजीला उत्तर द्या — चॅट विंडो येथे उघडते.',
+        ),
+        _accent,
+      );
+    }
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      children: [
+        for (final c in items)
+          farmerCard(
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 20,
+                  backgroundColor: const Color(0xFFB2DFDB),
+                  child: Text(
+                    strOf(c, ['name'], 'F')[0].toUpperCase(),
+                    style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w800, color: _accent),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(strOf(c, ['name'], '—'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF1E293B))),
+                      Text(strOf(c, ['context'], ''),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF64748B))),
+                    ],
+                  ),
+                ),
+                farmerStatusChip(strOf(c, ['status'], ''), _accent),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: () => _openChatByRoom(strOf(c, ['roomId']), strOf(c, ['name'], '—')),
+                  icon: const Icon(Icons.chat_bubble_outline_rounded, size: 13),
+                  label: Text(trLang(widget.lang, 'Chat', 'चैट', 'चॅट')),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _accent,
+                    side: BorderSide(color: _accent.withValues(alpha: 0.45)),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    textStyle: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.bold),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
   Widget _statusChip(String label, int count, bool active, VoidCallback onTap) {
     return GestureDetector(
       onTap: onTap,

@@ -268,40 +268,35 @@ class _DeliveriesTabState extends State<_DeliveriesTab> implements RouteAware {
   Widget _buildSwitchBar() {
     Widget seg(String key, String label, IconData icon, int idx) {
       final selected = _subView == idx;
+      // Clients-page recipe (the user's "perfect fill" reference): a plain
+      // GestureDetector with NO ink — the gold fill stays untouched on tap,
+      // fading in over 160 ms via the AnimatedContainer.
       return Expanded(
-        child: InkWell(
+        child: GestureDetector(
           key: ValueKey(key),
-          borderRadius: BorderRadius.circular(8),
           onTap: () => _switchView(idx),
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOut,
+            duration: const Duration(milliseconds: 160),
             decoration: BoxDecoration(
               color: selected ? _accent : Colors.transparent,
-              borderRadius: BorderRadius.circular(8),
-              boxShadow: selected
-                  ? [
-                      BoxShadow(
-                        color: _accent.withValues(alpha: 0.35),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
-                      ),
-                    ]
-                  : null,
+              borderRadius: BorderRadius.circular(9),
             ),
+            alignment: Alignment.center,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Icon(icon, size: 15, color: selected ? Colors.white : const Color(0xFF64748B)),
                 const SizedBox(width: 6),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.inter(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: selected ? Colors.white : const Color(0xFF64748B),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: selected ? Colors.white : const Color(0xFF64748B),
+                    ),
                   ),
                 ),
               ],

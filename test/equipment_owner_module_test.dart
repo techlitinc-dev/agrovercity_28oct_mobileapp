@@ -311,6 +311,26 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
+    testWidgets('blocked days saved via pricingRules read back and render as Unavailable chips',
+        (tester) async {
+      final in3 = DateTime.now().add(const Duration(days: 3));
+      final iso3 =
+          '${in3.year.toString().padLeft(4, '0')}-${in3.month.toString().padLeft(2, '0')}-${in3.day.toString().padLeft(2, '0')}';
+      final mock = MockClient((req) async {
+        if (req.url.path == '/v1/equipment/owner/fleet') {
+          final m = machine();
+          // Live-verified 2026-12-23 server read-back shape.
+          m['pricingRules'] = {'blockedDates': [iso3], 'discounts': []};
+          return jsonResp({'data': [m]}, 200);
+        }
+        return handleEquipment(req);
+      });
+      await pumpPage(tester, const EquipmentSchedulePage(machineId: 'eq-1'), mock: mock, act: () async {
+        expect(find.text('Unavailable'), findsWidgets);
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('Set Availability saves an Available time batch to slotTemplate', (tester) async {
       Map<String, dynamic>? putBody;
       final mock = MockClient((req) async {
@@ -364,7 +384,8 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('Set Availability saves an Unavailable batch to blockedDates', (tester) async {
+    testWidgets('Set Availability Unavailable expands the range into per-date YYYY-MM-DD strings (server contract)',
+        (tester) async {
       Map<String, dynamic>? rulesBody;
       final mock = MockClient((req) async {
         if (req.method == 'PUT' && req.url.path == '/v1/equipment/eq-1/pricing-rules') {
@@ -380,13 +401,31 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
         await tester.tap(find.text('Unavailable (block dates)').last);
         await tester.pump(const Duration(milliseconds: 300));
-        await tester.enterText(find.widgetWithText(TextField, 'Reason (optional)'), 'Service day');
+        // The Reason field is gone — the server has no field for it.
+        expect(find.text('Reason (optional)'), findsNothing);
+        // Extend the To date 4 days out via the date picker (From stays
+        // today), producing a 5-day blocked range.
+        final now = DateTime.now();
+        final ym = '${now.year}-${now.month.toString().padLeft(2, '0')}';
+        final toDay = now.day + 4;
+        await tester.tap(find.byKey(const ValueKey('availabilityToDate')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('$toDay').hitTestable());
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('OK'));
+        await tester.pump(const Duration(milliseconds: 400));
         await tester.tap(find.widgetWithText(ElevatedButton, 'Save batch'));
         await tester.pump(const Duration(milliseconds: 600));
         expect(rulesBody, isNotNull);
+        // 2026-12-23 server truth (live-probed): blockedDates is an array of
+        // SINGLE YYYY-MM-DD strings — range objects 422 "must be YYYY-MM-DD".
         final blocked = rulesBody!['blockedDates'] as List;
-        expect(blocked, hasLength(1));
-        expect(blocked.first['reason'], 'Service day');
+        expect(blocked, hasLength(5));
+        expect(blocked.every((e) => e is String), isTrue);
+        expect(blocked, [
+          for (var i = 0; i < 5; i++) '$ym-${(now.day + i).toString().padLeft(2, '0')}',
+        ]);
       });
       await tester.pumpWidget(const SizedBox());
     });
@@ -520,6 +559,30 @@ void main() {
           'availableFrom': '2026-12-15',
           'availableTo': '2026-12-16',
         });
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('quote POST failure surfaces the verbatim server error inline',
+        (tester) async {
+      final mock = MockClient((req) async {
+        if (req.method == 'POST' && req.url.path == '/v1/equipment/demand-posts/dp-1/quotes') {
+          return jsonResp({
+            'error': {'code': 'VALIDATION_ERROR', 'message': 'rateRupees must be a positive number'}
+          }, 422);
+        }
+        return handleEquipment(req);
+      });
+      await pumpPage(tester, const EquipmentBookingRequestsPage(), mock: mock, act: () async {
+        await tester.tap(find.text('Quote Your Rate'));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.enterText(find.widgetWithText(TextField, 'Your Rate (₹/hr)'), '520');
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Send Quote'));
+        await tester.pump(const Duration(milliseconds: 500));
+        // verbatim server reason, dialog stays open for a retry
+        expect(find.text('rateRupees must be a positive number'), findsOneWidget);
+        expect(find.text('Send Quote'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 5));
       });
       await tester.pumpWidget(const SizedBox());
     });

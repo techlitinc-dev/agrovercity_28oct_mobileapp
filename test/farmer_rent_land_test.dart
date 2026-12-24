@@ -45,16 +45,6 @@ void main() {
     'status': 'open',
   };
 
-  const myRequest = {
-    'id': 'req1',
-    'listingVillage': 'Dindori',
-    'listingAreaAcres': 3.0,
-    'status': 'contacted',
-    'landlordName': 'Tushar Landlord',
-    'chatRoomId': 'room-req1',
-    'landlordContact': {'phone': '+919876543210'},
-  };
-
   const myRequirement = {
     'id': 'rqm1',
     'areaAcres': 2.5,
@@ -83,13 +73,18 @@ void main() {
     ],
   };
 
-  MockClient farmerMock() {
+  MockClient farmerMock(
+      {Future<http.Response?> Function(http.Request request)? intercept}) {
     return MockClient((request) async {
+      final hit = await intercept?.call(request);
+      if (hit != null) return hit;
       switch (request.url.path) {
         case '/v1/land/listings':
           return jsonRes({'data': const [listing]});
         case '/v1/land/lease-requests/mine':
-          return jsonRes({'data': const [myRequest]});
+          // 2026-12-23: lease-request feature removed — the app must never
+          // call this endpoint anymore.
+          return jsonRes({'error': {'code': 'REMOVED', 'message': 'feature removed'}}, 404);
         case '/v1/land/requirements/mine':
           return jsonRes({'data': const [myRequirement]});
         case '/v1/users/me':
@@ -120,29 +115,93 @@ void main() {
     );
   }
 
-  testWidgets('outer segmented tabs render all three sections with counts',
+  testWidgets('four LARGE 2×2 tab blocks render all sections with counts; zero lease-request calls',
       (tester) async {
-    await pumpPage(tester, const RentLandPage(lang: 'en'), farmerMock(), () async {
+    final paths = <String>[];
+    final client = farmerMock(intercept: (request) async {
+      paths.add(request.url.path);
+      return null;
+    });
+    await pumpPage(tester, const RentLandPage(lang: 'en'), client, () async {
+      // 2026-12-23: 2×2 grid blocks — full labels, selected = solid teal.
       expect(find.text('Find Farm Land'), findsOneWidget);
       expect(find.text('My Land Requests (1)'), findsOneWidget);
       expect(find.text('From Landlords (2)'), findsOneWidget);
+      expect(find.text('Chat (2)'), findsOneWidget);
+      for (var i = 0; i < 4; i++) {
+        expect(find.byKey(ValueKey('rentLandTab_$i')), findsOneWidget);
+      }
+      final firstBlock = tester.widget<AnimatedContainer>(find.descendant(
+          of: find.byKey(const ValueKey('rentLandTab_0')),
+          matching: find.byType(AnimatedContainer)).first);
+      expect((firstBlock.decoration! as BoxDecoration).color, const Color(0xFF059669));
+      // lease-request backend fully removed from the app
+      expect(paths.where((p) => p.contains('lease-requests')), isEmpty);
     });
   });
 
-  testWidgets('My Land Requests filter grid: five equal pills + Create Request, all 36px',
+  testWidgets('My Land Requests: 46px decision pills + bottom Create Request + Accept/Decline flow',
       (tester) async {
     await pumpPage(tester, const RentLandPage(lang: 'en'), farmerMock(), () async {
       await tester.tap(find.text('My Land Requests (1)'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      for (final label in ['All', 'Pending', 'Contacted', 'Deal Completed', 'Declined / Withdrawn']) {
+      // Decision filter pills (2026-12-23): All / Pending / Accepted / Declined.
+      for (final label in ['All', 'Pending', 'Accepted', 'Declined']) {
         expect(find.text(label), findsOneWidget);
       }
-      expect(find.text('Create Request'), findsOneWidget);
-      // geometry: every filter cell uses the same 36 px height
       final cells = tester.widgetList<AnimatedContainer>(
-          find.byWidgetPredicate((w) => w is AnimatedContainer && w.constraints?.minHeight == 36));
-      expect(cells.length, 5);
+          find.byWidgetPredicate((w) => w is AnimatedContainer && w.constraints?.minHeight == 46));
+      expect(cells.length, 4);
+      // Create Request lives in the fixed bottom bar.
+      expect(find.byKey(const ValueKey('landCreateRequestCta')), findsOneWidget);
+
+      // Accept/Decline connection on the landlord response (device-local).
+      await tester.ensureVisible(find.widgetWithText(ElevatedButton, 'Accept').first);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Accept').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('ACCEPTED'), findsOneWidget);
+
+      // Decision persisted for the next launch.
+      final prefs = await SharedPreferences.getInstance();
+      final decisions = jsonDecode(prefs.getString('land_decisions')!) as Map;
+      expect(decisions['resp_resp1'], 'accepted');
+
+      // Accepted filter keeps the requirement; Declined hides it.
+      await tester.tap(find.text('Accepted'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.textContaining('2.5 acres needed'), findsOneWidget);
+      await tester.tap(find.text('Declined'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.textContaining('2.5 acres needed'), findsNothing);
+
+      // Bottom-bar Create Request still opens the dialog (clear the accept
+      // toast first — SnackBars queue and the floating one eats taps).
+      ScaffoldMessenger.of(tester.element(find.byType(RentLandPage))).hideCurrentSnackBar();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('landCreateRequestCta')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Create Land Request'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+    });
+  });
+
+  testWidgets('Chat tab lists merged land conversations (deduped by room) and opens the thread',
+      (tester) async {
+    await pumpPage(tester, const RentLandPage(lang: 'en'), farmerMock(), () async {
+      await tester.tap(find.text('Chat (2)'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Suresh Malik'), findsOneWidget); // response room
+      expect(find.text('Anita Deshmukh'), findsOneWidget);
+      expect(find.text('My land requirement'), findsNWidgets(2));
+      await tester.tap(find.text('Chat').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.byType(ChatThreadPage), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));
     });
   });
@@ -171,22 +230,4 @@ void main() {
     });
   });
 
-  testWidgets('contacted lease request card exposes the landlord chat thread',
-      (tester) async {
-    await pumpPage(tester, const RentLandPage(lang: 'en'), farmerMock(), () async {
-      await tester.tap(find.text('My Land Requests (1)'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(find.textContaining('3 acres · Dindori'), findsOneWidget);
-      // the contacted request surfaces contact actions incl. the chat icon
-      final chatIcon = find.byWidgetPredicate(
-          (w) => w is Icon && w.icon == Icons.forum_outlined);
-      expect(chatIcon, findsOneWidget);
-      await tester.tap(chatIcon);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 600));
-      expect(find.byType(ChatThreadPage), findsOneWidget);
-      await tester.pump(const Duration(seconds: 5));
-    });
-  });
 }

@@ -10,7 +10,6 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../services/api_service.dart';
 import 'farmer_page_common.dart';
-import 'land_connection_dialogs.dart';
 
 class MyConnectionsPage extends StatefulWidget {
   final String lang;
@@ -28,7 +27,6 @@ class _MyConnectionsPageState extends State<MyConnectionsPage> {
   bool _kycVerified = true;
   String _myUid = '';
   List<Map<String, dynamic>> _leads = [];
-  List<Map<String, dynamic>> _landRequests = [];
   List<Map<String, dynamic>> _landRequirements = [];
 
   // Web LEAD_STATUS_LABEL (directConnect.ts).
@@ -88,15 +86,13 @@ class _MyConnectionsPageState extends State<MyConnectionsPage> {
   }
 
   Future<void> _loadLand() async {
+    // 2026-12-23: lease-request feature removed from the app — only
+    // requirements that received landlord responses remain here.
     setState(() => _landLoading = true);
-    final results = await Future.wait([
-      ApiService.getMyLeaseRequests(),
-      ApiService.getMyLandRequirements(),
-    ]);
+    final rows = await ApiService.getMyLandRequirements();
     if (!mounted) return;
     setState(() {
-      _landRequests = results[0];
-      _landRequirements = results[1];
+      _landRequirements = rows;
       _landLoading = false;
     });
   }
@@ -509,7 +505,7 @@ class _MyConnectionsPageState extends State<MyConnectionsPage> {
         ),
       );
     }
-    if (_landRequests.isEmpty && responded.isEmpty) return const SizedBox.shrink();
+    if (responded.isEmpty) return const SizedBox.shrink();
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -520,7 +516,6 @@ class _MyConnectionsPageState extends State<MyConnectionsPage> {
           ...responded.expand((q) => (q['responses'] as List)
               .whereType<Map>()
               .map((resp) => _landResponseCard(q, Map<String, dynamic>.from(resp)))),
-          ..._landRequests.map(_landRequestCard),
         ],
       ),
     );
@@ -589,102 +584,6 @@ class _MyConnectionsPageState extends State<MyConnectionsPage> {
             _actionBtn(Icons.forum_outlined, trLang(widget.lang, 'Chat', 'चैट', 'चॅट'),
                 const Color(0xFF475569), () => _openChat(roomId)),
           ],
-        ],
-      ),
-    );
-  }
-
-  Widget _landRequestCard(Map<String, dynamic> r) {
-    final status = strOf(r, ['status'], 'pending');
-    final contact =
-        r['landlordContact'] is Map ? Map<String, dynamic>.from(r['landlordContact'] as Map) : null;
-    final phone = contact != null ? strOf(contact, ['phone', 'phoneDigits', 'mobile']) : '';
-    final wa = contact != null ? strOf(contact, ['whatsappDigits', 'whatsapp']) : '';
-    final statusLabel = switch (status) {
-      'pending' => trLang(widget.lang, 'Requested', 'अनुरोधित', 'विनंत केलेले'),
-      'contacted' => trLang(widget.lang, 'In contact', 'संपर्क में', 'संपर्कात'),
-      'dealDone' => trLang(widget.lang, 'Lease completed', 'लीज़ पूरी', 'लीज पूर्ण'),
-      'dismissed' => trLang(widget.lang, 'Did not happen', 'हुआ नहीं', 'झाले नाही'),
-      'withdrawn' => trLang(widget.lang, 'Withdrawn', 'वापस लिया', 'मागे घेतले'),
-      'rejected' => trLang(widget.lang, 'Declined', 'अस्वीकृत', 'नाकारलेले'),
-      _ => status,
-    };
-    return farmerCard(
-      borderColor: const Color(0xFFA7F3D0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                '${r['listingAreaAcres'] != null ? '${r['listingAreaAcres']} ${trLang(widget.lang, 'acres', 'एकड़', 'एकर')} · ' : ''}${strOf(r, ['listingVillage'], trLang(widget.lang, 'Farmland', 'खेत', 'शेत'))}',
-                style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
-              ),
-              if (r['landlordVerified'] == true)
-                _miniBadge(trLang(widget.lang, 'Verified Landlord', 'सत्यापित मालिक', 'सत्यापित मालक'),
-                    const Color(0xFF0369A1), icon: Icons.verified_rounded),
-              farmerStatusChip(statusLabel, const Color(0xFF059669)),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              if (phone.isNotEmpty)
-                _actionBtn(Icons.call_rounded, trLang(widget.lang, 'Call', 'कॉल', 'कॉल'), _accent,
-                    () => _launch('tel:+$phone')),
-              if (wa.isNotEmpty)
-                _actionBtn(Icons.chat_rounded, 'WhatsApp', const Color(0xFF15803D),
-                    () => _launch('https://wa.me/$wa')),
-              if (status == 'pending')
-                _actionBtn(
-                  Icons.cancel_outlined,
-                  trLang(widget.lang, 'Withdraw', 'वापस लें', 'मागे घ्या'),
-                  const Color(0xFFE11D48),
-                  () async {
-                    try {
-                      await ApiService.recordLeaseOutcome(strOf(r, ['id', '_id']),
-                          outcome: 'withdrawn');
-                      if (mounted) {
-                        farmerToast(
-                            context,
-                            trLang(widget.lang, 'Request withdrawn.', 'अनुरोध वापस लिया गया।',
-                                'विनंती मागे घेतली.'),
-                            const Color(0xFF059669));
-                      }
-                      await _loadLand();
-                    } on ApiException catch (e) {
-                      if (mounted) farmerToast(context, e.message, Colors.red.shade700);
-                    }
-                  },
-                ),
-              if (status == 'contacted' || status == 'dealDone' || status == 'dismissed')
-                _actionBtn(
-                  Icons.trending_up_rounded,
-                  trLang(widget.lang, 'Update Outcome', 'परिणाम अपडेट करें', 'निकाल अपडेट करा'),
-                  const Color(0xFF334155),
-                  () => showLandOutcomeDialog(context, widget.lang, r, onSaved: _loadLand),
-                ),
-              if (status == 'dealDone') ...[
-                _actionBtn(
-                  Icons.star_rounded,
-                  trLang(widget.lang, 'Rate landlord', 'मालिक को रेट करें', 'मालकांना रेट द्या'),
-                  const Color(0xFFF59E0B),
-                  () => showLandRateDialog(context, widget.lang, r),
-                ),
-                _actionBtn(
-                  Icons.flag_outlined,
-                  trLang(widget.lang, 'Report', 'रिपोर्ट', 'तक्रार'),
-                  const Color(0xFF94A3B8),
-                  () => showLandReportDialog(context, widget.lang, r),
-                ),
-              ],
-            ],
-          ),
         ],
       ),
     );

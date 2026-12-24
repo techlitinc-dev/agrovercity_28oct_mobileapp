@@ -24,6 +24,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../services/api_service.dart';
 import '../chat/chat_thread_page.dart';
 import '../farmer/farmer_page_common.dart';
+import 'equipment_chat_lock_sheet.dart';
 import 'progress_status_page.dart';
 
 class EquipmentBookingRequestsPage extends StatefulWidget {
@@ -799,7 +800,22 @@ class _EquipmentBookingRequestsPageState extends State<EquipmentBookingRequestsP
       );
       if (mounted) await _load();
     } on ApiException catch (e) {
-      if (mounted) farmerToast(context, e.message, Colors.red.shade700);
+      if (!mounted) rethrow;
+      if (e.code == 'CHAT_LOCKED') {
+        // Booking not confirmed / contract not e-signed — offer the unlock
+        // actions (Accept Booking / Generate Contract / E-sign / Retry).
+        await showEquipmentChatLockedSheet(
+          context,
+          lang: widget.lang,
+          bookingId: bookingId,
+          isOwner: true,
+          accent: _accent,
+          onRetry: () => _openChat(bookingId, farmer, machine, knownRoomId: knownRoomId),
+          onChanged: _load,
+        );
+      } else {
+        farmerToast(context, e.message, Colors.red.shade700);
+      }
     } finally {
       if (mounted) setState(() => _busyId = null);
     }

@@ -275,30 +275,32 @@ class _RatingsCenterPageState extends State<RatingsCenterPage> {
                   ? null
                   : () async {
                       setDlg(() => busy = true);
-                      final ok = await ApiService.submitRating(
-                        bookingKind: bookingKind,
-                        bookingId: strOf(p, ['transactionId', 'id']),
-                        stars: stars,
-                        comment: reviewCtrl.text.trim(),
-                        targetRole: null,
-                      );
-                      if (ctx.mounted) Navigator.pop(ctx);
-                      if (mounted) {
-                        farmerToast(
-                          context,
-                          ok
-                              ? trLang(
-                                  widget.lang,
-                                  'Rating submitted — thank you for keeping the network honest.',
-                                  'रेटिंग सबमिट हुई — नेटवर्क को भरोसेमंद रखने के लिए धन्यवाद।',
-                                  'रेटिंग सबमिट झाली — नेटवर्क विश्वासार्ह ठेवल्याबद्दल धन्यवाद.',
-                                )
-                              : trLang(widget.lang, 'Could not submit the rating — please try again.',
-                                  'रेटिंग सबमिट नहीं हुई — फिर प्रयास करें।', 'रेटिंग सबमिट झाली नाही — पुन्हा प्रयत्न करा.'),
-                          ok ? _accent : Colors.red.shade700,
+                      try {
+                        await ApiService.submitRating(
+                          bookingKind: bookingKind,
+                          bookingId: strOf(p, ['transactionId', 'id']),
+                          stars: stars,
+                          comment: reviewCtrl.text.trim(),
+                          targetRole: null,
                         );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          farmerToast(
+                            context,
+                            trLang(
+                              widget.lang,
+                              'Rating submitted — thank you for keeping the network honest.',
+                              'रेटिंग सबमिट हुई — नेटवर्क को भरोसेमंद रखने के लिए धन्यवाद।',
+                              'रेटिंग सबमिट झाली — नेटवर्क विश्वासार्ह ठेवल्याबद्दल धन्यवाद.',
+                            ),
+                            _accent,
+                          );
+                        }
+                        await _load();
+                      } on ApiException catch (e) {
+                        setDlg(() => busy = false);
+                        if (mounted) farmerToast(context, e.message, Colors.red.shade700);
                       }
-                      await _load();
                     },
               child: Text(busy
                   ? trLang(widget.lang, 'Submitting…', 'सबमिट हो रहा है…', 'सबमिट होत आहे…')
