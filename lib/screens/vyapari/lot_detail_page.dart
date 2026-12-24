@@ -37,12 +37,18 @@ class _LotDetailPageState extends State<LotDetailPage> {
     setState(() => _loading = true);
     final results = await Future.wait([
       ApiService.getMarketLot(widget.lotId),
-      ApiService.getMarketLotOffers(widget.lotId),
+      // 2026-12-24: the lot offer board is FARMER-OWNER-ONLY (403 for buyers
+      // — the old call was swallowed into an always-empty list). Buyers see
+      // THEIR OWN offers via /v1/offers/mine (the mandi board stays private).
+      ApiService.getMyOffers(filter: 'sent', targetType: 'lot'),
     ]);
     if (!mounted) return;
+    final mine = (results[1] as List<Map<String, dynamic>>)
+        .where((o) => strOf(o, ['targetId']) == widget.lotId)
+        .toList();
     setState(() {
       _lot = results[0] as Map<String, dynamic>;
-      _offers = results[1] as List<Map<String, dynamic>>;
+      _offers = mine;
       _loading = false;
     });
   }
@@ -125,8 +131,8 @@ class _LotDetailPageState extends State<LotDetailPage> {
                           child: Row(
                             children: [
                               Text(
-                                trLang(widget.lang, 'Offers (${_offers.length})', 'ऑफर (${_offers.length})',
-                                    'ऑफर (${_offers.length})'),
+                                trLang(widget.lang, 'My offers (${_offers.length})', 'मेरे ऑफर (${_offers.length})',
+                                    'माझे ऑफर (${_offers.length})'),
                                 style: GoogleFonts.inter(
                                     fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF334155)),
                               ),
@@ -150,10 +156,14 @@ class _LotDetailPageState extends State<LotDetailPage> {
                         if (_offers.isEmpty)
                           farmerEmptyState(
                             Icons.local_offer_outlined,
-                            trLang(widget.lang, 'No offers yet', 'अभी कोई ऑफर नहीं',
-                                'अजून कोणता ऑफर नाही'),
-                            trLang(widget.lang, 'Be the first to bid on this lot.',
-                                'इस लॉट पर पहली बोली लगाएं।', 'या लॉटवर पहिली बोली टाका.'),
+                            trLang(widget.lang, 'You have not offered on this lot yet', 'आपने इस लॉट पर अभी ऑफर नहीं किया',
+                                'तुम्ही या लॉटवर अजून ऑफर केलेला नाही'),
+                            trLang(
+                              widget.lang,
+                              'Tap Place Offer — the farmer sees it instantly on their lot. Other buyers\' bids stay hidden from everyone but the farmer (mandi privacy).',
+                              'Place Offer दबाएं — किसान को तुरंत दिखेगा। दूसरे खरीदारों की बोलियाँ सिर्फ किसान को दिखती हैं।',
+                              'Place Offer दाबा — शेतकऱ्याला लगेच दिसेल. इतर खरेदीदारांच्या बोल्या फक्त शेतकऱ्यालाच दिसतात.',
+                            ),
                             _accent,
                           )
                         else
@@ -249,13 +259,17 @@ class _LotDetailPageState extends State<LotDetailPage> {
     final id = strOf(o, ['id', 'offerId']);
     final price = numOf(o, ['pricePerUnit', 'amount']);
     final qty = numOf(o, ['quantity']);
-    final by = strOf(o, ['buyerName', 'byName', 'vyapariName', 'name'], '—');
-    final status = strOf(o, ['status'], 'open').toLowerCase();
-    final mine = o['mine'] == true || o['isMine'] == true;
+    final unit = strOf(o, ['unit'], 'q');
+    final status = strOf(o, ['status'], 'pending').toLowerCase();
+    final mine = true; // this page lists only MY offers (offers/mine sent)
+    final counter = o['counter'] is Map ? Map<String, dynamic>.from(o['counter'] as Map) : null;
+    final counterPrice = numOf(counter ?? const {}, ['pricePerUnit']);
+    final accepted = status == 'accepted';
 
     return farmerCard(
       borderColor: _accent.withValues(alpha: 0.25),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
             width: 38,
@@ -272,20 +286,45 @@ class _LotDetailPageState extends State<LotDetailPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '₹${(price ?? 0).round()}/q${qty != null ? ' · ${qty.toStringAsFixed(qty % 1 == 0 ? 0 : 1)} q' : ''}',
+                  '₹${(price ?? 0).round()}/$unit${qty != null ? ' · ${qty.toStringAsFixed(qty % 1 == 0 ? 0 : 1)} $unit' : ''}',
                   style: GoogleFonts.inter(
                       fontSize: 13, fontWeight: FontWeight.w800, color: const Color(0xFF1E293B)),
                 ),
-                Text(
-                  '$by${mine ? ' · ${trLang(widget.lang, 'you', 'आप', 'तुम्ही')}' : ''} · $status',
-                  style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF64748B)),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                if (counterPrice != null)
+                  Text(
+                    trLang(widget.lang, 'Farmer countered: ₹${counterPrice.round()}/$unit — tap Withdraw and place a new offer to accept it.',
+                        'किसान का काउंटर: ₹${counterPrice.round()}/$unit — मानने के लिए Withdraw दबाकर नया ऑफर करें।',
+                        'शेतकऱ्याचे काउंटर: ₹${counterPrice.round()}/$unit — मान्यतेसाठी Withdraw दाबून नवीन ऑफर करा.'),
+                    style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.w600, color: const Color(0xFF7C3AED)),
+                  )
+                else
+                  Text(
+                    '${trLang(widget.lang, 'you', 'आप', 'तुम्ही')} · ${trLang(
+                      widget.lang,
+                      accepted
+                          ? 'ACCEPTED by the farmer — deal confirmed'
+                          : status == 'pending'
+                              ? 'pending with the farmer'
+                              : status,
+                      accepted
+                          ? 'किसान ने स्वीकारा — सौदा पक्का'
+                          : status == 'pending'
+                              ? 'किसान के पास लंबित'
+                              : status,
+                      accepted
+                          ? 'शेतकऱ्याने मान्य केले — दिल निश्चित'
+                          : status == 'pending'
+                              ? 'शेतकऱ्याकडे प्रलंबित'
+                              : status,
+                    )}',
+                    style: GoogleFonts.inter(fontSize: 10.5, color: accepted ? const Color(0xFF15803D) : const Color(0xFF64748B)),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
               ],
             ),
           ),
-          if (mine && status != 'withdrawn' && status != 'accepted')
+          if (mine && status != 'withdrawn' && !accepted)
             TextButton(
               onPressed: _busyId == id
                   ? null

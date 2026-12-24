@@ -401,15 +401,12 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
       scrollable: false,
       child: Column(
         children: [
-          farmerTabPills(
-            tabs: [
-              trLang(widget.lang, 'Matches your crops', 'आपकी फसलों से मैच', 'तुमच्या पिकांशी जुळणी'),
-              trLang(widget.lang, 'All requirements', 'सभी ज़रूरतें', 'सर्व गरजा'),
-              '${trLang(widget.lang, 'My Applications', 'मेरे आवेदन', 'माझे अर्ज')} (${_applications.length})',
-            ],
-            selected: _tab,
-            color: _accent,
-            onTap: (i) => setState(() => _tab = i),
+          // 2026-12-24 (user request): the three tabs are LARGE equal blocks
+          // (same recipe as the rent-land tab grid) so every label shows
+          // FULLY — no more truncation inside the old segmented bar.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+            child: _buildTabBlocks(),
           ),
           Expanded(
             child: _loading
@@ -422,6 +419,59 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildTabBlocks() {
+    final tabs = <String>[
+      trLang(widget.lang, 'Matches your crops', 'आपकी फसलों से मैच', 'तुमच्या पिकांशी जुळणी'),
+      trLang(widget.lang, 'All requirements', 'सभी ज़रूरतें', 'सर्व गरजा'),
+      '${trLang(widget.lang, 'My Applications', 'मेरे आवेदन', 'माझे अर्ज')} (${_applications.length})',
+    ];
+    return Row(
+      children: [
+        for (var i = 0; i < tabs.length; i++) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(
+            child: GestureDetector(
+              key: ValueKey('vyapariReqTab_$i'),
+              onTap: () => setState(() => _tab = i),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                height: 56,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                decoration: BoxDecoration(
+                  color: _tab == i ? _accent : Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: _tab == i ? _accent : const Color(0xFFE2E8F0)),
+                  boxShadow: _tab == i
+                      ? [
+                          BoxShadow(
+                            color: _accent.withValues(alpha: 0.35),
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: Text(
+                  tabs[i],
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    height: 1.15,
+                    fontWeight: FontWeight.bold,
+                    color: _tab == i ? Colors.white : const Color(0xFF475569),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 

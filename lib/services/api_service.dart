@@ -6324,6 +6324,18 @@ class ApiService {
     }
   }
 
+  /// F4b. Lot offer board — GET /v1/market/lots/{id}/offers → `{data, analytics}`.
+  /// **Farmer-owner-only** (403 LOT_FORBIDDEN otherwise — live-verified) with
+  /// a per-buyer trust summary, best-rate first; `analytics` carries
+  /// totalOffers / bestRate / avgRate / rateVsExpected. This is how the
+  /// farmer sees vyapari offers in real time (the lot doc itself never gets
+  /// offer fields for lot targets — backend only bumps offersCount for
+  /// DEMAND targets).
+  static Future<Map<String, dynamic>> getLotOfferBoard(String lotId) async {
+    final d = await _sendJson('GET', '/v1/market/lots/$lotId/offers');
+    return d is Map ? Map<String, dynamic>.from(d) : {};
+  }
+
   /// V8-V10. Offers — POST /v1/offers {targetType, targetId, pricePerUnit,
   /// quantity, ...}; accept / counter / reject / withdraw; GET /v1/offers/mine.
   static Future<void> placeOffer(Map<String, dynamic> payload) async =>
@@ -6335,9 +6347,11 @@ class ApiService {
     await _sendJson('POST', '/v1/offers/$offerId/$action', payload);
   }
 
-  static Future<List<Map<String, dynamic>>> getMyOffers() async {
+  static Future<List<Map<String, dynamic>>> getMyOffers({String filter = 'sent', String targetType = ''}) async {
     try {
-      return _listOf(await _sendJson('GET', '/v1/offers/mine'), ['data', 'items', 'offers']);
+      final qs = <String>['filter=$filter'];
+      if (targetType.isNotEmpty) qs.add('targetType=$targetType');
+      return _listOf(await _sendJson('GET', '/v1/offers/mine?${qs.join('&')}'), ['data', 'items', 'offers']);
     } catch (_) {
       return [];
     }

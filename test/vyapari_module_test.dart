@@ -92,10 +92,16 @@ void main() {
         return jsonResp({'data': [lot()], 'total': 1}, 200);
       case '/v1/market/lots/lot-1':
         return jsonResp({'data': lot()}, 200);
-      case '/v1/market/lots/lot-1/offers':
+      case '/v1/offers/mine':
+        // 2026-12-24: the buyer-side list is /v1/offers/mine (the lot board
+        // is farmer-owner-only).
         return jsonResp({
           'data': [
-            {'id': 'off-1', 'pricePerUnit': 1500, 'quantity': 100, 'buyerName': 'Dev Vyapari', 'status': 'open', 'mine': true},
+            {
+              'id': 'off-1', 'targetType': 'lot', 'targetId': 'lot-1',
+              'pricePerUnit': 1500, 'quantity': 100, 'unit': 'quintal',
+              'status': 'pending',
+            },
           ],
         }, 200);
       case '/v1/broker/leads':
@@ -349,7 +355,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 600));
         expect(find.byType(LotDetailPage), findsOneWidget);
-        expect(find.text('Offers (1)'), findsOneWidget);
+        expect(find.text('My offers (1)'), findsOneWidget);
         expect(find.text('Place Offer'), findsOneWidget);
         // Open the offer dialog and submit.
         await tester.tap(find.widgetWithText(ElevatedButton, 'Place Offer'));

@@ -13,6 +13,7 @@ import '../../widgets/media_picker_sheet.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../services/api_service.dart';
 import '../../widgets/load_error_state.dart';
+import '../chat/chat_thread_page.dart';
 import 'book_vehicle_page.dart';
 import 'farmer_page_common.dart';
 
@@ -33,6 +34,10 @@ class _MyProducePageState extends State<MyProducePage> {
   bool _isLoading = true;
   List<Map<String, dynamic>> _lots = [];
   List<Map<String, dynamic>> _buyerLeads = [];
+  // lotId → live offers count from GET /v1/market/lots/{id}/offers analytics
+  // (2026-12-24: the lot doc never carries offer fields for lot targets, so
+  // counts are fetched per open lot after load).
+  final Map<String, int> _offerCounts = {};
   String _leadFilter = 'all';
   String? _busyId;
   String? _loadError;
@@ -65,6 +70,25 @@ class _MyProducePageState extends State<MyProducePage> {
         _loadError = ApiService.lastLoadError(ApiService.tagFarmerProduce);
         _isLoading = false;
       });
+      _refreshOfferCounts();
+    }
+  }
+
+  /// Live offers count per OPEN lot — GET /v1/market/lots/{id}/offers returns
+  /// `analytics.totalOffers`; failures (non-open lots 409 etc.) leave the
+  /// count hidden rather than blocking the page.
+  Future<void> _refreshOfferCounts() async {
+    final openLots = _lots
+        .where((l) => strOf(l, ['status'], '').toLowerCase() == 'open')
+        .toList();
+    for (final lot in openLots) {
+      final id = strOf(lot, ['id', 'lotId']);
+      try {
+        final board = await ApiService.getLotOfferBoard(id);
+        final analytics = board['analytics'];
+        final count = analytics is Map ? (analytics['totalOffers'] as num?)?.toInt() ?? 0 : 0;
+        if (mounted) setState(() => _offerCounts[id] = count);
+      } catch (_) {}
     }
   }
 
@@ -421,11 +445,13 @@ class _MyProducePageState extends State<MyProducePage> {
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
                               Text(
-                                _t(en: 'Top Vyapari Offer', hi: 'सर्वोच्च बोली', mr: 'सर्वोच्च लिलाव बोली'),
+                                _t(en: 'Vyapari Offers', hi: 'व्यापारी ऑफर', mr: 'व्यापारी ऑफर'),
                                 style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF15803D), fontWeight: FontWeight.bold),
                               ),
                               Text(
-                                strOf(lot, ['highestBid', 'topBid'], _t(en: 'No bids yet', hi: 'अभी कोई बोली नहीं', mr: 'अजून बोली नाही')),
+                                _offerCounts.containsKey(strOf(lot, ['id', 'lotId']))
+                                    ? '(${_offerCounts[strOf(lot, ['id', 'lotId'])]})'
+                                    : _t(en: '—', hi: '—', mr: '—'),
                                 style: GoogleFonts.inter(
                                   fontSize: 12.5,
                                   fontWeight: FontWeight.bold,
@@ -441,6 +467,37 @@ class _MyProducePageState extends State<MyProducePage> {
                       ],
                     ),
                     const SizedBox(height: 8),
+                    // 2026-12-24: live vyapari offers on this lot — the board
+                    // endpoint is owner-only and carries buyer trust summaries
+                    // + Accept/Counter actions, so a placed offer updates the
+                    // farmer here in real time.
+                    if (strOf(lot, ['status'], '').toLowerCase() == 'open')
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: ElevatedButton.icon(
+                            onPressed: _busyId == strOf(lot, ['id', 'lotId'])
+                                ? null
+                                : () => _showLotOffers(lot),
+                            icon: const Icon(Icons.local_offer_rounded, size: 14),
+                            label: Text(
+                              _t(
+                                en: 'Offers (${_offerCounts[strOf(lot, ['id', 'lotId'])] ?? '…'})',
+                                hi: 'ऑफर (${_offerCounts[strOf(lot, ['id', 'lotId'])] ?? '…'})',
+                                mr: 'ऑफर (${_offerCounts[strOf(lot, ['id', 'lotId'])] ?? '…'})',
+                              ),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF15803D),
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                              textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                            ),
+                          ),
+                        ),
+                      ),
                     Row(
                       children: [
                         const Icon(Icons.location_on_outlined, size: 14, color: Color(0xFF64748B)),
@@ -658,6 +715,29 @@ class _MyProducePageState extends State<MyProducePage> {
       if (mounted) setState(() => _busyId = null);
     }
     await _loadLots();
+  }
+
+  /// 2026-12-24: the lot's live offer board (owner-only endpoint) — best
+  /// rate first with buyer trust summaries. Accept / Counter act on the
+  /// offer server-side; Chat opens the negotiation thread that was created
+  /// with the offer (room id = offer id).
+  void _showLotOffers(Map<String, dynamic> lot) {
+    final lotId = strOf(lot, ['id', 'lotId']);
+    final crop = strOf(lot, ['crop'], _t(en: 'Produce', hi: 'उपज', mr: 'उत्पादन'));
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (sheetCtx) => _LotOffersSheet(
+        lotId: lotId,
+        crop: crop,
+        lang: widget.lang,
+        onChanged: () {
+          _refreshOfferCounts();
+          _loadLots();
+        },
+      ),
+    );
   }
 
   /// Publish a pending_review lot (owner-only relist — no admin step; the
@@ -1401,6 +1481,381 @@ class _PostLotDialogState extends State<PostLotDialog> {
           ),
         ),
       ],
+    );
+  }
+}
+
+// ==========================================================================
+// Lot offer board sheet (2026-12-24) — farmer-side view of the live vyapari
+// offers on one lot. Data: GET /v1/market/lots/{id}/offers (owner-only,
+// best-rate first, per-buyer trust summary + board analytics). Actions:
+// Accept / Counter (POST /v1/offers/{id}/{accept|counter}) and Chat (the
+// negotiation thread created with the offer — room id = offer id).
+// ==========================================================================
+
+class _LotOffersSheet extends StatefulWidget {
+  final String lotId;
+  final String crop;
+  final String lang;
+  final VoidCallback onChanged;
+
+  const _LotOffersSheet({
+    required this.lotId,
+    required this.crop,
+    required this.lang,
+    required this.onChanged,
+  });
+
+  @override
+  State<_LotOffersSheet> createState() => _LotOffersSheetState();
+}
+
+class _LotOffersSheetState extends State<_LotOffersSheet> {
+  static const Color _accent = Color(0xFF15803D);
+
+  bool _loading = true;
+  String? _error;
+  List<Map<String, dynamic>> _offers = [];
+  Map<String, dynamic> _analytics = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final board = await ApiService.getLotOfferBoard(widget.lotId);
+      if (!mounted) return;
+      setState(() {
+        final data = board['data'];
+        _offers = data is List
+            ? data.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+            : [];
+        final analytics = board['analytics'];
+        _analytics = analytics is Map ? Map<String, dynamic>.from(analytics) : {};
+        _loading = false;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.message; // verbatim server error (e.g. owner-only 403)
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = trLang(widget.lang, 'Could not load offers — please try again.',
+            'ऑफर लोड नहीं हो सके — पुनः प्रयास करें।', 'ऑफर लोड झाले नाहीत — पुन्हा प्रयत्न करा.');
+      });
+    }
+  }
+
+  Future<void> _act(Map<String, dynamic> offer, String action, {num? counterPrice}) async {
+    final id = strOf(offer, ['id', 'offerId']);
+    try {
+      await ApiService.offerAction(id, action, counterPrice: counterPrice);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      farmerToast(
+        context,
+        trLang(
+          widget.lang,
+          action == 'accept'
+              ? 'Offer accepted — deal confirmed with ${strOf(offer, ['fromName'], trLang(widget.lang, 'the buyer', 'खरीदार', 'खरेदीदार'))}.'
+              : action == 'counter'
+                  ? 'Counter offer sent.'
+                  : 'Offer declined.',
+          action == 'accept'
+              ? 'ऑफर स्वीकारा — ${strOf(offer, ['fromName'], 'खरीदार')} के साथ सौदा पक्का।'
+              : action == 'counter'
+                  ? 'काउंटर ऑफर भेजा गया।'
+                  : 'ऑफर अस्वीकार किया गया।',
+          action == 'accept'
+              ? 'ऑफर मान्य — ${strOf(offer, ['fromName'], 'खरेदीदार')} सोबत दिल निश्चित.'
+              : action == 'counter'
+                  ? 'काउंटर ऑफर पाठवला.'
+                  : 'ऑफर नाकारला.',
+        ),
+        _accent,
+      );
+      widget.onChanged();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      farmerToast(context, e.message, Colors.red.shade700);
+    }
+  }
+
+  Future<void> _showCounterDialog(Map<String, dynamic> offer) async {
+    final current = numOf(offer, ['pricePerUnit']) ?? 0;
+    final ctrl = TextEditingController(text: current > 0 ? current.toStringAsFixed(0) : '');
+    final countered = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(
+          trLang(widget.lang, 'Counter offer (₹/${strOf(offer, ['unit'], 'quintal')})', 'काउंटर ऑफर (₹/${strOf(offer, ['unit'], 'क्विंटल')})', 'काउंटर ऑफर (₹/${strOf(offer, ['unit'], 'क्विंटल')})'),
+          style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold),
+        ),
+        content: TextField(
+          controller: ctrl,
+          keyboardType: TextInputType.number,
+          autofocus: true,
+          decoration: farmerInputDeco(
+            trLang(widget.lang, 'Your rate', 'आपका भाव', 'तुमचा भाव'),
+            icon: Icons.currency_rupee_rounded,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(trLang(widget.lang, 'Cancel', 'रद्द', 'रद्द करा')),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: _accent, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: Text(trLang(widget.lang, 'Send', 'भेजें', 'पाठवा')),
+          ),
+        ],
+      ),
+    );
+    if (countered == null || countered.isEmpty) return;
+    final price = num.tryParse(countered);
+    if (price == null || price <= 0) return;
+    await _act(offer, 'counter', counterPrice: price);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final total = _offers.length;
+    final best = numOf(_analytics, ['bestRate']);
+    final avg = numOf(_analytics, ['avgRate']);
+    final expected = numOf(_analytics, ['rateVsExpected', 'expected']);
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(2)),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                trLang(widget.lang, 'Offers on ${widget.crop} ($total)', '${widget.crop} पर ऑफर ($total)', '${widget.crop} वरील ऑफर ($total)'),
+                style: GoogleFonts.inter(fontSize: 15.5, fontWeight: FontWeight.bold, color: const Color(0xFF0F172A)),
+              ),
+              if (best != null && best > 0) ...[
+                const SizedBox(height: 6),
+                Text(
+                  trLang(
+                    widget.lang,
+                    'Best ₹$best${avg != null && avg > 0 ? ' · avg ₹${avg.toStringAsFixed(avg % 1 == 0 ? 0 : 2)}' : ''}${expected != null && expected > 0 ? ' · your rate ₹$expected' : ''}',
+                    'सर्वोत्तम ₹$best${avg != null && avg > 0 ? ' · औसत ₹${avg.toStringAsFixed(avg % 1 == 0 ? 0 : 2)}' : ''}${expected != null && expected > 0 ? ' · आपका भाव ₹$expected' : ''}',
+                    'सर्वोत्तम ₹$best${avg != null && avg > 0 ? ' · सरासरी ₹${avg.toStringAsFixed(avg % 1 == 0 ? 0 : 2)}' : ''}${expected != null && expected > 0 ? ' · तुमचा भाव ₹$expected' : ''}',
+                  ),
+                  style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
+                ),
+              ],
+              const SizedBox(height: 12),
+              if (_loading)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 24),
+                  child: Center(child: CircularProgressIndicator(color: _accent)),
+                )
+              else if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  child: Column(
+                    children: [
+                      Text(_error!, style: GoogleFonts.inter(fontSize: 11.5, color: Colors.red.shade700)),
+                      TextButton(onPressed: _load, child: Text(trLang(widget.lang, 'Retry', 'पुनः प्रयास', 'पुन्हा प्रयत्न'))),
+                    ],
+                  ),
+                )
+              else if (_offers.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  child: Center(
+                    child: Text(
+                      trLang(widget.lang, 'No offers yet — shared with vyaparis in Find Produce.', 'अभी कोई ऑफर नहीं — Find Produce में व्यापारियों को दिख रहा है।', 'अजून ऑफर नाहीत — Find Produce मध्ये व्यापाऱ्यांना दिसत आहे.'),
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF94A3B8)),
+                    ),
+                  ),
+                )
+              else
+                for (final o in _offers) _offerCard(o),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _offerCard(Map<String, dynamic> o) {
+    final name = strOf(o, ['fromName'], trLang(widget.lang, 'Vyapari', 'व्यापारी', 'व्यापारी'));
+    final price = numOf(o, ['pricePerUnit']);
+    final qty = numOf(o, ['quantity']);
+    final unit = strOf(o, ['unit'], 'quintal');
+    final status = strOf(o, ['status'], 'pending');
+    final buyer = o['buyer'] is Map ? Map<String, dynamic>.from(o['buyer'] as Map) : const <String, dynamic>{};
+    final verified = buyer['verified'] == true;
+    final counter = o['counter'] is Map ? Map<String, dynamic>.from(o['counter'] as Map) : null;
+    final id = strOf(o, ['id', 'offerId']);
+    final pending = status == 'pending';
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 17,
+                backgroundColor: const Color(0xFFDCFCE7),
+                child: Text(
+                  name.isNotEmpty ? name[0].toUpperCase() : 'V',
+                  style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: _accent),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(name,
+                              style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
+                              maxLines: 1, overflow: TextOverflow.ellipsis),
+                        ),
+                        if (verified) ...[
+                          const SizedBox(width: 4),
+                          const Icon(Icons.verified_rounded, size: 14, color: Color(0xFF0284C7)),
+                        ],
+                      ],
+                    ),
+                    Text(
+                      [
+                        if (strOf(buyer, ['district']).isNotEmpty) strOf(buyer, ['district']),
+                        if ((buyer['completedPurchases'] as num?) != null)
+                          '${buyer['completedPurchases']} ${trLang(widget.lang, 'deals', 'सौदे', 'उत्पादने')}',
+                      ].join(' · '),
+                      style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF64748B)),
+                    ),
+                  ],
+                ),
+              ),
+              farmerStatusChip(
+                status == 'accepted'
+                    ? trLang(widget.lang, 'ACCEPTED', 'स्वीकृत', 'मान्य')
+                    : status == 'rejected'
+                        ? trLang(widget.lang, 'DECLINED', 'अस्वीकृत', 'नाकारले')
+                        : status == 'withdrawn'
+                            ? trLang(widget.lang, 'WITHDRAWN', 'वापस', 'मागे')
+                            : trLang(widget.lang, 'PENDING', 'लंबित', 'प्रलंबित'),
+                status == 'accepted'
+                    ? const Color(0xFF15803D)
+                    : status == 'pending'
+                        ? const Color(0xFFB45309)
+                        : const Color(0xFF64748B),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            trLang(
+              widget.lang,
+              '₹${price ?? '—'}/$unit · ${qty ?? '—'} $unit',
+              '₹${price ?? '—'}/$unit · ${qty ?? '—'} $unit',
+              '₹${price ?? '—'}/$unit · ${qty ?? '—'} $unit',
+            ),
+            style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w800, color: _accent),
+          ),
+          if (counter != null && numOf(counter, ['pricePerUnit']) != null) ...[
+            const SizedBox(height: 3),
+            Text(
+              trLang(widget.lang, 'You countered ₹${numOf(counter, ['pricePerUnit'])}/$unit',
+                  'आपने काउंटर किया ₹${numOf(counter, ['pricePerUnit'])}/$unit', 'तुम्ही काउंटर केले ₹${numOf(counter, ['pricePerUnit'])}/$unit'),
+              style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.w600, color: const Color(0xFF7C3AED)),
+            ),
+          ],
+          if (strOf(o, ['message']).isNotEmpty) ...[
+            const SizedBox(height: 3),
+            Text('“${strOf(o, ['message'])}”',
+                style: GoogleFonts.inter(fontSize: 10.5, fontStyle: FontStyle.italic, color: const Color(0xFF475569))),
+          ],
+          if (pending) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: () => _act(o, 'accept'),
+                    icon: const Icon(Icons.check_rounded, size: 14),
+                    label: Text(trLang(widget.lang, 'Accept', 'स्वीकारें', 'मान्य करा')),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _accent,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 7),
+                      textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _showCounterDialog(o),
+                    icon: const Icon(Icons.handshake_rounded, size: 14),
+                    label: Text(trLang(widget.lang, 'Counter', 'काउंटर', 'काउंटर')),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF7C3AED),
+                      side: BorderSide(color: Colors.purple.withValues(alpha: 0.4)),
+                      padding: const EdgeInsets.symmetric(vertical: 7),
+                      textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                IconButton(
+                  tooltip: trLang(widget.lang, 'Chat with buyer', 'खरीदार से चैट', 'खरेदीदाराशी चॅट'),
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    Navigator.of(context).push(MaterialPageRoute(
+                      builder: (_) => ChatThreadPage(roomId: id, title: name, lang: widget.lang, accent: _accent),
+                    ));
+                  },
+                  icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18, color: _accent),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

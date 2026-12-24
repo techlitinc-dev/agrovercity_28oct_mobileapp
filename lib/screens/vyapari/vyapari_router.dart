@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'find_produce_page.dart';
 import 'mandi_prices_page.dart';
 import 'my_connections_page.dart';
+import 'my_offers_page.dart';
 import 'post_requirement_page.dart';
 import 'vyapari_dashboard_page.dart';
 
@@ -14,6 +15,7 @@ bool openVyapariFeature(BuildContext context, String tileTitle, {String lang = '
   final page = switch (tileTitle) {
     'Dashboard' => VyapariDashboardPage(lang: lang),
     'Find Produce' => FindProducePage(lang: lang),
+    'My Offers' => VyapariMyOffersPage(lang: lang),
     'Post Requirement' => PostRequirementPage(lang: lang),
     'My Connections' => VyapariConnectionsPage(lang: lang),
     'Mandi Prices' => VyapariMandiPricesPage(lang: lang),

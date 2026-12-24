@@ -41,6 +41,7 @@ import 'vyapari_dashboard_page.dart';
 import 'find_produce_page.dart';
 import 'mandi_prices_page.dart';
 import 'my_connections_page.dart';
+import 'my_offers_page.dart';
 import 'post_requirement_page.dart';
 
 class VyapariLandingScreen extends StatefulWidget {
@@ -1398,6 +1399,13 @@ class _VyapariLandingScreenState extends State<VyapariLandingScreen> {
         _loc(en: 'Find Produce', hi: 'उत्पाद खोजें', mr: 'उत्पादन शोधा'),
         _loc(en: 'Farmer lots open for bidding', hi: 'बोली हेतु किसान लॉट', mr: 'बोलीसाठी शेतकरी लॉट'),
         () => _openPage(FindProducePage(lang: _currentLanguage)),
+      ),
+      (
+        Icons.local_offer_rounded,
+        const Color(0xFF7C4A03),
+        _loc(en: 'My Offers', hi: 'मेरे ऑफर', mr: 'माझे ऑफर'),
+        _loc(en: 'Your bids & the farmer\'s response', hi: 'आपकी बोलियाँ व किसान का जवाब', mr: 'तुमच्या बोल्या व शेतकऱ्याचे उत्तर'),
+        () => _openPage(VyapariMyOffersPage(lang: _currentLanguage)),
       ),
       (
         Icons.post_add_rounded,
