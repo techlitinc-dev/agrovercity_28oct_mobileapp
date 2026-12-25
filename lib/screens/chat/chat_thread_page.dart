@@ -45,6 +45,13 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   bool _sending = false;
   String _myId = '';
   String? _closedNotice;
+  // 2026-12-25: set when the room is an offer-negotiation thread whose offer
+  // is already terminal (accepted/rejected/withdrawn/expired — the server
+  // rejects new messages with "this thread is closed"). Detected up front
+  // via GET /v1/offers/{roomId} (the room id IS the offer id); unlike a
+  // send-time refusal this banner cannot be dismissed — the composer stays
+  // disabled so the user can't type into a dead thread.
+  bool _hardClosed = false;
   Timer? _poll;
 
   @override
@@ -66,6 +73,46 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     final user = await StorageService.getUser();
     _myId = user?.id ?? '';
     await _load();
+    await _probeOfferClosure();
+  }
+
+  /// Offer rooms (kind "offer") are keyed by the OFFER id. When the offer
+  /// reaches a terminal status the server makes the thread read-only —
+  /// including 24 h auto-expiry — so detect that before the user types.
+  Future<void> _probeOfferClosure() async {
+    if (widget.roomId.isEmpty) return;
+    final offer = await ApiService.getOffer(widget.roomId);
+    if (!mounted || offer == null) return;
+    final status = strOf(offer, ['status']);
+    const terminal = {'accepted', 'rejected', 'withdrawn', 'expired'};
+    if (!terminal.contains(status)) return;
+    final reason = switch (status) {
+      'accepted' => trLang(widget.lang,
+          'the offer was accepted — the deal moved to confirmation',
+          'ऑफर स्वीकार हो गया — सौदा पुष्टि पर चला गया',
+          'ऑफर मान्य झाला — सौदा निश्चितीकडे गेला'),
+      'rejected' => trLang(widget.lang,
+          'the offer was declined',
+          'ऑफर अस्वीकार कर दिया गया',
+          'ऑफर नाकारला गेला'),
+      'withdrawn' => trLang(widget.lang,
+          'the offer was withdrawn',
+          'ऑफर वापस ले लिया गया',
+          'ऑफर मागे घेतला गेला'),
+      _ => trLang(widget.lang,
+          'the offer expired (offers close 24 hours after they are placed)',
+          'ऑफर समाप्त हो गया (ऑफर देने के 24 घंटे बंद हो जाते हैं)',
+          'ऑफरची वेळ संपली (ऑफर दिल्यापासून 24 तासांनी बंद होतात)'),
+    };
+    setState(() {
+      _hardClosed = true;
+      _closedNotice ??= trLang(
+        widget.lang,
+        'This negotiation chat is closed because $reason. Chats stay private between the two parties; only the admin can monitor or export them.',
+        'यह बातचीत चैट इसलिए बंद है क्योंकि $reason। चैट दोनों पक्षों के बीच निजी रहती है; केवल एडमिन ही उसे मॉनिटर या एक्सपोर्ट कर सकता है।',
+        'ही चर्चा चॅट बंद आहे कारण $reason. चॅट दोन पक्षांमध्ये खाजगी राहते; फक्त ॲडमिनच ती मॉनिटर किंवा एक्सपोर्ट करू शकतो.',
+      );
+    });
   }
 
   bool _isMine(Map<String, dynamic> m) {
@@ -124,7 +171,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
 
   Future<void> _send() async {
     final text = _msgCtrl.text.trim();
-    if (text.isEmpty || _sending || widget.roomId.isEmpty) return;
+    if (text.isEmpty || _sending || widget.roomId.isEmpty || _hardClosed) return;
     setState(() => _sending = true);
     try {
       final sent = await ApiService.sendChatRoomMessage(widget.roomId, text);
@@ -413,11 +460,18 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
             ),
           ),
           InkWell(
-            onTap: () => setState(() => _closedNotice = null),
+            // A send-time refusal is dismissible (re-enables the composer);
+            // a proactively detected terminal offer is not — the thread is
+            // permanently read-only.
+            onTap: _hardClosed ? null : () => setState(() => _closedNotice = null),
             borderRadius: BorderRadius.circular(8),
-            child: const Padding(
-              padding: EdgeInsets.all(4),
-              child: Icon(Icons.close_rounded, size: 15, color: Color(0xFFEA580C)),
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Icon(
+                _hardClosed ? Icons.lock_outline_rounded : Icons.close_rounded,
+                size: 15,
+                color: const Color(0xFFEA580C),
+              ),
             ),
           ),
         ],

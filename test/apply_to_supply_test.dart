@@ -21,12 +21,25 @@ void main() {
   const token =
       'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ0ZXN0LXVzZXIiLCJ0eXBlIjoiYWNjZXNzIiwianRpIjoidGVzdCIsImV4cCI6NDAwMDAwMDAwMCwiaWF0IjoxNzAwMDAwMDAwfQ.testsig';
 
+  // A FUTURE supply date — the sheet (correctly) blocks Send when the
+  // neededBy prefill is in the past, so a pinned date rots this fixture
+  // (2026-12: the original '2026-12-22' fixture went stale and both payload
+  // tests started failing for the right app behavior).
+  final futureNeededBy =
+      DateTime.now().add(const Duration(days: 5)).toIso8601String().substring(0, 10);
+  final futureNeededByDisplay = () {
+    final d = DateTime.now().add(const Duration(days: 5));
+    final m = d.month.toString().padLeft(2, '0');
+    final day = d.day.toString().padLeft(2, '0');
+    return '$m/$day/${d.year}';
+  }();
+
   Map<String, dynamic> demand() => {
         'id': 'dem_probe1',
         'crop': 'mango',
         'quantity': 10.0,
         'targetPrice': 2500,
-        'neededBy': '2026-12-22',
+        'neededBy': futureNeededBy,
         'deliveryLocation': 'pune',
         'status': 'open',
       };
@@ -87,7 +100,7 @@ void main() {
 
       await openApplySheet(tester);
       // neededBy prefills the required supply date.
-      expect(find.text('12/22/2026'), findsOneWidget);
+      expect(find.text(futureNeededByDisplay), findsOneWidget);
 
       await tester.tap(find.text('Send Application'));
       await tester.pumpAndSettle();
@@ -98,7 +111,7 @@ void main() {
       expect(body['pricePerUnit'], 2500.0);
       expect(body['quantity'], 10.0);
       expect(body['supplyBasis'], 'farmGate');
-      expect(body['availableDate'], '2026-12-22');
+      expect(body['availableDate'], futureNeededBy);
       expect(body['canRecur'], isFalse);
       expect(body['termsAccepted'], isTrue);
       // The rejected legacy values must never be sent again.

@@ -12,7 +12,6 @@ import 'package:agrovercity_mobile/screens/farmer/book_vehicle_page.dart';
 import 'package:agrovercity_mobile/screens/farmer/my_produce_page.dart';
 import 'package:agrovercity_mobile/screens/transporter/transporter_trip_detail_page.dart';
 import 'package:agrovercity_mobile/screens/user_profile_screen.dart';
-import 'package:agrovercity_mobile/screens/vyapari/my_connections_page.dart';
 import 'package:agrovercity_mobile/widgets/agrovercity_menu_sheet.dart';
 
 /// Ratings & Reviews as a common feature (2026-12-25 user request):
@@ -212,37 +211,12 @@ void main() {
   });
 
   // ----------------------- 6. vyapari rates the farmer -----------------------
-
-  testWidgets('Vyapari deals: completed deal shows Rate farmer and posts lot_purchase',
-      (tester) async {
-    Map<String, dynamic>? ratingBody;
-    await pump(tester, const VyapariConnectionsPage(lang: 'en'), (req) async {
-      if (req.method == 'POST' && req.url.path == '/v1/ratings') {
-        ratingBody = jsonDecode(req.body) as Map<String, dynamic>;
-        return jsonResp({'ok': true}, 201);
-      }
-      if (req.url.path == '/v1/broker/deals') {
-        return jsonResp({
-          'data': [
-            {'id': 'deal-1', 'commodity': 'Onion', 'buyerName': 'Daya Vyapari', 'quantityQuintals': 20, 'status': 'completed'},
-          ],
-        }, 200);
-      }
-      return empty(req);
-    }, act: () async {
-      await tester.tap(find.text('Deals (1)'));
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(find.text('Rate farmer'), findsOneWidget);
-      await tester.tap(find.text('Rate farmer'));
-      await tester.pump(const Duration(milliseconds: 400));
-      await tester.tap(find.widgetWithText(ElevatedButton, 'Submit Rating'));
-      await tester.pump(const Duration(milliseconds: 600));
-      expect(ratingBody, isNotNull);
-      expect(ratingBody!['bookingKind'], 'lot_purchase');
-      expect(ratingBody!['bookingId'], 'deal-1');
-    });
-    await tester.pumpWidget(const SizedBox());
-  });
+  // REMOVED 2026-12-25 (user decision): the vyapari My Connections Leads +
+  // Deals tabs — the only home of the deal-card "Rate farmer" flow — were
+  // deleted with their full functionality (the broker desk is unusable for
+  // the seller persona). The shared rating dialog + lot_purchase submit
+  // client remain for any future surface; the Ratings & Reviews center
+  // keeps showing given/received ratings.
 
   // ------------------------- 7. student rates the course -------------------------
 

@@ -469,23 +469,15 @@ void main() {
   });
 
   group('VyapariConnectionsPage', () {
-    testWidgets('leads tab lists lead; deals tab opens deal detail', (tester) async {
+    testWidgets('2026-12-25: single All Connections view — Leads/Deals silos removed',
+        (tester) async {
       await pumpPage(tester, const VyapariConnectionsPage(), act: () async {
-        // 2026-12-24: tab 0 is the cross-persona All connections view; the
-        // leads live on the second pill.
+        // The cross-persona view is the whole page now.
         expect(find.textContaining('All connections'), findsOneWidget);
-        await tester.tap(find.textContaining('Leads (1)'));
-        await tester.pump(const Duration(milliseconds: 300));
-        expect(find.text('Ramesh Patil'), findsOneWidget);
-        await tester.tap(find.textContaining('Deals (1)'));
-        await tester.pump(const Duration(milliseconds: 300));
-        expect(find.text('Soybean · Sharma Traders'), findsOneWidget);
-        await tester.tap(find.text('Deal detail'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 600));
-        expect(find.text('Milestones'), findsOneWidget);
-        expect(find.text('Advance received'), findsOneWidget);
-        expect(find.text('₹368000'), findsOneWidget); // 4600 × 80
+        // The removed broker-desk silos and their affordances are gone.
+        expect(find.textContaining('Leads ('), findsNothing);
+        expect(find.textContaining('Deals ('), findsNothing);
+        expect(find.text('Add Lead'), findsNothing);
       });
       await tester.pumpWidget(const SizedBox());
     });

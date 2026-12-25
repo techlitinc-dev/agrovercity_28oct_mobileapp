@@ -230,14 +230,18 @@ class _VyapariMyOffersPageState extends State<VyapariMyOffersPage> {
             ? trLang(widget.lang, 'WITHDRAWN', 'वापस लिया', 'मागे घेतला')
             : status == 'rejected'
                 ? trLang(widget.lang, 'DECLINED by farmer', 'किसान ने अस्वीकारा', 'शेतकऱ्याने नाकारले')
-                : counterPrice != null
-                    ? trLang(widget.lang, 'Farmer countered ₹${counterPrice.round()}/$unit', 'किसान का काउंटर ₹${counterPrice.round()}/$unit', 'शेतकऱ्याचे काउंटर ₹${counterPrice.round()}/$unit')
-                    : trLang(widget.lang, 'PENDING with farmer', 'किसान के पास लंबित', 'शेतकऱ्याकडे प्रलंबित');
+                : status == 'expired'
+                    ? trLang(widget.lang, 'EXPIRED (offers close 24 h after placing)', 'समाप्त (ऑफर देने के 24 घंटे बाद बंद)', 'कालबाह्य (ऑफर दिल्यापासून 24 तासांनी बंद)')
+                    : counterPrice != null
+                        ? trLang(widget.lang, 'Farmer countered ₹${counterPrice.round()}/$unit', 'किसान का काउंटर ₹${counterPrice.round()}/$unit', 'शेतकऱ्याचे काउंटर ₹${counterPrice.round()}/$unit')
+                        : trLang(widget.lang, 'PENDING with farmer', 'किसान के पास लंबित', 'शेतकऱ्याकडे प्रलंबित');
     final statusColor = accepted
         ? const Color(0xFF15803D)
         : pending
             ? (counterPrice != null ? const Color(0xFF7C3AED) : const Color(0xFFB45309))
-            : const Color(0xFF64748B);
+            : status == 'expired'
+                ? const Color(0xFF64748B)
+                : const Color(0xFF64748B);
 
     return farmerCard(
       borderColor: _accent.withValues(alpha: 0.25),

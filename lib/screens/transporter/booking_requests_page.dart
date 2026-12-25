@@ -11,7 +11,6 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
 import '../../utils/transporter_local.dart';
-import '../chat/chat_thread_page.dart';
 import '../farmer/farmer_page_common.dart';
 
 class TransporterBookingRequestsPage extends StatefulWidget {
@@ -482,8 +481,11 @@ class _TransporterBookingRequestsPageState extends State<TransporterBookingReque
           ),
           const SizedBox(height: 8),
           Text(
-            trLang(widget.lang, 'Chat unlocks after you accept', 'स्वीकार के बाद चैट खुलेगी',
-                'स्वीकारल्यावर चॅट उघडेल'),
+            // 2026-12-25: the chat only exists after the FARMER confirms the
+            // bid (a booking is created then) — not when the transporter bids.
+            trLang(widget.lang, 'Chat unlocks after the farmer confirms your bid',
+                'किसान आपकी बोली पक्का करे तब चैट खुलेगी',
+                'शेतकरी तुमची बोली निश्चित करेल तेव्हा चॅट उघडेल'),
             style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF94A3B8)),
           ),
           const SizedBox(height: 8),
@@ -1110,8 +1112,15 @@ class _TransporterBookingRequestsPageState extends State<TransporterBookingReque
   /// The farmer accepts the bid (terms + MPIN) and only THEN a booking
   /// exists; the old "Accept Job" hit /bookings/{loadId}/accept and the
   /// server rightly answered BOOKING_NOT_FOUND.
-  void _showBidSheet(Map<String, dynamic> r) {
+  /// 2026-12-25: the MPIN field is shown/required only when this account has
+  /// an MPIN on file (GET /v1/users/me hasMpin) — the server enforces the
+  /// bid MPIN only in that case (transport.py: mpinHash-gated), so the old
+  /// always-on field could block no-MPIN transporters from bidding
+  /// (equipment approve-dialog parity).
+  void _showBidSheet(Map<String, dynamic> r) async {
     final id = strOf(r, ['id', 'loadId']);
+    final hasMpin = await ApiService.getMyHasMpin();
+    if (!mounted) return;
     final fareCtrl = TextEditingController(
         text: numOf(r, ['targetFareRupees', 'targetFare', 'fareRupees'])?.round().toString() ?? '');
     final notesCtrl = TextEditingController();
@@ -1187,17 +1196,19 @@ class _TransporterBookingRequestsPageState extends State<TransporterBookingReque
                   ),
                 ),
                 const SizedBox(height: 10),
-                TextField(
-                  controller: mpinCtrl,
-                  keyboardType: TextInputType.number,
-                  obscureText: true,
-                  maxLength: 4,
-                  decoration: farmerInputDeco(
-                    trLang(widget.lang, '4-digit MPIN *', '4-अंकों का MPIN *', '4-अंकी MPIN *'),
-                    icon: Icons.lock_outline_rounded,
+                if (hasMpin)
+                  TextField(
+                    controller: mpinCtrl,
+                    keyboardType: TextInputType.number,
+                    obscureText: true,
+                    maxLength: 4,
+                    onChanged: (_) => setSheet(() {}),
+                    decoration: farmerInputDeco(
+                      trLang(widget.lang, '4-digit MPIN *', '4-अंकों का MPIN *', '4-अंकी MPIN *'),
+                      icon: Icons.lock_outline_rounded,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
+                if (hasMpin) const SizedBox(height: 8),
                 CheckboxListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
@@ -1247,7 +1258,7 @@ class _TransporterBookingRequestsPageState extends State<TransporterBookingReque
                                   widget.lang, 'Accept the direct-connect terms to bid.', 'बोली के लिए डायरेक्ट-कनेक्ट शर्तें स्वीकारें।', 'बोलीसाठी डायरेक्ट-कनेक्ट अटी मान्य करा.'));
                               return;
                             }
-                            if (mpinCtrl.text.trim().length != 4) {
+                            if (hasMpin && mpinCtrl.text.trim().length != 4) {
                               setSheet(() => error = trLang(
                                   widget.lang, 'Enter your 4-digit MPIN.', 'अपना 4-अंकों का MPIN दर्ज करें।', 'तुमचा 4-अंकी MPIN टाका.'));
                               return;
@@ -1265,9 +1276,9 @@ class _TransporterBookingRequestsPageState extends State<TransporterBookingReque
                                   'vehicleNo': strOf(chosen.first, ['registrationNo', 'registrationNumber']),
                                 if (notesCtrl.text.trim().isNotEmpty) 'notes': notesCtrl.text.trim(),
                                 'termsAccepted': true,
-                                // Server-enforced (live-verified:
-                                // WRONG_MPIN "mpin is required to apply").
-                                'mpin': mpinCtrl.text.trim(),
+                                // Server-enforces the bid MPIN only when this
+                                // account has one on file (mpinHash-gated).
+                                if (hasMpin) 'mpin': mpinCtrl.text.trim(),
                               });
                               if (ctx.mounted) Navigator.pop(ctx);
                               if (mounted) {
@@ -1300,8 +1311,6 @@ class _TransporterBookingRequestsPageState extends State<TransporterBookingReque
   }
 
   void _showAcceptSheet(Map<String, dynamic> r) {
-    final id = strOf(r, ['id', 'loadId']);
-    final farmer = strOf(r, ['farmerName', 'farmer', 'userName', 'bookedBy']);
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -1323,19 +1332,32 @@ class _TransporterBookingRequestsPageState extends State<TransporterBookingReque
                   style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold),
                 ),
               ),
-              ListTile(
-                leading: Icon(Icons.chat_bubble_outline_rounded, color: _accent),
-                title: Text(trLang(widget.lang, 'Chat with farmer', 'किसान से चैट', 'शेतकऱ्याशी चॅट'),
-                    style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600)),
-                subtitle: Text(
-                  trLang(widget.lang, 'Chat unlocks after you accept', 'स्वीकार के बाद चैट खुलेगी',
-                      'स्वीकारल्यावर चॅट उघडेल'),
-                  style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
+              // 2026-12-25: the "Chat with farmer" tile was REMOVED — it fired
+              // POST /v1/chat/direct {bookingId: <loadId>} and the server
+              // answered BOOKING_NOT_FOUND, because /v1/chat/direct has NO
+              // load-level context (swagger-verified). A transporter↔farmer
+              // chat only exists once the FARMER confirms this bid (a trb_…
+              // booking is created and its room ensured) — that chat is
+              // reachable under My Connections.
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+                child: Row(
+                  children: [
+                    const Icon(Icons.lock_outline_rounded, size: 13, color: Color(0xFF94A3B8)),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        trLang(
+                          widget.lang,
+                          'Chat unlocks once the farmer confirms your bid — find it under My Connections.',
+                          'जब किसान आपकी बोली पक्का करेगा तब चैट खुलेगी — My Connections में मिलेगी।',
+                          'शेतकरी तुमची बोली निश्चित करेल तेव्हा चॅट उघडेल — My Connections मध्ये मिळेल.',
+                        ),
+                        style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF94A3B8)),
+                      ),
+                    ),
+                  ],
                 ),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  if (farmer.isNotEmpty) _openBookingChat(id, farmer);
-                },
               ),
               ListTile(
                 leading: Icon(Icons.handshake_outlined, color: _accent),
@@ -1438,31 +1460,4 @@ class _TransporterBookingRequestsPageState extends State<TransporterBookingReque
     );
   }
 
-  Future<void> _openBookingChat(String bookingId, String farmerName) async {
-    setState(() => _busyId = bookingId);
-    try {
-      final room = await ApiService.openBookingChatRoom(bookingId);
-      if (!mounted) return;
-      final roomId = strOf(room, ['chatRoomId', 'roomId', 'id']);
-      if (roomId.isEmpty) {
-        farmerToast(
-          context,
-          trLang(widget.lang, 'Chat is unavailable for this booking yet.',
-              'इस बुकिंग के लिए चैट अभी उपलब्ध नहीं है।', 'या बुकिंगसाठी चॅट अजून उपलब्ध नाही.'),
-          Colors.red.shade700,
-        );
-        return;
-      }
-      await Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => ChatThreadPage(roomId: roomId, title: farmerName),
-        ),
-      );
-    } on ApiException catch (e) {
-      if (mounted) farmerToast(context, e.message, Colors.red.shade700);
-    } finally {
-      if (mounted) setState(() => _busyId = null);
-    }
-  }
 }

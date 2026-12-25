@@ -1809,6 +1809,10 @@ class _LotOffersSheetState extends State<_LotOffersSheet> {
     final counter = o['counter'] is Map ? Map<String, dynamic>.from(o['counter'] as Map) : null;
     final id = strOf(o, ['id', 'offerId']);
     final pending = status == 'pending';
+    // 'pending' and 'countered' are the server's negotiable statuses — the
+    // chat stays open for both; accepted/rejected/withdrawn/expired are
+    // terminal (the negotiation thread is read-only server-side).
+    final negotiable = pending || status == 'countered';
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -1867,12 +1871,18 @@ class _LotOffersSheetState extends State<_LotOffersSheet> {
                         ? trLang(widget.lang, 'DECLINED', 'अस्वीकृत', 'नाकारले')
                         : status == 'withdrawn'
                             ? trLang(widget.lang, 'WITHDRAWN', 'वापस', 'मागे')
-                            : trLang(widget.lang, 'PENDING', 'लंबित', 'प्रलंबित'),
+                            : status == 'countered'
+                                ? trLang(widget.lang, 'COUNTERED', 'काउंटर', 'काउंटर')
+                                : status == 'expired'
+                                    ? trLang(widget.lang, 'EXPIRED', 'समाप्त', 'कालबाह्य')
+                                    : trLang(widget.lang, 'PENDING', 'लंबित', 'प्रलंबित'),
                 status == 'accepted'
                     ? const Color(0xFF15803D)
                     : status == 'pending'
                         ? const Color(0xFFB45309)
-                        : const Color(0xFF64748B),
+                        : status == 'countered'
+                            ? const Color(0xFF7C3AED)
+                            : const Color(0xFF64748B),
               ),
             ],
           ),
@@ -1899,40 +1909,42 @@ class _LotOffersSheetState extends State<_LotOffersSheet> {
             Text('“${strOf(o, ['message'])}”',
                 style: GoogleFonts.inter(fontSize: 10.5, fontStyle: FontStyle.italic, color: const Color(0xFF475569))),
           ],
-          if (pending) ...[
+          if (negotiable) ...[
             const SizedBox(height: 8),
             Row(
               children: [
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: () => _act(o, 'accept'),
-                    icon: const Icon(Icons.check_rounded, size: 14),
-                    label: Text(trLang(widget.lang, 'Accept', 'स्वीकारें', 'मान्य करा')),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _accent,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 7),
-                      textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                if (pending) ...[
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: () => _act(o, 'accept'),
+                      icon: const Icon(Icons.check_rounded, size: 14),
+                      label: Text(trLang(widget.lang, 'Accept', 'स्वीकारें', 'मान्य करा')),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _accent,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 7),
+                        textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _showCounterDialog(o),
-                    icon: const Icon(Icons.handshake_rounded, size: 14),
-                    label: Text(trLang(widget.lang, 'Counter', 'काउंटर', 'काउंटर')),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFF7C3AED),
-                      side: BorderSide(color: Colors.purple.withValues(alpha: 0.4)),
-                      padding: const EdgeInsets.symmetric(vertical: 7),
-                      textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => _showCounterDialog(o),
+                      icon: const Icon(Icons.handshake_rounded, size: 14),
+                      label: Text(trLang(widget.lang, 'Counter', 'काउंटर', 'काउंटर')),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF7C3AED),
+                        side: BorderSide(color: Colors.purple.withValues(alpha: 0.4)),
+                        padding: const EdgeInsets.symmetric(vertical: 7),
+                        textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 6),
+                  const SizedBox(width: 6),
+                ],
                 IconButton(
                   tooltip: trLang(widget.lang, 'Chat with buyer', 'खरीदार से चैट', 'खरेदीदाराशी चॅट'),
                   onPressed: () {

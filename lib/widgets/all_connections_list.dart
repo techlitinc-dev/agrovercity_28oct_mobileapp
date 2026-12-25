@@ -57,6 +57,12 @@ class AllConnectionsList extends StatefulWidget {
   final String lang;
   final Color accent;
 
+  /// Server profile type this surface is acting as ('farmer', 'seller', …) —
+  /// scopes `GET /v1/chat/rooms` to this persona's windows (backend
+  /// c0fce6d persona-scoping). Empty = unfiltered (pre-deploy servers
+  /// ignore the param anyway; legacy mixed rooms stay listed).
+  final String persona;
+
   /// Optional extra domain rows merged under the chat rooms (e.g. leads
   /// that never produced a chat). Pass already-built widgets.
   final List<Widget> extraConnections;
@@ -65,6 +71,7 @@ class AllConnectionsList extends StatefulWidget {
     super.key,
     required this.lang,
     required this.accent,
+    this.persona = '',
     this.extraConnections = const [],
   });
 
@@ -83,7 +90,7 @@ class _AllConnectionsListState extends State<AllConnectionsList> {
   }
 
   Future<void> _load() async {
-    final rooms = await ApiService.getChatRooms();
+    final rooms = await ApiService.getChatRooms(persona: widget.persona);
     if (!mounted) return;
     rooms.sort((a, b) =>
         strOf(b, ['lastMessageAt']).compareTo(strOf(a, ['lastMessageAt'])));

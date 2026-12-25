@@ -812,8 +812,17 @@ class _BookVehiclePageState extends State<BookVehiclePage> {
     }
   }
 
-  // Accept flow: terms checkbox → MPIN → accept-bid → contact reveal.
-  void _openAcceptTerms(Map<String, dynamic> load, String bidId) {
+  // Accept flow: terms checkbox → (MPIN only when the account has one on
+  // file, matching the server's accept-bid contract) → accept-bid → contact
+  // reveal. 2026-12-25 fixes: (1) the MPIN field rebuilds the dialog on every
+  // keystroke so "Accept & unlock contact" actually enables while typing;
+  // (2) the MPIN is only shown/required when GET /v1/users/me reports
+  // hasMpin — a farmer without an MPIN could never satisfy the old always-on
+  // field, so the button was permanently dead (equipment approve-dialog
+  // parity).
+  void _openAcceptTerms(Map<String, dynamic> load, String bidId) async {
+    final hasMpin = await ApiService.getMyHasMpin();
+    if (!mounted) return;
     var terms = false;
     final mpinCtrl = TextEditingController();
     var busy = false;
@@ -821,7 +830,10 @@ class _BookVehiclePageState extends State<BookVehiclePage> {
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
+        builder: (ctx, setDlg) {
+          final canAccept =
+              terms && (!hasMpin || mpinCtrl.text.trim().length >= 4) && !busy;
+          return AlertDialog(
           title: Text(trLang(widget.lang, 'Accept application', 'आवेदन स्वीकारें', 'अर्ज स्वीकारा'),
               style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
           content: SingleChildScrollView(
@@ -864,13 +876,18 @@ class _BookVehiclePageState extends State<BookVehiclePage> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                TextField(
-                  controller: mpinCtrl,
-                  keyboardType: TextInputType.number,
-                  obscureText: true,
-                  maxLength: 4,
-                  decoration: farmerInputDeco(trLang(widget.lang, 'MPIN', 'एमपिन', 'एमपिन')),
-                ),
+                // 2026-12-25: MPIN only when the account has one on file
+                // (server contract); onChanged rebuilds so the accept button
+                // enables live while typing.
+                if (hasMpin)
+                  TextField(
+                    controller: mpinCtrl,
+                    keyboardType: TextInputType.number,
+                    obscureText: true,
+                    maxLength: 4,
+                    onChanged: (_) => setDlg(() {}),
+                    decoration: farmerInputDeco(trLang(widget.lang, 'MPIN', 'एमपिन', 'एमपिन')),
+                  ),
               ],
             ),
           ),
@@ -880,7 +897,7 @@ class _BookVehiclePageState extends State<BookVehiclePage> {
                 child: Text(trLang(widget.lang, 'Cancel', 'रद्द', 'रद्द करा'))),
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: _accent, foregroundColor: Colors.white),
-              onPressed: (!terms || mpinCtrl.text.trim().length < 4 || busy)
+              onPressed: !canAccept
                   ? null
                   : () async {
                       setDlg(() => busy = true);
@@ -888,7 +905,7 @@ class _BookVehiclePageState extends State<BookVehiclePage> {
                         final res = await ApiService.acceptTransportBid(
                           strOf(load, ['id', '_id']),
                           bidId,
-                          mpin: mpinCtrl.text.trim(),
+                          mpin: hasMpin ? mpinCtrl.text.trim() : null,
                         );
                         if (ctx.mounted) Navigator.pop(ctx);
                         if (mounted) {
@@ -924,7 +941,8 @@ class _BookVehiclePageState extends State<BookVehiclePage> {
                   : trLang(widget.lang, 'Accept & unlock contact', 'स्वीकारें और संपर्क खोलें', 'स्वीकारा व संपर्क उघडा')),
             ),
           ],
-        ),
+        );
+        },
       ),
     );
   }

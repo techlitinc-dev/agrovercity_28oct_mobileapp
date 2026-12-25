@@ -341,17 +341,35 @@ class _LotDetailPageState extends State<LotDetailPage> {
                           ? 'ACCEPTED by the farmer — deal confirmed'
                           : status == 'pending'
                               ? 'pending with the farmer'
-                              : status,
+                              : status == 'rejected'
+                                  ? 'declined by the farmer'
+                                  : status == 'expired'
+                                      ? 'expired (offers close 24 h after placing)'
+                                      : status == 'countered'
+                                          ? 'the farmer countered — see above'
+                                          : status,
                       accepted
                           ? 'किसान ने स्वीकारा — सौदा पक्का'
                           : status == 'pending'
                               ? 'किसान के पास लंबित'
-                              : status,
+                              : status == 'rejected'
+                                  ? 'किसान ने अस्वीकार किया'
+                                  : status == 'expired'
+                                      ? 'समाप्त (ऑफर देने के 24 घंटे बाद बंद)'
+                                      : status == 'countered'
+                                          ? 'किसान का काउंटर — ऊपर देखें'
+                                          : status,
                       accepted
                           ? 'शेतकऱ्याने मान्य केले — दिल निश्चित'
                           : status == 'pending'
                               ? 'शेतकऱ्याकडे प्रलंबित'
-                              : status,
+                              : status == 'rejected'
+                                  ? 'शेतकऱ्याने नाकारले'
+                                  : status == 'expired'
+                                      ? 'कालबाह्य (ऑफर दिल्यापासून 24 तासांनी बंद)'
+                                      : status == 'countered'
+                                          ? 'शेतकऱ्याचे काउंटर — वर पहा'
+                                          : status,
                     )}',
                     style: GoogleFonts.inter(fontSize: 10.5, color: accepted ? const Color(0xFF15803D) : const Color(0xFF64748B)),
                     maxLines: 2,

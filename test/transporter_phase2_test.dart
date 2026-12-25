@@ -52,6 +52,10 @@ void main() {
 
   Future<http.Response> handlePhase2(http.Request req) async {
     switch (req.url.path) {
+      case '/v1/users/me':
+        // 2026-12-25: the bid sheet shows/requires the MPIN field only when
+        // the account has one on file (hasMpin) — this persona has.
+        return jsonResp({'id': 'dev-tr', 'hasMpin': true}, 200);
       case '/v1/transport/loads':
         return jsonResp({'data': [requestedLoad()], 'total': 1}, 200);
       case '/v1/transport/bookings':
@@ -116,7 +120,7 @@ void main() {
       expect(find.text('Nifad ➔ Mumbai Vashi'), findsOneWidget);
       expect(find.text('Accept Job'), findsOneWidget);
       expect(find.text('Reject'), findsOneWidget);
-      expect(find.text('Chat unlocks after you accept'), findsOneWidget);
+      expect(find.text('Chat unlocks after the farmer confirms your bid'), findsOneWidget);
       expect(find.text('Urgent'), findsOneWidget);
       // Load Templates section.
       expect(find.text('Load Templates'), findsOneWidget);
@@ -166,6 +170,12 @@ void main() {
         await tester.tap(find.text('Accept Job'));
         await tester.pump(const Duration(milliseconds: 400));
         await tester.pump(const Duration(milliseconds: 200));
+        // 2026-12-25: the "Chat with farmer" tile is GONE — it fired
+        // /v1/chat/direct {bookingId: <loadId>} and the server answered
+        // BOOKING_NOT_FOUND (no load-level chat context exists; the chat
+        // opens under My Connections once the farmer confirms the bid).
+        expect(find.text('Chat with farmer'), findsNothing);
+        expect(find.textContaining('Chat unlocks once the farmer confirms'), findsOneWidget);
         await tester.tap(find.text('Place a bid').last);
         await tester.pump(const Duration(milliseconds: 400));
         // Fare required.

@@ -3725,7 +3725,13 @@ class ApiService {
   }
 
   /// 9c. My posted land requirements — GET /v1/land/requirements/mine
-  static Future<List<Map<String, dynamic>>> getMyLandRequirements() async {
+  /// (each row carries the embedded landlord `responses[]` — the farmer's
+  /// ONLY read path for them, since /requirements/responded is
+  /// landlord-role-only, live-verified FORBIDDEN_ROLE for farmer).
+  /// Default swallows failures to [] (Rent Land behaviour); `strict: true`
+  /// throws so callers (farmer My Connections) can show error + Retry
+  /// instead of a silently blank tab.
+  static Future<List<Map<String, dynamic>>> getMyLandRequirements({bool strict = false}) async {
     final token = await ensureAuth();
     try {
       final res = await http
@@ -3741,6 +3747,9 @@ class ApiService {
         }
       }
     } catch (_) {}
+    if (strict) {
+      throw ApiException('Could not load your land connections — please try again');
+    }
     return [];
   }
 
@@ -3963,24 +3972,8 @@ class ApiService {
     return [];
   }
 
-  /// 10b. Open (or create) the chat room for a deal — POST /v1/broker/deals/{id}/chat-room
-  static Future<Map<String, dynamic>> openDealChatRoom(String dealId) async {
-    final token = await ensureAuth();
-    try {
-      final res = await http
-          .post(
-            Uri.parse('$baseUrl/v1/broker/deals/$dealId/chat-room'),
-            headers: {..._headers, 'Authorization': 'Bearer $token'},
-            body: jsonEncode({}),
-          )
-          .timeout(const Duration(milliseconds: 3000));
-      final data = jsonDecode(res.body);
-      if ((res.statusCode == 200 || res.statusCode == 201) && data is Map) {
-        return Map<String, dynamic>.from(data);
-      }
-    } catch (_) {}
-    return {};
-  }
+  // 10b (deal chat-room client) removed 2026-12-25 with the vyapari Deals tab
+  // and DealDetailPage (user decision) — see the V13-V15 removal note below.
 
   // ==========================================
   // FARMER MODULE — BOOK VEHICLE (docs/02)
@@ -6248,6 +6241,20 @@ class ApiService {
     }
   }
 
+  /// Current persona in the server's profile-type spelling (chat
+  /// persona-scoping, backend c0fce6d): sent as the `persona` filter on
+  /// room lists and in `POST /v1/chat/direct` bodies so each persona pair
+  /// gets its own window. Servers older than c0fce6d ignore the extra
+  /// query param / body field (live-verified), so this is safe pre-deploy
+  /// and becomes strictly separating the moment the backend deploys.
+  /// Empty when no profile is cached (the deployed server falls back to
+  /// the caller's server-side activeProfile).
+  static Future<String> _serverPersona() async {
+    final u = await StorageService.getUser();
+    final p = (u?.activeProfile ?? '').trim();
+    return p.isEmpty ? '' : serverProfileType(p);
+  }
+
   /// T19. Vehicle rate card — GET /v1/transport/vehicles ({data:[{type,
   /// baseFare, perKmRate, capacityTonnes}]}). Feeds the Fare Estimate
   /// vehicle-type dropdown ("No vehicle types on the rate card" when empty)
@@ -6311,7 +6318,8 @@ class ApiService {
           {'pickupDate': pickupDate ?? DateTime.now().add(const Duration(days: 1)).toIso8601String().substring(0, 10)});
 
   static Future<Map<String, dynamic>> openBookingChatRoom(String bookingId) async {
-    final d = await _sendJson('POST', '/v1/chat/direct', {'bookingId': bookingId});
+    final d = await _sendJson(
+        'POST', '/v1/chat/direct', {'bookingId': bookingId, 'persona': await _serverPersona()});
     return d is Map ? Map<String, dynamic>.from(d) : {};
   }
 
@@ -6509,6 +6517,22 @@ class ApiService {
     await _sendJson('POST', '/v1/offers/$offerId/$action', payload);
   }
 
+  /// One offer — GET /v1/offers/{id} (participant-only). Used by the chat
+  /// thread to detect a terminal offer (accepted/rejected/withdrawn/expired
+  /// — the negotiation room becomes read-only server-side, and offers
+  /// auto-expire after 24 h) BEFORE the user types into a dead thread.
+  /// Returns null on any failure (not an offer room, network, forbidden).
+  static Future<Map<String, dynamic>?> getOffer(String offerId) async {
+    try {
+      final d = await _sendJson('GET', '/v1/offers/$offerId');
+      if (d is Map) {
+        if (d['data'] is Map) return Map<String, dynamic>.from(d['data'] as Map);
+        return Map<String, dynamic>.from(d);
+      }
+    } catch (_) {}
+    return null;
+  }
+
   static Future<List<Map<String, dynamic>>> getMyOffers({String filter = 'sent', String targetType = ''}) async {
     // 2026-12-25: failures now THROW (the old catch→[] made a broken
     // /v1/offers/mine read indistinguishable from "no offers placed" — the
@@ -6520,76 +6544,10 @@ class ApiService {
     return _listOf(d, ['data', 'items', 'offers']);
   }
 
-  /// V13. Leads — GET|POST /v1/broker/leads; PUT|DELETE /v1/broker/leads/{id}.
-  static Future<List<Map<String, dynamic>>> getVyapariLeads() async {
-    try {
-      return _listOf(await _sendJson('GET', '$_broker/leads'), ['data', 'items', 'leads']);
-    } catch (_) {
-      return [];
-    }
-  }
-
-  static Future<void> saveVyapariLead(Map<String, dynamic> payload, {String? leadId}) async {
-    await _sendJson(leadId == null ? 'POST' : 'PUT', '$_broker/leads${leadId != null ? '/$leadId' : ''}', payload);
-  }
-
-  static Future<void> deleteVyapariLead(String leadId) async =>
-      _sendJson('DELETE', '$_broker/leads/$leadId');
-
-  /// V14-V15. Deals — GET|POST /v1/broker/deals; GET /v1/broker/deals/{id};
-  /// milestones GET|POST; payment-capture; release-payout; contract/receipt GET.
-  static Future<List<Map<String, dynamic>>> getVyapariDeals() async {
-    try {
-      return _listOf(await _sendJson('GET', '$_broker/deals'), ['data', 'items', 'deals']);
-    } catch (_) {
-      return [];
-    }
-  }
-
-  static Future<Map<String, dynamic>> getVyapariDeal(String dealId) async {
-    try {
-      final d = await _sendJson('GET', '$_broker/deals/$dealId');
-      if (d is Map && d['data'] is Map) return Map<String, dynamic>.from(d['data'] as Map);
-      return d is Map ? Map<String, dynamic>.from(d) : {};
-    } catch (_) {
-      return {};
-    }
-  }
-
-  static Future<List<Map<String, dynamic>>> getDealMilestones(String dealId) async {
-    try {
-      return _listOf(await _sendJson('GET', '$_broker/deals/$dealId/milestones'), ['data', 'items', 'milestones']);
-    } catch (_) {
-      return [];
-    }
-  }
-
-  static Future<void> addDealMilestone(String dealId, Map<String, dynamic> payload) async =>
-      _sendJson('POST', '$_broker/deals/$dealId/milestones', payload);
-
-  static Future<void> dealPaymentCapture(String dealId) async =>
-      _sendJson('POST', '$_broker/deals/$dealId/payment-capture');
-
-  static Future<void> dealReleasePayout(String dealId) async =>
-      _sendJson('POST', '$_broker/deals/$dealId/release-payout');
-
-  static Future<Map<String, dynamic>> getDealContract(String dealId) async {
-    try {
-      final d = await _sendJson('GET', '$_broker/deals/$dealId/contract');
-      return d is Map ? Map<String, dynamic>.from(d) : {};
-    } catch (_) {
-      return {};
-    }
-  }
-
-  static Future<Map<String, dynamic>> getDealReceipt(String dealId) async {
-    try {
-      final d = await _sendJson('GET', '$_broker/deals/$dealId/receipt');
-      return d is Map ? Map<String, dynamic>.from(d) : {};
-    } catch (_) {
-      return {};
-    }
-  }
+  // V13-V15 (broker-desk leads/deals clients) removed 2026-12-25 with the
+  // vyapari My Connections Leads + Deals tabs (user decision) and
+  // DealDetailPage — they rode /v1/broker/*, which the seller persona cannot
+  // use, so every surface was empty/broken for real accounts.
 
   /// V16-V17. Mandi — GET /v1/mandi/compare?crop=... (422 without crop;
   /// degrade {}). Vyapari rates reuse the farmer module's getVyapariRates
@@ -6778,7 +6736,8 @@ class ApiService {
       }
     }
     if (roomId.isNotEmpty) return roomId;
-    final opened = await _sendJson('POST', '/v1/chat/direct', {'bookingId': bookingId});
+    final opened = await _sendJson(
+        'POST', '/v1/chat/direct', {'bookingId': bookingId, 'persona': await _serverPersona()});
     if (opened is Map) {
       final m = Map<String, dynamic>.from(opened);
       roomId = (m['chatRoomId'] ?? m['roomId'] ?? m['id'] ?? '').toString();
@@ -6820,7 +6779,8 @@ class ApiService {
   /// POST /v1/chat/direct {equipmentBookingId} (backend 46f5194). The
   /// booking-scoped chat-room stays gated on confirmation + e-sign.
   static Future<String> openEquipmentNegotiationChat(String bookingId) async {
-    final opened = await _sendJson('POST', '/v1/chat/direct', {'equipmentBookingId': bookingId});
+    final opened = await _sendJson('POST', '/v1/chat/direct',
+        {'equipmentBookingId': bookingId, 'persona': await _serverPersona()});
     if (opened is Map) {
       final m = Map<String, dynamic>.from(opened);
       final roomId = (m['chatRoomId'] ?? m['roomId'] ?? m['id'] ?? '').toString();
@@ -8114,23 +8074,15 @@ class ApiService {
 
   /// My demand applications — GET /v1/leads/mine?filter=received&source=demand
   /// (exactly what the web's MyIndustrialApplicationsView requests).
+  /// My demand applications — GET /v1/leads/mine?filter=received&source=demand
+  /// (backend docstring: "received = leads where I am the farmer … applications
+  /// I sent on requirements"). 2026-12-25: failures THROW (the old catch→[]
+  /// made a broken read indistinguishable from "application not recorded" —
+  /// the user-reported "apply works but nothing shows" dead end).
   static Future<List<Map<String, dynamic>>> getDemandApplications() async {
-    final token = await ensureAuth();
-    try {
-      final res = await http
-          .get(
-            Uri.parse('$baseUrl/v1/leads/mine?filter=received&source=demand'),
-            headers: {..._headers, 'Authorization': 'Bearer $token'},
-          )
-          .timeout(const Duration(seconds: 8));
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        final list = data is List
-            ? data
-            : (data is Map ? (data['data'] ?? data['received'] ?? data['items']) : null);
-        if (list is List) return List<Map<String, dynamic>>.from(list);
-      }
-    } catch (_) {}
+    final d = await _sendJson('GET', '/v1/leads/mine?filter=received&source=demand');
+    final list = d is Map ? (d['data'] ?? d['received'] ?? d['items']) : null;
+    if (list is List) return List<Map<String, dynamic>>.from(list);
     return [];
   }
 

@@ -6,7 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
 import 'farmer_page_common.dart';
-import 'my_produce_page.dart';
+// (MyProducePage import removed 2026-12-25 with the "List Lot" cross-link —
+// lot creation lives in My Produce only.)
 
 
 class VyapariRequirementsPage extends StatefulWidget {
@@ -25,6 +26,11 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
   List<Map<String, dynamic>> _demands = [];
   List<Map<String, dynamic>> _matches = [];
   List<Map<String, dynamic>> _applications = [];
+  // 2026-12-25: applications load independently with their own error state —
+  // a failed read used to vanish into "No applications here yet", exactly
+  // like the offers dead end.
+  bool _applicationsLoading = true;
+  String _applicationsError = '';
 
   // Filter toolbar (web BuyerDemandsView parity -> /v1/demands/browse params)
   final TextEditingController _cropCtrl = TextEditingController();
@@ -54,6 +60,7 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
 
   Future<void> _load() async {
     setState(() => _loading = true);
+    _loadApplications();
     final results = await Future.wait([
       ApiService.getBuyerDemands(
         crop: _cropCtrl.text.trim(),
@@ -64,7 +71,6 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
         supplyDate: _supplyDate?.toIso8601String().substring(0, 10),
       ),
       ApiService.getMatchedDemands(),
-      ApiService.getDemandApplications(),
     ]);
     if (!mounted) return;
     final demandList = results[0];
@@ -73,9 +79,39 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
       // empty state instead of fabricated demo demands.
       _demands = demandList;
       _matches = results[1];
-      _applications = results[2];
       _loading = false;
     });
+  }
+
+  /// Independent load so a applications-read failure never blocks the board
+  /// and always renders its own inline error + Retry (getDemandApplications
+  /// throws since 2026-12-25).
+  Future<void> _loadApplications() async {
+    setState(() {
+      _applicationsLoading = true;
+      _applicationsError = '';
+    });
+    try {
+      final rows = await ApiService.getDemandApplications();
+      if (!mounted) return;
+      setState(() {
+        _applications = rows;
+        _applicationsLoading = false;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _applicationsLoading = false;
+        _applicationsError = e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _applicationsLoading = false;
+        _applicationsError = trLang(widget.lang, 'Could not load your applications — please try again.',
+            'आपके आवेदन लोड नहीं हो सके — कृपया फिर प्रयास करें।', 'तुमचे अर्ज लोड झाले नाहीत — कृपया पुन्हा प्रयत्न करा.');
+      });
+    }
   }
 
   /// Apply-to-demand sheet — web BuyerDemandsView parity (POST /v1/leads).
@@ -614,43 +650,20 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
                     ],
                   ),
                   const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        flex: 3,
-                        child: ElevatedButton.icon(
-                          onPressed: () => _showApplySheet(d),
-                          icon: const Icon(Icons.send_rounded, size: 15),
-                          label: Text(trLang(widget.lang, 'Apply to Supply', 'आपूर्ति हेतु आवेदन', 'पुरवठ्यासाठी अर्ज')),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: _accent,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            textStyle: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.bold),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        flex: 2,
-                        child: OutlinedButton.icon(
-                          onPressed: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(builder: (_) => MyProducePage(lang: widget.lang)),
-                            );
-                          },
-                          icon: const Icon(Icons.sell_rounded, size: 14),
-                          label: Text(trLang(widget.lang, 'List Lot', 'लॉट बनाएं', 'लॉट नोंदवा')),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: _accent,
-                            side: const BorderSide(color: _accent),
-                            textStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                      ),
-                    ],
+                  // 2026-12-25 (user decision): the "List Lot" cross-link is
+                  // removed from requirement cards — lot creation stays in
+                  // My Produce only.
+                  ElevatedButton.icon(
+                    onPressed: () => _showApplySheet(d),
+                    icon: const Icon(Icons.send_rounded, size: 15),
+                    label: Text(trLang(widget.lang, 'Apply to Supply', 'आपूर्ति हेतु आवेदन', 'पुरवठ्यासाठी अर्ज')),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _accent,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      textStyle: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.bold),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
                   ),
                 ],
               ),
@@ -842,6 +855,40 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
             ],
           ),
           const SizedBox(height: 10),
+          if (_applicationsLoading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 24),
+              child: Center(child: CircularProgressIndicator(color: _accent)),
+            )
+          else if (_applicationsError.isNotEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF2F2),
+                border: Border.all(color: const Color(0xFFFECACA)),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(_applicationsError,
+                      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: const Color(0xFF991B1B))),
+                  const SizedBox(height: 6),
+                  OutlinedButton.icon(
+                    onPressed: _loadApplications,
+                    icon: const Icon(Icons.refresh_rounded, size: 13),
+                    label: Text(trLang(widget.lang, 'Retry', 'फिर कोशिश करें', 'पुन्हा प्रयत्न करा')),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: _accent,
+                      side: const BorderSide(color: Color(0xFF99F6E4)),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      textStyle: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else ...[
           SizedBox(
             height: 32,
             child: ListView.separated(
@@ -976,6 +1023,7 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
                 ),
               );
             }),
+          ],
         ],
       ),
     );

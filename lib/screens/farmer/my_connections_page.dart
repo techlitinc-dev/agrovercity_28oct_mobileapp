@@ -9,7 +9,9 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../services/api_service.dart';
+import '../../utils/land_decisions.dart';
 import '../../widgets/all_connections_list.dart';
+import '../chat/chat_thread_page.dart';
 import 'farmer_page_common.dart';
 
 class MyConnectionsPage extends StatefulWidget {
@@ -27,11 +29,17 @@ class _MyConnectionsPageState extends State<MyConnectionsPage> {
   bool _landLoading = true;
   bool _kycVerified = true;
   String _myUid = '';
+  String _landError = '';
   List<Map<String, dynamic>> _leads = [];
   List<Map<String, dynamic>> _landRequirements = [];
   // 2026-12-24: every chat room the farmer is part of — the cross-persona
   // "who am I connected with" list (All Connections tab).
   List<Map<String, dynamic>> _rooms = [];
+  // 2026-12-25: merged accept/decline decisions on landlord responses
+  // (local cache + `agro:decision|…` tokens scanned from the chat rooms —
+  // same mechanism as Rent Land, so an ACCEPTED request is visibly
+  // "Accepted" here, not just "Responded").
+  Map<String, String> _decisions = {};
   int _tab = 0; // 0 All connections · 1 Trade leads · 2 Farm land
 
   // Web LEAD_STATUS_LABEL (directConnect.ts).
@@ -60,14 +68,23 @@ class _MyConnectionsPageState extends State<MyConnectionsPage> {
 
   Future<void> _load() async {
     setState(() => _loading = true);
-    await Future.wait([_loadLeads(), _loadLand(), _loadProfile(), _loadRooms()]);
+    await Future.wait([_loadLeads(), _loadLand(), _loadProfile(), _loadRooms(), _loadDecisions()]);
     if (mounted) setState(() => _loading = false);
+  }
+
+  /// Offline cache of accept/decline choices made on this device.
+  Future<void> _loadDecisions() async {
+    final d = await LandDecisions.load();
+    if (!mounted) return;
+    setState(() => _decisions = d);
   }
 
   /// Every 1:1 chat room — the cross-persona connections feed for the
   /// All Connections tab (name + persona badge + last message per row).
   Future<void> _loadRooms() async {
-    final rooms = await ApiService.getChatRooms();
+    // 2026-12-25: scoped to the farmer persona's windows (backend
+    // c0fce6d persona-scoping; pre-deploy servers ignore the filter).
+    final rooms = await ApiService.getChatRooms(persona: 'farmer');
     if (!mounted) return;
     setState(() => _rooms = rooms);
   }
@@ -101,13 +118,61 @@ class _MyConnectionsPageState extends State<MyConnectionsPage> {
   Future<void> _loadLand() async {
     // 2026-12-23: lease-request feature removed from the app — only
     // requirements that received landlord responses remain here.
-    setState(() => _landLoading = true);
-    final rows = await ApiService.getMyLandRequirements();
-    if (!mounted) return;
+    // 2026-12-25: strict load — a failure now shows error + Retry instead
+    // of silently rendering an empty tab (the "accepted request not listed"
+    // blind spot when the fetch failed or the network was slow).
     setState(() {
-      _landRequirements = rows;
-      _landLoading = false;
+      _landLoading = true;
+      _landError = '';
     });
+    try {
+      final rows = await ApiService.getMyLandRequirements(strict: true);
+      if (!mounted) return;
+      setState(() {
+        _landRequirements = rows;
+        _landLoading = false;
+      });
+      await _syncResponseDecisions();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _landLoading = false;
+        _landError = e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _landLoading = false;
+        _landError = trLang(widget.lang, 'Could not load your land connections — please try again.',
+            'आपके ज़मीन संपर्क लोड नहीं हो सके — कृपया फिर प्रयास करें।', 'तुमचे जमीन संपर्क लोड झाले नाहीत — कृपया पुन्हा प्रयत्न करा.');
+      });
+    }
+  }
+
+  /// Accept/Decline has no server endpoint (gapmodule0 #59) — both parties
+  /// sync through the chat room as a hidden `agro:decision|…` token. Scan
+  /// every landlord response's room and merge the latest token into the
+  /// cache so the landlord's Accept & Connect shows here as an
+  /// Accepted / Declined chip.
+  Future<void> _syncResponseDecisions() async {
+    for (final q in _landRequirements) {
+      for (final resp in (q['responses'] as List?) ?? const []) {
+        if (resp is! Map) continue;
+        final r = Map<String, dynamic>.from(resp);
+        final roomId = strOf(r, ['chatRoomId']);
+        if (roomId.isEmpty) continue;
+        try {
+          final msgs = await ApiService.getChatRoomMessages(roomId);
+          final d = LandDecisions.latestDecisionFromMessages(msgs);
+          if (d != null) {
+            final key = LandDecisions.responseKey(r);
+            await LandDecisions.decide(key, d);
+            if (!mounted) return;
+            setState(() => _decisions[key] = d);
+          }
+        } catch (_) {}
+      }
+    }
   }
 
   String _inr(num v) {
@@ -214,7 +279,20 @@ class _MyConnectionsPageState extends State<MyConnectionsPage> {
                 if (!_kycVerified) _kycBanner(),
                 Expanded(
                   child: _tab == 0
-                      ? AllConnectionsList(lang: widget.lang, accent: _accent)
+                      ? AllConnectionsList(
+                          lang: widget.lang,
+                          accent: _accent,
+                          // Farmer's windows only (backend c0fce6d
+                          // persona-scoping) — a multi-persona account's
+                          // other-persona chats must not leak in here.
+                          persona: 'farmer',
+                          // 2026-12-25: merge land-response rooms the
+                          // /v1/chat/rooms feed didn't return yet (same
+                          // merge-pattern as the landlord side) — an
+                          // accepted land request always surfaces a
+                          // connection with a working Chat button.
+                          extraConnections: _landExtraConnections(),
+                        )
                       : _tab == 1
                           ? (_leads.isEmpty
                               ? farmerEmptyState(
@@ -363,7 +441,7 @@ class _MyConnectionsPageState extends State<MyConnectionsPage> {
                     () => _launch('https://wa.me/$waDigits')),
               if (chatRoomId.isNotEmpty)
                 _actionBtn(Icons.forum_outlined, trLang(widget.lang, 'Chat', 'चैट', 'चॅट'),
-                    const Color(0xFF475569), () => _openChat(chatRoomId)),
+                    const Color(0xFF475569), () => _openChat(chatRoomId, name)),
               OutlinedButton.icon(
                 onPressed: () => _showOutcomeDialog(lead),
                 icon: const Icon(Icons.trending_up_rounded, size: 13),
@@ -425,17 +503,20 @@ class _MyConnectionsPageState extends State<MyConnectionsPage> {
     } catch (_) {}
   }
 
-  void _openChat(String roomId) {
-    farmerToast(
-      context,
-      trLang(
-        widget.lang,
-        'In-app chat is coming soon — open this conversation on the Agrovercity website for now.',
-        'इन-ऐप चैट जल्द आ रही है — अभी यह बातचीत Agrovercity वेबसाइट पर खोलें।',
-        'इन-ॲप चॅट लवकरच येत आहे — सध्या हा संवाद Agrovercity वेबसाइटवर उघडा.',
+  /// Opens the 1:1 chat thread directly (2026-12-25 — replaced the old
+  /// "in-app chat is coming soon" stub toast; the shared ChatThreadPage is
+  /// the same surface the All Connections tab opens).
+  void _openChat(String roomId, [String title = '']) {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => ChatThreadPage(
+        roomId: roomId,
+        title: title.isEmpty
+            ? trLang(widget.lang, 'Chat', 'चैट', 'चॅट')
+            : title,
+        lang: widget.lang,
+        accent: _accent,
       ),
-      const Color(0xFF0369A1),
-    );
+    ));
   }
 
   // ----------------------------- outcome modal ------------------------------
@@ -569,38 +650,70 @@ class _MyConnectionsPageState extends State<MyConnectionsPage> {
     final responded = _landRequirements
         .where((q) => q['responses'] is List && (q['responses'] as List).isNotEmpty)
         .toList();
+    final children = <Widget>[_landHeader()];
     if (_landLoading) {
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 12),
+      children.add(Padding(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        child: Center(
+          child: Text(
+            trLang(widget.lang, 'Loading land connections…', 'ज़मीन संपर्क लोड हो रहे हैं…', 'जमीन संपर्क लोड होत आहेत…'),
+            style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: const Color(0xFF94A3B8)),
+          ),
+        ),
+      ));
+    } else if (_landError.isNotEmpty) {
+      // 2026-12-25: the fetch used to fail silently into an empty tab.
+      children.add(Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFEF2F2),
+          border: Border.all(color: const Color(0xFFFECACA)),
+          borderRadius: BorderRadius.circular(14),
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _landHeader(),
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              child: Center(
-                child: Text(
-                  trLang(widget.lang, 'Loading land connections…', 'ज़मीन संपर्क लोड हो रहे हैं…', 'जमीन संपर्क लोड होत आहेत…'),
-                  style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: const Color(0xFF94A3B8)),
-                ),
+            Text(_landError,
+                style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: const Color(0xFF991B1B))),
+            const SizedBox(height: 6),
+            OutlinedButton.icon(
+              onPressed: _loadLand,
+              icon: const Icon(Icons.refresh_rounded, size: 13),
+              label: Text(trLang(widget.lang, 'Retry', 'फिर कोशिश करें', 'पुन्हा प्रयत्न करा')),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: _accent,
+                side: const BorderSide(color: Color(0xFFBFDBFE)),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                textStyle: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.bold),
               ),
             ),
           ],
         ),
-      );
+      ));
+    } else if (responded.isEmpty) {
+      // 2026-12-25: was SizedBox.shrink() — the tab looked blank/broken.
+      children.add(farmerEmptyState(
+        Icons.terrain_outlined,
+        trLang(widget.lang, 'No farm-land connections yet.', 'अभी कोई ज़मीन संपर्क नहीं।', 'अजून जमीन संपर्क नाहीत.'),
+        trLang(
+          widget.lang,
+          'Post a land requirement from Rent Land — landlords who respond, and any you accept, appear here.',
+          'Rent Land से ज़मीन की ज़रूरत पोस्ट करें — जवाब देने वाले मालिक यहाँ दिखेंगे।',
+          'Rent Land मधून जमीन गरज पोस्ट करा — उत्तर देणारे मालक येथे दिसतील.',
+        ),
+        const Color(0xFF059669),
+      ));
+    } else {
+      children.addAll(responded.expand((q) => (q['responses'] as List)
+          .whereType<Map>()
+          .map((resp) => _landResponseCard(q, Map<String, dynamic>.from(resp)))));
     }
-    if (responded.isEmpty) return const SizedBox.shrink();
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _landHeader(),
-          ...responded.expand((q) => (q['responses'] as List)
-              .whereType<Map>()
-              .map((resp) => _landResponseCard(q, Map<String, dynamic>.from(resp)))),
-        ],
+        children: children,
       ),
     );
   }
@@ -631,6 +744,10 @@ class _MyConnectionsPageState extends State<MyConnectionsPage> {
 
   Widget _landResponseCard(Map<String, dynamic> q, Map<String, dynamic> resp) {
     final roomId = strOf(resp, ['chatRoomId']);
+    // 2026-12-25: surface the synced accept/decline decision (chat-room
+    // token + local cache) so an accepted request reads "Accepted", not
+    // just "Responded to your request".
+    final decision = _decisions[LandDecisions.responseKey(resp)];
     return farmerCard(
       borderColor: const Color(0xFFA7F3D0),
       child: Column(
@@ -648,9 +765,16 @@ class _MyConnectionsPageState extends State<MyConnectionsPage> {
               if (resp['landlordVerified'] == true)
                 _miniBadge(trLang(widget.lang, 'Verified', 'सत्यापित', 'सत्यापित'), const Color(0xFF0369A1),
                     icon: Icons.verified_rounded),
-              _miniBadge(
-                  trLang(widget.lang, 'Responded to your request', 'आपके अनुरोध पर जवाब', 'तुमच्या विनंतीला उत्तर'),
-                  const Color(0xFFB45309)),
+              if (decision == 'accepted')
+                _miniBadge(trLang(widget.lang, 'Accepted', 'स्वीकृत', 'स्वीकारलेले'), const Color(0xFF15803D),
+                    icon: Icons.check_circle_rounded)
+              else if (decision == 'declined')
+                _miniBadge(trLang(widget.lang, 'Declined', 'अस्वीकृत', 'नाकारलेले'), const Color(0xFF991B1B),
+                    icon: Icons.cancel_rounded)
+              else
+                _miniBadge(
+                    trLang(widget.lang, 'Responded to your request', 'आपके अनुरोध पर जवाब', 'तुमच्या विनंतीला उत्तर'),
+                    const Color(0xFFB45309)),
             ],
           ),
           const SizedBox(height: 4),
@@ -666,9 +790,93 @@ class _MyConnectionsPageState extends State<MyConnectionsPage> {
           if (roomId.isNotEmpty) ...[
             const SizedBox(height: 6),
             _actionBtn(Icons.forum_outlined, trLang(widget.lang, 'Chat', 'चैट', 'चॅट'),
-                const Color(0xFF475569), () => _openChat(roomId)),
+                const Color(0xFF475569),
+                () => _openChat(roomId, strOf(resp, ['landlordName'],
+                    trLang(widget.lang, 'Landlord', 'मालिक', 'मालक')))),
           ],
         ],
+      ),
+    );
+  }
+
+  // ----------------- All Connections merge (land response rooms) -----------
+
+  /// Landlord-response rooms not yet present in the `/v1/chat/rooms` feed,
+  /// as extra All-Connections rows. Deduped against the page's own room
+  /// list by room id so a room that IS in the feed isn't shown twice.
+  List<Widget> _landExtraConnections() {
+    final known = _rooms.map((r) => strOf(r, ['id', 'roomId'])).toSet();
+    final extras = <Widget>[];
+    for (final q in _landRequirements) {
+      for (final resp in (q['responses'] as List?) ?? const []) {
+        if (resp is! Map) continue;
+        final r = Map<String, dynamic>.from(resp);
+        final roomId = strOf(r, ['chatRoomId']);
+        if (roomId.isEmpty || known.contains(roomId)) continue;
+        extras.add(_landConnectionRow(q, r, roomId));
+      }
+    }
+    return extras;
+  }
+
+  Widget _landConnectionRow(Map<String, dynamic> q, Map<String, dynamic> resp, String roomId) {
+    final name = strOf(resp, ['landlordName'], trLang(widget.lang, 'Landlord', 'मालिक', 'मालक'));
+    final decision = _decisions[LandDecisions.responseKey(resp)];
+    return farmerCard(
+      borderColor: const Color(0xFFA7F3D0),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => _openChat(roomId, name),
+        child: Row(
+          children: [
+            CircleAvatar(
+              radius: 20,
+              backgroundColor: const Color(0xFF0F766E).withValues(alpha: 0.12),
+              child: Text(
+                name.isNotEmpty ? name[0].toUpperCase() : '?',
+                style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w800, color: const Color(0xFF0F766E)),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          name,
+                          style: GoogleFonts.inter(
+                              fontSize: 12.5, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (decision == 'accepted') ...[
+                        const SizedBox(width: 6),
+                        _miniBadge(trLang(widget.lang, 'Accepted', 'स्वीकृत', 'स्वीकारलेले'),
+                            const Color(0xFF15803D),
+                            icon: Icons.check_circle_rounded),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${trLang(widget.lang, 'Farm land', 'खेत ज़मीन', 'शेतजमीन')} · ${strOf(q, ['district'], '—')}'
+                    '${q['areaAcres'] != null ? ' · ${q['areaAcres']} ${trLang(widget.lang, 'acres', 'एकड़', 'एकर')}' : ''}',
+                    style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            farmerStatusChip(
+                trLang(widget.lang, 'Landlord', 'मालिक', 'मालक'), const Color(0xFF0F766E)),
+          ],
+        ),
       ),
     );
   }
