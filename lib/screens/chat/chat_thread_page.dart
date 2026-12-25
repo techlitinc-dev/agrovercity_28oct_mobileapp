@@ -44,6 +44,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   bool _loading = true;
   bool _sending = false;
   String _myId = '';
+  String? _closedNotice;
   Timer? _poll;
 
   @override
@@ -113,6 +114,14 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     });
   }
 
+  /// Server-side closed/read-only states — an admin-sealed thread, a muted
+  /// user, or a room whose booking was cancelled/completed — all reject new
+  /// messages with "this thread is closed chat is read only" (server text).
+  static bool _isThreadClosedError(ApiException e) {
+    final m = e.message.toLowerCase();
+    return m.contains('read only') || m.contains('read-only') || m.contains('thread is closed');
+  }
+
   Future<void> _send() async {
     final text = _msgCtrl.text.trim();
     if (text.isEmpty || _sending || widget.roomId.isEmpty) return;
@@ -137,7 +146,22 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       });
       _jumpToEnd();
     } on ApiException catch (e) {
-      if (mounted) farmerToast(context, e.message, Colors.red.shade700);
+      if (_isThreadClosedError(e)) {
+        // The thread is read-only server-side — say so plainly (and that
+        // monitoring/export is admin-only) instead of the raw server string.
+        if (mounted) {
+          setState(() {
+            _closedNotice ??= trLang(
+              widget.lang,
+              'This chat thread is closed — new messages cannot be sent here. Chats stay private between the two parties; only the admin can monitor or export them.',
+              'यह चैट थ्रेड बंद है — यहाँ नए संदेश नहीं भेजे जा सकते। चैट दोनों पक्षों के बीच निजी रहती है; केवल एडमिन ही उसे मॉनिटर या एक्सपोर्ट कर सकता है।',
+              'ही चॅट थ्रेड बंद आहे — येथे नवीन संदेश पाठवता येत नाहीत. चॅट दोन पक्षांमध्ये खाजगी राहते; फक्त ॲडमिनच ती मॉनिटर किंवा एक्सपोर्ट करू शकतो.',
+            );
+          });
+        }
+      } else if (mounted) {
+        farmerToast(context, e.message, Colors.red.shade700);
+      }
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -304,6 +328,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   }
 
   Widget _composer() {
+    final closed = _closedNotice;
     return Container(
       padding: EdgeInsets.fromLTRB(12, 8, 12, 10 + MediaQuery.of(context).viewInsets.bottom),
       decoration: const BoxDecoration(
@@ -312,42 +337,90 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       ),
       child: SafeArea(
         top: false,
-        child: Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Expanded(
-              child: TextField(
-                controller: _msgCtrl,
-                maxLength: 500,
-                minLines: 1,
-                maxLines: 4,
-                textInputAction: TextInputAction.send,
-                onSubmitted: (_) => _send(),
-                decoration: farmerInputDeco(
-                  trLang(widget.lang, 'Type a message…', 'संदेश लिखें…', 'संदेश लिहा…'),
-                ).copyWith(counterText: ''),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Material(
-              color: widget.accent,
-              borderRadius: BorderRadius.circular(12),
-              child: InkWell(
-                onTap: _sending ? null : _send,
-                borderRadius: BorderRadius.circular(12),
-                child: Padding(
-                  padding: const EdgeInsets.all(11),
-                  child: _sending
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                        )
-                      : const Icon(Icons.send_rounded, color: Colors.white, size: 18),
+            if (closed != null) _closedBanner(closed),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _msgCtrl,
+                    enabled: closed == null,
+                    maxLength: 500,
+                    minLines: 1,
+                    maxLines: 4,
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: closed == null ? (_) => _send() : null,
+                    decoration: farmerInputDeco(
+                      trLang(widget.lang, 'Type a message…', 'संदेश लिखें…', 'संदेश लिहा…'),
+                    ).copyWith(counterText: ''),
+                  ),
                 ),
-              ),
+                const SizedBox(width: 8),
+                Material(
+                  color: closed == null ? widget.accent : const Color(0xFFCBD5E1),
+                  borderRadius: BorderRadius.circular(12),
+                  child: InkWell(
+                    onTap: (closed == null && !_sending) ? _send : null,
+                    borderRadius: BorderRadius.circular(12),
+                    child: Padding(
+                      padding: const EdgeInsets.all(11),
+                      child: _sending
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            )
+                          : Icon(
+                              closed == null ? Icons.send_rounded : Icons.lock_outline_rounded,
+                              color: Colors.white,
+                              size: 18,
+                            ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// Read-only-thread notice: shown when the server refuses new messages
+  /// (sealed/muted/cancelled-booking room). Dismissing re-enables the
+  /// composer; another refused send brings the notice back.
+  Widget _closedBanner(String text) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF7ED),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFFDBA74)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.info_outline_rounded, size: 15, color: Color(0xFFEA580C)),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              text,
+              style: GoogleFonts.inter(fontSize: 10.5, height: 1.35, color: const Color(0xFF9A3412)),
+            ),
+          ),
+          InkWell(
+            onTap: () => setState(() => _closedNotice = null),
+            borderRadius: BorderRadius.circular(8),
+            child: const Padding(
+              padding: EdgeInsets.all(4),
+              child: Icon(Icons.close_rounded, size: 15, color: Color(0xFFEA580C)),
+            ),
+          ),
+        ],
       ),
     );
   }

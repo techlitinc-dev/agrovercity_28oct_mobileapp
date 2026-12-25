@@ -621,6 +621,24 @@ class _RentLandPageState extends State<RentLandPage> {
                         ),
                       ],
                     ),
+                    // 2026-12-25: public landlord reputation when the feed
+                    // carries rating keys (defensive — older rows have none).
+                    if (numOf(l, ['ratingAvg', 'averageRating']) != null &&
+                        (numOf(l, ['ratingCount', 'reviewsCount']) ?? 0) > 0)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.star_rounded, size: 12, color: Color(0xFFF59E0B)),
+                            const SizedBox(width: 3),
+                            Text(
+                              '${numOf(l, ['ratingAvg', 'averageRating'])!.toStringAsFixed(1)} (${numOf(l, ['ratingCount', 'reviewsCount'])})',
+                              style: GoogleFonts.inter(
+                                  fontSize: 10, fontWeight: FontWeight.w700, color: const Color(0xFFB45309)),
+                            ),
+                          ],
+                        ),
+                      ),
                   ],
                 ),
               ),

@@ -10,6 +10,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
+import '../../services/storage_service.dart';
 import '../../utils/land_decisions.dart';
 import '../farmer/farmer_page_common.dart';
 import '../chat/chat_thread_page.dart';
@@ -54,6 +55,28 @@ class _RequirementRequestsPageState extends State<RequirementRequestsPage> {
       final rid = strOf(r, ['requirementId', 'requirement_id']);
       if (rid.isNotEmpty) responded[rid] = r;
     }
+    // 2026-12-25: the browse board embeds each requirement's responses
+    // (live-verified) — merge OUR OWN responses in as a fallback room
+    // source. When GET …/responded lags or comes back empty, the cards still
+    // know their chatRoomId, so the Responded state + Chat button survive
+    // and Accept & Connect posts the decision token into the EXISTING room
+    // instead of re-responding (the server refuses a second respond) — the
+    // "buttons not working / farmer never sees accepted / no chat window"
+    // cascade all traced to this lost room id.
+    final me = (await StorageService.getUser())?.id ?? '';
+    if (me.isNotEmpty) {
+      for (final q in results[0] as List<Map<String, dynamic>>) {
+        final reqId = strOf(q, ['id', 'requirementId', '_id']);
+        if (reqId.isEmpty || responded.containsKey(reqId)) continue;
+        for (final r in (q['responses'] as List?) ?? const []) {
+          if (r is Map &&
+              strOf(Map<String, dynamic>.from(r), ['landlordId']) == me) {
+            responded[reqId] = Map<String, dynamic>.from(r);
+            break;
+          }
+        }
+      }
+    }
     setState(() {
       _requirements = results[0] as List<Map<String, dynamic>>;
       _decisions = results[2] as Map<String, String>;
@@ -65,6 +88,18 @@ class _RequirementRequestsPageState extends State<RequirementRequestsPage> {
     await _syncRemoteDecisions();
   }
 
+  /// Room id of a requirement we responded to — read from both the flat
+  /// `chatRoomId` and a nested `{response: {chatRoomId}}` body, since the
+  /// two server endpoints (respond POST vs responded GET) shape it
+  /// differently (2026-12-25).
+  String _roomIdFor(String reqId) {
+    final raw = _respondedByReq[reqId] ?? const <String, dynamic>{};
+    final flat = strOf(raw, ['chatRoomId']);
+    if (flat.isNotEmpty) return flat;
+    final inner = raw['response'];
+    return inner is Map ? strOf(Map<String, dynamic>.from(inner), ['chatRoomId']) : '';
+  }
+
   /// Accept/Decline has no server endpoint (gapmodule0), so the decision
   /// travels through the requirement's 1:1 chat room as a hidden
   /// `agro:decision|…` token message. Scan every responded requirement's
@@ -73,8 +108,7 @@ class _RequirementRequestsPageState extends State<RequirementRequestsPage> {
   Future<void> _syncRemoteDecisions() async {
     for (final r in List<Map<String, dynamic>>.from(_requirements)) {
       final reqId = strOf(r, ['id', 'requirementId', '_id']);
-      final roomId = strOf(
-          _respondedByReq[reqId] ?? const <String, dynamic>{}, ['chatRoomId']);
+      final roomId = _roomIdFor(reqId);
       if (roomId.isEmpty) continue;
       try {
         final msgs = await ApiService.getChatRoomMessages(roomId);
@@ -340,10 +374,7 @@ class _RequirementRequestsPageState extends State<RequirementRequestsPage> {
     final decision = _decisions[key];
     final farmer = strOf(r, ['farmerName', 'name'],
         trLang(widget.lang, 'Farmer', 'किसान', 'शेतकरी'));
-    final roomId = strOf(
-        _respondedByReq[strOf(r, ['id', 'requirementId', '_id'])] ??
-            const <String, dynamic>{},
-        ['chatRoomId']);
+    final roomId = _roomIdFor(strOf(r, ['id', 'requirementId', '_id']));
     Future<void> decide(String v) async {
       final accepted = v == 'accepted';
       final reqId = strOf(r, ['id', 'requirementId', '_id']);
@@ -360,7 +391,17 @@ class _RequirementRequestsPageState extends State<RequirementRequestsPage> {
           );
           if (!mounted) return;
           _respondedByReq[reqId] = body;
-          effectiveRoom = strOf(body, ['chatRoomId']);
+          // The server answers {response, chatRoomId} — the room id sits at
+          // the top level on current backends, but older/deployed variants
+          // nest it under `response` (the Respond dialog handles both); the
+          // same fallback is required here, or the decision token is never
+          // posted and the farmer never sees the outcome (2026-12-25 fix).
+          final respMap = body['response'] is Map
+              ? Map<String, dynamic>.from(body['response'] as Map)
+              : const <String, dynamic>{};
+          effectiveRoom = strOf(body, ['chatRoomId']).isNotEmpty
+              ? strOf(body, ['chatRoomId'])
+              : strOf(respMap, ['chatRoomId']);
           setState(() => _respondedIds.add(reqId));
         }
         if (effectiveRoom.isNotEmpty) {
@@ -519,13 +560,13 @@ class _RequirementRequestsPageState extends State<RequirementRequestsPage> {
                 ),
                 // The respond call created the 1:1 room server-side — reopen
                 // it any time, no lease needed (pre-lease negotiation).
-                if (strOf(_respondedByReq[strOf(r, ['id', 'requirementId', '_id'])] ?? const <String, dynamic>{}, ['chatRoomId']).isNotEmpty) ...[
+                if (_roomIdFor(strOf(r, ['id', 'requirementId', '_id'])).isNotEmpty) ...[
                   const SizedBox(height: 6),
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(
                       onPressed: () => _openChat(
-                        strOf(_respondedByReq[strOf(r, ['id', 'requirementId', '_id'])] ?? const <String, dynamic>{}, ['chatRoomId']),
+                        _roomIdFor(strOf(r, ['id', 'requirementId', '_id'])),
                         strOf(r, ['farmerName', 'name'], trLang(widget.lang, 'Farmer', 'किसान', 'शेतकरी')),
                       ),
                       icon: const Icon(Icons.chat_bubble_outline_rounded, size: 14),

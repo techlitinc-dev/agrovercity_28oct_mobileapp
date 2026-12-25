@@ -20,6 +20,7 @@ import 'package:video_player/video_player.dart';
 import '../../services/api_service.dart';
 import '../../utils/certificate_pdf.dart';
 import '../../utils/certificate_status.dart';
+import '../../widgets/rating_dialog.dart';
 import '../chat/chat_thread_page.dart';
 import '../farmer/farmer_page_common.dart';
 import '../instructor/certificate_preview_page.dart';
@@ -464,6 +465,31 @@ class _CoursePlayerPageState extends State<CoursePlayerPage> {
                                 ),
                               ),
                             ],
+                            // 2026-12-25: two-way reputation — a finished
+                            // student rates the course (POST /v1/courses/{id}/
+                            // reviews, feeds the public catalog stars); the
+                            // instructor's reply flow lives in the ratings
+                            // center.
+                            if (_progressPct >= 100 && !_ratedThisSession) ...[
+                              const SizedBox(height: 12),
+                              SizedBox(
+                                height: 46,
+                                width: double.infinity,
+                                child: OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: const Color(0xFFB45309),
+                                    side: const BorderSide(color: Color(0xFFFCD34D)),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                  ),
+                                  onPressed: _rateBusy ? null : _rateCourse,
+                                  icon: const Icon(Icons.star_rounded, size: 18),
+                                  label: Text(
+                                    trLang(widget.lang, 'Rate this course', 'इस कोर्स को रेट करें', 'या कोर्सला रेट द्या'),
+                                    style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w800),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -471,6 +497,43 @@ class _CoursePlayerPageState extends State<CoursePlayerPage> {
         ],
       ),
     );
+  }
+
+  bool _rateBusy = false;
+  bool _ratedThisSession = false;
+
+  Future<void> _rateCourse() async {
+    setState(() => _rateBusy = true);
+    try {
+      // reviewText is server-required (min 2 chars) — an empty box submits a
+      // short honest sentence instead of failing the student.
+      final done = await showRatingDialog(
+        context,
+        lang: widget.lang,
+        title: trLang(widget.lang, 'Rate this course', 'इस कोर्स को रेट करें', 'या कोर्सला रेट द्या'),
+        subtitle: trLang(widget.lang, 'Your review appears on the public course page.',
+            'आपकी समीक्षा सार्वजनिक कोर्स पेज पर दिखेगी।', 'तुमचा आढावा सार्वजनिक कोर्स पृष्ठावर दिसेल.'),
+        reviewLabel: trLang(widget.lang, 'Review *', 'समीक्षा *', 'आढावा *'),
+        onSubmit: (stars, comment) => ApiService.submitCourseReview(
+          widget.courseId,
+          stars: stars,
+          comment: comment.isEmpty
+              ? trLang(widget.lang, 'Completed the course.', 'कोर्स पूरा किया।', 'कोर्स पूर्ण केला.')
+              : comment,
+        ),
+      );
+      if (done && mounted) {
+        setState(() => _ratedThisSession = true);
+        farmerToast(
+          context,
+          trLang(widget.lang, 'Thanks! Your review was recorded.', 'धन्यवाद! आपकी समीक्षा दर्ज हो गई।',
+              'धन्यवाद! तुमचा आढावा नोंदवला गेला.'),
+          _accent,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _rateBusy = false);
+    }
   }
 
   Widget _buildHeader(String title) {

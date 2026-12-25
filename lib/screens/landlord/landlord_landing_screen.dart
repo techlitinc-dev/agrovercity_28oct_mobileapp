@@ -1248,7 +1248,7 @@ class _LandlordLandingScreenState extends State<LandlordLandingScreen> {
 
   // All Tools / ecosystem menu (same sheet as the farmer home)
   void _showCommonUtilitiesSheet() {
-    showAgrovercityMenuSheet(context, lang: _currentLanguage);
+    showAgrovercityMenuSheet(context, lang: _currentLanguage, persona: 'landlord');
   }
 
   void _navigateToUserProfile() async {

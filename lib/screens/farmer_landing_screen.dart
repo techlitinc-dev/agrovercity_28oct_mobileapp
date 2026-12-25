@@ -1934,7 +1934,7 @@ class _FarmerLandingScreenState extends State<FarmerLandingScreen> {
 
   // Common Utilities / Menu Sheet (Matches images_reference/menu/menu.png)
   void _showCommonUtilitiesSheet() {
-    showAgrovercityMenuSheet(context, lang: _currentLanguage);
+    showAgrovercityMenuSheet(context, lang: _currentLanguage, persona: 'farmer');
   }
 
   void _navigateToUserProfile() async {

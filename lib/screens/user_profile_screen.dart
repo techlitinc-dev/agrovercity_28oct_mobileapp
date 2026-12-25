@@ -34,6 +34,12 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
   bool _isUploadingAvatar = false;
   final ImagePicker _picker = ImagePicker();
 
+  // 2026-12-25: public ratings badge (average + count + trust tier from
+  // GET /v1/ratings/mine) — shown above the Ratings & Reviews entry.
+  num? _ratingAvg;
+  int _ratingCount = 0;
+  String _trustTier = '';
+
   @override
   void initState() {
     super.initState();
@@ -42,6 +48,17 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
         UserModel(id: '', name: '', phone: '', activeProfile: 'farmer');
 
     _syncWithBackend();
+    _loadRatingsSummary();
+  }
+
+  Future<void> _loadRatingsSummary() async {
+    final mine = await ApiService.getRatingsMineRaw();
+    if (!mounted) return;
+    setState(() {
+      _ratingAvg = mine['average'] is num ? mine['average'] as num : null;
+      _ratingCount = mine['count'] is num ? (mine['count'] as num).toInt() : 0;
+      _trustTier = mine['trustTier']?.toString() ?? '';
+    });
   }
 
   Future<void> _syncWithBackend() async {
@@ -937,6 +954,59 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                   // ==========================================
                   // 4. RATINGS & REVIEWS
                   // ==========================================
+                  // Public reputation badge (2026-12-25) — average, count and
+                  // trust tier from GET /v1/ratings/mine; taps open the
+                  // Ratings & Reviews center.
+                  if (_ratingCount > 0 || _trustTier.isNotEmpty)
+                    GestureDetector(
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (ctx) => const RatingsCenterPage(lang: 'en'),
+                          ),
+                        ).then((_) => _loadRatingsSummary());
+                      },
+                      child: Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFFDE7),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: const Color(0xFFFBC02D)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.star_rounded, color: Color(0xFFFBC02D), size: 26),
+                            const SizedBox(width: 10),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _ratingAvg != null
+                                      ? '${_ratingAvg!.toStringAsFixed(1)} ★ · $_ratingCount'
+                                      : '$_ratingCount',
+                                  style: GoogleFonts.inter(
+                                      fontSize: 15, fontWeight: FontWeight.w900, color: const Color(0xFF1E293B)),
+                                ),
+                                if (_trustTier.isNotEmpty)
+                                  Text(
+                                    _trustTier,
+                                    style: GoogleFonts.inter(
+                                        fontSize: 10.5, fontWeight: FontWeight.w700, color: const Color(0xFF047857)),
+                                  ),
+                              ],
+                            ),
+                            const Spacer(),
+                            Text(
+                              'Ratings & Reviews ›',
+                              style: GoogleFonts.inter(
+                                  fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFFB45309)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   _buildMenuCard(
                     title: 'Ratings & Reviews',
                     icon: Icons.star_rounded,
@@ -948,7 +1018,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                         MaterialPageRoute(
                           builder: (ctx) => const RatingsCenterPage(lang: 'en'),
                         ),
-                      );
+                      ).then((_) => _loadRatingsSummary());
                     },
                   ),
 

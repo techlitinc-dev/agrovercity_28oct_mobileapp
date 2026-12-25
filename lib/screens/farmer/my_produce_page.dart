@@ -13,6 +13,7 @@ import '../../widgets/media_picker_sheet.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../services/api_service.dart';
 import '../../widgets/load_error_state.dart';
+import '../../widgets/rating_dialog.dart';
 import '../chat/chat_thread_page.dart';
 import 'book_vehicle_page.dart';
 import 'farmer_page_common.dart';
@@ -38,6 +39,9 @@ class _MyProducePageState extends State<MyProducePage> {
   // (2026-12-24: the lot doc never carries offer fields for lot targets, so
   // counts are fetched per open lot after load).
   final Map<String, int> _offerCounts = {};
+  // 2026-12-25: set when a board-count read fails — surfaced under the lots
+  // with a Retry tap (never a silent fake "no offers" again).
+  String? _offerCountsError;
   String _leadFilter = 'all';
   String? _busyId;
   String? _loadError;
@@ -55,7 +59,7 @@ class _MyProducePageState extends State<MyProducePage> {
     });
     final results = await Future.wait([
       ApiService.getSellProduceLots(),
-      ApiService.getLeadsMine(filter: 'received', source: 'lot'),
+      ApiService.getLeadsMine(filter: 'received', source: 'lot', status: 'all'),
     ]);
     if (mounted) {
       setState(() {
@@ -76,11 +80,15 @@ class _MyProducePageState extends State<MyProducePage> {
 
   /// Live offers count per OPEN lot — GET /v1/market/lots/{id}/offers returns
   /// `analytics.totalOffers`; failures (non-open lots 409 etc.) leave the
-  /// count hidden rather than blocking the page.
+  /// count hidden rather than blocking the page. 2026-12-25: a failed count
+  /// read is no longer silent — it surfaces as a small inline error with
+  /// Retry under the lot card (the old swallow made a broken board read look
+  /// identical to "no offers").
   Future<void> _refreshOfferCounts() async {
     final openLots = _lots
         .where((l) => strOf(l, ['status'], '').toLowerCase() == 'open')
         .toList();
+    var failed = false;
     for (final lot in openLots) {
       final id = strOf(lot, ['id', 'lotId']);
       try {
@@ -88,7 +96,17 @@ class _MyProducePageState extends State<MyProducePage> {
         final analytics = board['analytics'];
         final count = analytics is Map ? (analytics['totalOffers'] as num?)?.toInt() ?? 0 : 0;
         if (mounted) setState(() => _offerCounts[id] = count);
-      } catch (_) {}
+      } catch (_) {
+        failed = true;
+      }
+    }
+    if (mounted && failed) {
+      setState(() => _offerCountsError ??= _t(
+          en: 'Could not load offer counts — tap to retry.',
+          hi: 'ऑफर संख्या लोड नहीं हुई — पुनः प्रयास हेतु टैप करें।',
+          mr: 'ऑफर संख्या लोड झाली नाही — पुन्हा प्रयत्नासाठी टॅप करा.'));
+    } else if (mounted && !failed) {
+      setState(() => _offerCountsError = null);
     }
   }
 
@@ -264,7 +282,7 @@ class _MyProducePageState extends State<MyProducePage> {
               ),
               const Color(0xFFC2410C),
             )
-          else
+          else ...[
             ..._lots.map((lot) {
               // Server shape (GET /v1/market/lots/browse): quantityQuintal(s),
               // expectedRate / expectedPricePerQuintal, location (pickup gate),
@@ -609,6 +627,35 @@ class _MyProducePageState extends State<MyProducePage> {
                 ),
               );
             }),
+            if (_offerCountsError != null)
+              GestureDetector(
+                onTap: () {
+                  setState(() => _offerCountsError = null);
+                  _refreshOfferCounts();
+                },
+                child: Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFF1F2),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFFDA4AF)),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.error_outline_rounded, size: 14, color: Colors.red.shade700),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(_offerCountsError!,
+                            style: GoogleFonts.inter(fontSize: 10.5, color: Colors.red.shade700)),
+                      ),
+                      Icon(Icons.refresh_rounded, size: 14, color: Colors.red.shade700),
+                    ],
+                  ),
+                ),
+              ),
+          ],
 
           const SizedBox(height: 16),
           _buyerLeadsSection(),
@@ -836,6 +883,8 @@ class _MyProducePageState extends State<MyProducePage> {
       ('submitted', _t(en: 'submitted', hi: 'सबमिट', mr: 'सबमिट')),
       ('contacted', _t(en: 'contacted', hi: 'संपर्क में', mr: 'संपर्कात')),
       ('dealDone', _t(en: 'dealDone', hi: 'सौदा पूरा', mr: 'करार पूर्ण')),
+      ('withdrawn', _t(en: 'withdrawn', hi: 'वापस लिया', mr: 'मागे घेतले')),
+      ('dismissed', _t(en: 'dismissed', hi: 'खारिज', mr: 'काढून टाकले')),
     ];
     final visible = _leadFilter == 'all'
         ? _buyerLeads
@@ -983,11 +1032,54 @@ class _MyProducePageState extends State<MyProducePage> {
               if (status != 'dealDone' && status != 'sold' && status != 'dismissed')
                 _leadAction(Icons.sell_rounded, _t(en: 'Mark Sold', hi: 'बिका चिह्नित करें', mr: 'विकले नोंदवा'),
                     () => _openLeadSold(lead), busy: _busyId == id),
+              if (status == 'dealDone' || status == 'sold')
+                // 2026-12-25: two-way reputation — the farmer rates the buyer
+                // after the deal closes (lot_sale); the vyapari rates the
+                // farmer from their deal card (lot_purchase).
+                _leadAction(Icons.star_rounded, _t(en: 'Rate buyer', hi: 'खरीदार को रेट करें', mr: 'खरेदीदाराला रेट द्या'),
+                    () => _rateBuyer(lead), busy: _busyId == id),
             ],
           ),
         ],
       ),
     );
+  }
+
+  Future<void> _rateBuyer(Map<String, dynamic> lead) async {
+    final id = strOf(lead, ['id', '_id']);
+    final buyer = lead['buyerContact'] is Map
+        ? strOf(Map<String, dynamic>.from(lead['buyerContact'] as Map), ['fullName', 'name'],
+            _t(en: 'the buyer', hi: 'खरीदार', mr: 'खरेदीदार'))
+        : _t(en: 'the buyer', hi: 'खरीदार', mr: 'खरेदीदार');
+    setState(() => _busyId = id);
+    try {
+      final done = await showRatingDialog(
+        context,
+        lang: widget.lang,
+        title: _t(en: 'Rate the buyer', hi: 'खरीदार को रेट करें', mr: 'खरेदीदाराला रेट द्या'),
+        subtitle: _t(
+          en: 'How was the deal with $buyer? One rating per deal.',
+          hi: '$buyer के साथ सौदा कैसा रहा? प्रति सौदा एक रेटिंग।',
+          mr: '$buyer सोबतचा करार कसा होता? प्रति करार एक रेटिंग.',
+        ),
+        onSubmit: (stars, comment) => ApiService.submitRating(
+          bookingKind: 'lot_sale',
+          bookingId: id,
+          stars: stars,
+          comment: comment,
+          targetRole: null,
+        ),
+      );
+      if (done && mounted) {
+        farmerToast(
+          context,
+          _t(en: 'Thanks! Your rating was recorded.', hi: 'धन्यवाद! आपकी रेटिंग दर्ज हो गई।', mr: 'धन्यवाद! तुमची रेटिंग नोंदवली गेली.'),
+          const Color(0xFFC2410C),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
   }
 
   Widget _leadAction(IconData icon, String label, VoidCallback onTap, {bool busy = false}) {

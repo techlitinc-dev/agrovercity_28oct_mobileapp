@@ -1284,7 +1284,7 @@ class _InstructorLandingScreenState extends State<InstructorLandingScreen> {
 
   // All Tools / ecosystem menu (same sheet as the farmer home)
   void _showCommonUtilitiesSheet() {
-    showAgrovercityMenuSheet(context, lang: _currentLanguage);
+    showAgrovercityMenuSheet(context, lang: _currentLanguage, persona: 'instructor');
   }
 
   void _navigateToUserProfile() async {

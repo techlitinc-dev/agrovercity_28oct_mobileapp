@@ -8,6 +8,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
+import '../../widgets/rating_dialog.dart';
 import '../farmer/farmer_page_common.dart';
 
 class TransporterTripDetailPage extends StatefulWidget {
@@ -277,6 +278,14 @@ class _TransporterTripDetailPageState extends State<TransporterTripDetailPage> {
           ],
         ),
       ));
+      // 2026-12-25: Porter-style two-way reputation (FT-3) — the transporter
+      // rates the farmer/shipper after POD; the aggregate lands on the
+      // farmer's doc. The farmer rates the transporter from Book Vehicle.
+      actions.add(_actionButton(
+        icon: Icons.star_rounded,
+        label: trLang(widget.lang, 'Rate farmer', 'किसान को रेट करें', 'शेतकऱ्याला रेट द्या'),
+        onTap: _rateFarmer,
+      ));
     }
     return actions;
   }
@@ -323,6 +332,33 @@ class _TransporterTripDetailPageState extends State<TransporterTripDetailPage> {
         ),
       ),
     );
+  }
+
+  Future<void> _rateFarmer() async {
+    final farmer = strOf(_booking, ['farmerName', 'farmer', 'shipperName']);
+    try {
+      final done = await showRatingDialog(
+        context,
+        lang: widget.lang,
+        title: trLang(widget.lang, 'Rate the farmer', 'किसान को रेट करें', 'शेतकऱ्याला रेट द्या'),
+        subtitle: farmer.isNotEmpty
+            ? trLang(widget.lang, 'How was the dealing with $farmer? One rating per trip.',
+                '$farmer से सौदा कैसा रहा? प्रति ट्रिप एक रेटिंग।', '$farmer सोबत व्यवहार कसा होता? प्रति ट्रिप एक रेटिंग.')
+            : trLang(widget.lang, 'One rating per trip.', 'प्रति ट्रिप एक रेटिंग।', 'प्रति ट्रिप एक रेटिंग.'),
+        onSubmit: (stars, comment) =>
+            ApiService.rateTransportFarmer(widget.bookingId, stars: stars, comment: comment),
+      );
+      if (done && mounted) {
+        farmerToast(
+          context,
+          trLang(widget.lang, 'Thanks! Your rating was recorded.', 'धन्यवाद! आपकी रेटिंग दर्ज हो गई।',
+              'धन्यवाद! तुमची रेटिंग नोंदवली गेली.'),
+          _accent,
+        );
+      }
+    } on ApiException catch (e) {
+      if (mounted) farmerToast(context, e.message, Colors.red.shade700);
+    }
   }
 
   Widget _routeRow(String pickup, String drop) {

@@ -477,6 +477,92 @@ void main() {
         await tester.pump(const Duration(seconds: 5));
       });
     });
+
+    // 2026-12-25 regression tests — the "landlord accepts but the farmer
+    // never sees it / no chat window / buttons not working" cascade:
+    testWidgets('board-embedded OWN response keeps the room when /responded is empty — Accept & Connect posts the token to the existing room without re-responding',
+        (tester) async {
+      final log = <String>[];
+      final client = landlordMock(
+        requirements: const [
+          {
+            ...requirement,
+            'responses': [
+              {
+                'id': 'resp1',
+                'landlordId': 'ld1',
+                'message': '3 acres available from January.',
+                'chatRoomId': 'room-rqm1',
+                'createdAt': '2026-12-25T00:00:00Z',
+              },
+            ],
+          },
+        ],
+        responded: const [],
+        intercept: (request) async {
+          log.add('${request.method} ${request.url.path}');
+          if (request.url.path == '/v1/chat/rooms/room-rqm1/messages') {
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            log.add('token:${body['text']}');
+            return jsonRes({'ok': true}, 201);
+          }
+          return null;
+        },
+      );
+      await pumpPage(tester, const RequirementRequestsPage(lang: 'en'), client, () async {
+        // The card knows it was answered even though /responded was empty.
+        expect(find.text('Respond'), findsNothing);
+        expect(find.textContaining('Responded'), findsOneWidget);
+        expect(find.text('Chat with Farmer'), findsOneWidget);
+        // Accept & Connect posts the decision token into the EXISTING room…
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Accept & Connect'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(log, contains('POST /v1/chat/rooms/room-rqm1/messages'));
+        expect(log, contains('token:agro:decision|ACCEPTED'));
+        // …and does NOT re-respond on the server.
+        expect(log.where((l) => l.startsWith('POST') && l.contains('/respond')),
+            isEmpty);
+        // …and opens the negotiation chat.
+        expect(find.byType(ChatThreadPage), findsOneWidget);
+        await tester.pump(const Duration(seconds: 5));
+      });
+    });
+
+    testWidgets('respond returning ONLY the nested response.chatRoomId still posts the token and opens chat',
+        (tester) async {
+      final log = <String>[];
+      final client = landlordMock(
+        requirements: const [requirement],
+        responded: const [],
+        intercept: (request) async {
+          log.add('${request.method} ${request.url.path}');
+          if (request.url.path.endsWith('/respond') &&
+              request.url.path.contains('requirements')) {
+            // Old/deployed variant: room id nested under `response` only.
+            return jsonRes({
+              'response': {'id': 'resp1', 'chatRoomId': 'room-nested'},
+            });
+          }
+          if (request.url.path == '/v1/chat/rooms/room-nested/messages') {
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            log.add('token:${body['text']}');
+            return jsonRes({'ok': true}, 201);
+          }
+          return null;
+        },
+      );
+      await pumpPage(tester, const RequirementRequestsPage(lang: 'en'), client, () async {
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Accept & Connect'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(log, contains('POST /v1/land/requirements/rqm1/respond'));
+        expect(log, contains('POST /v1/chat/rooms/room-nested/messages'));
+        expect(log, contains('token:agro:decision|ACCEPTED'));
+        expect(find.byType(ChatThreadPage), findsOneWidget);
+        await tester.pump(const Duration(seconds: 5));
+      });
+    });
   });
 
   group('My Connections', () {

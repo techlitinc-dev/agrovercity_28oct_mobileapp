@@ -173,5 +173,84 @@ void main() {
         expect(find.text('ACCEPTED by farmer'), findsOneWidget);
       });
     });
+
+    testWidgets('a failed /v1/offers/mine read shows the error + Retry instead of a fake empty list',
+        (tester) async {
+      // 2026-12-25 user report: "offer placed but no bids listed" — the old
+      // catch→[] made a broken read indistinguishable from "no offers".
+      var mineCalls = 0;
+      final mock = MockClient((req) async {
+        if (req.url.path == '/v1/offers/mine') {
+          mineCalls++;
+          return jsonRes({'error': {'code': 'X', 'message': 'offers store unavailable'}}, 500);
+        }
+        return jsonRes({'data': []});
+      });
+      await pumpPage(tester, const VyapariMyOffersPage(lang: 'en'), mock: mock, act: () async {
+        expect(find.text('offers store unavailable'), findsOneWidget);
+        expect(find.text('Retry'), findsOneWidget);
+        expect(find.text('No offers placed yet'), findsNothing);
+        await tester.tap(find.text('Retry'));
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(mineCalls, 2);
+      });
+    });
+  });
+
+  group('Farmer My Produce offer-count resilience + withdrawn leads (2026-12-25)', () {
+    testWidgets('a failed board count read surfaces an inline error with Retry', (tester) async {
+      var boardCalls = 0;
+      final mock = MockClient((req) async {
+        if (req.url.path == '/v1/market/lots' && req.method == 'GET') {
+          return jsonRes({'data': const [openLot]});
+        }
+        if (req.url.path == '/v1/market/lots/lot-1/offers') {
+          boardCalls++;
+          return jsonRes({'error': {'code': 'X', 'message': 'board unavailable'}}, 500);
+        }
+        return jsonRes({'data': []});
+      });
+      await pumpPage(tester, const MyProducePage(lang: 'en'), mock: mock, act: () async {
+        expect(find.textContaining('Could not load offer counts'), findsOneWidget);
+        expect(find.text('Offers (…)'), findsOneWidget);
+        await tester.tap(find.textContaining('Could not load offer counts'));
+        await tester.pump(const Duration(milliseconds: 700));
+        expect(boardCalls, 2);
+      });
+    });
+
+    testWidgets('buyer leads fetch sends status=all and withdrawn leads render with their chip',
+        (tester) async {
+      String? leadsQuery;
+      final mock = MockClient((req) async {
+        if (req.url.path == '/v1/leads/mine') {
+          leadsQuery = req.url.query;
+          return jsonRes({
+            'data': [
+              {
+                'id': 'lead-w1', 'status': 'withdrawn', 'lotCrop': 'Wheat',
+                'buyerContact': {'fullName': 'Vijay Vyapari'},
+              },
+            ],
+          });
+        }
+        return jsonRes({'data': []});
+      });
+      await pumpPage(tester, const MyProducePage(lang: 'en'), mock: mock, act: () async {
+        expect(leadsQuery, isNotNull);
+        expect(leadsQuery!, contains('status=all'));
+        // Scroll to the Buyer Leads section.
+        await tester.drag(find.byType(SingleChildScrollView).first, const Offset(0, -1500));
+        await tester.pump(const Duration(milliseconds: 400));
+        // Under All: the withdrawn lead renders with its status chip.
+        expect(find.text('Vijay Vyapari'), findsOneWidget);
+        expect(find.text('Withdrawn'), findsOneWidget);
+        // The withdrawn chip exists and filters to it.
+        expect(find.text('withdrawn'), findsOneWidget);
+        await tester.tap(find.text('withdrawn'));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Vijay Vyapari'), findsOneWidget);
+      });
+    });
   });
 }

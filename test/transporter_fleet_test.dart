@@ -197,6 +197,64 @@ void main() {
     });
   });
 
+  testWidgets('vehicle form "Other" lets the transporter type their own vehicle type',
+      (tester) async {
+    Map<String, dynamic>? postBody;
+    final mock = MockClient((req) async {
+      if (req.method == 'POST' && req.url.path == '/v1/transport/vehicles') {
+        postBody = jsonDecode(req.body) as Map<String, dynamic>;
+        return jsonResp(vehicle(), 201);
+      }
+      return handleFleet(req);
+    });
+    await pumpPage(tester, const TransporterVehiclesPage(), mock: mock, act: () async {
+      await tester.tap(find.text('Add vehicle'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byType(DropdownButtonFormField<String>).first);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.text('Other (type your own)').last, warnIfMissed: true);
+      await tester.pump(const Duration(milliseconds: 300));
+      // The free-text box appears and is required.
+      expect(find.text('Your vehicle type *'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Add'), warnIfMissed: true);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Enter your vehicle type.'), findsOneWidget);
+      expect(postBody, isNull);
+      await tester.enterText(find.widgetWithText(TextField, 'Your vehicle type *'), 'Tempo Traveller');
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Registration no. (RC)'), 'mh 12 ab 1234');
+      await tester.enterText(find.widgetWithText(TextField, 'Capacity (tonnes)'), '1.5');
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Add'), warnIfMissed: true);
+      await tester.pump(const Duration(milliseconds: 600));
+      // The custom string is sent verbatim as vehicleType (server accepts
+      // free text — live-verified 2026-12-25).
+      expect(postBody?['vehicleType'], 'Tempo Traveller');
+      expect(postBody?['registrationNo'], 'MH 12 AB 1234');
+    });
+  });
+
+  testWidgets('editing a vehicle with a custom saved type pre-selects Other with the value',
+      (tester) async {
+    final mock = MockClient((req) async {
+      if (req.url.path == '/v1/transport/vehicles/my') {
+        return jsonResp({
+          'data': [
+            {...vehicle(), 'vehicleType': 'Tempo Traveller'},
+          ],
+        }, 200);
+      }
+      return handleFleet(req);
+    });
+    await pumpPage(tester, const TransporterVehiclesPage(), mock: mock, act: () async {
+      await tester.tap(find.text('Edit'));
+      await tester.pump(const Duration(milliseconds: 400));
+      // The free-text box is shown pre-filled with the stored custom type.
+      expect(find.text('Your vehicle type *'), findsOneWidget);
+      expect(find.widgetWithText(TextField, 'Tempo Traveller'), findsOneWidget);
+    });
+  });
+
   testWidgets('driver card opens the View-details sheet (name, mobile, licence, assignment)',
       (tester) async {
     final mock = MockClient((req) async {

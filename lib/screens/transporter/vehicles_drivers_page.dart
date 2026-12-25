@@ -38,6 +38,10 @@ class _TransporterVehiclesPageState extends State<TransporterVehiclesPage> {
     'Truck 16T', 'Tractor + Trolley', 'Tractor Trailer', 'Container 19T',
   ];
 
+  /// Dropdown sentinel for the free-text "type your own" option (the server
+  /// accepts any vehicleType string — live-verified with a custom type).
+  static const _otherType = '__other__';
+
   @override
   void initState() {
     super.initState();
@@ -745,7 +749,14 @@ class _TransporterVehiclesPageState extends State<TransporterVehiclesPage> {
     final perKmCtrl = TextEditingController(text: numOf(existing ?? {}, ['perKmRate'])?.toString() ?? '');
     final driverNameCtrl = TextEditingController(text: strOf(existing ?? {}, ['driverName']));
     final driverPhoneCtrl = TextEditingController(text: strOf(existing ?? {}, ['driverPhone']));
-    var vehicleType = strOf(existing ?? {}, ['vehicleType', 'type']);
+    final savedType = strOf(existing ?? {}, ['vehicleType', 'type']);
+    // 2026-12-25 (user request): "Other" lets the transporter type their own
+    // vehicle type. A stored custom type (not in the list) pre-selects Other
+    // with the saved value in the free-text box.
+    final customTypeCtrl = TextEditingController(
+        text: savedType.isNotEmpty && !_vehicleTypes.contains(savedType) ? savedType : '');
+    var dropdownType =
+        savedType.isNotEmpty && !_vehicleTypes.contains(savedType) ? _otherType : savedType;
     var busy = false;
     String? error;
 
@@ -765,13 +776,33 @@ class _TransporterVehiclesPageState extends State<TransporterVehiclesPage> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 DropdownButtonFormField<String>(
-                  initialValue: vehicleType.isEmpty ? null : vehicleType,
+                  initialValue: dropdownType.isEmpty ? null : dropdownType,
                   decoration: farmerInputDeco(trLang(widget.lang, 'Vehicle type', 'वाहन प्रकार', 'वाहन प्रकार')),
-                  items: _vehicleTypes
-                      .map((t) => DropdownMenuItem(value: t, child: Text(t, style: GoogleFonts.inter(fontSize: 12))))
-                      .toList(),
-                  onChanged: (v) => vehicleType = v ?? vehicleType,
+                  items: [
+                    for (final t in _vehicleTypes)
+                      DropdownMenuItem(value: t, child: Text(t, style: GoogleFonts.inter(fontSize: 12))),
+                    DropdownMenuItem(
+                      value: _otherType,
+                      child: Text(
+                        trLang(widget.lang, 'Other (type your own)', 'अन्य (खुद लिखें)', 'इतर (स्वतः लिहा)'),
+                        style: GoogleFonts.inter(fontSize: 12),
+                      ),
+                    ),
+                  ],
+                  onChanged: (v) => setDlg(() => dropdownType = v ?? dropdownType),
                 ),
+                if (dropdownType == _otherType) ...[
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: customTypeCtrl,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: farmerInputDeco(
+                      trLang(widget.lang, 'Your vehicle type *', 'आपका वाहन प्रकार *', 'तुमचे वाहन प्रकार *'),
+                      icon: Icons.edit_outlined,
+                      hint: trLang(widget.lang, 'e.g. Tempo Traveller', 'जैसे टेम्पो ट्रैवेलर', 'उदा. टेम्पो ट्रॅव्हेलर'),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 TextField(
                   controller: regCtrl,
@@ -833,9 +864,17 @@ class _TransporterVehiclesPageState extends State<TransporterVehiclesPage> {
               onPressed: busy
                   ? null
                   : () async {
-                      if (vehicleType.isEmpty) {
+                      final vehicleType = dropdownType == _otherType
+                          ? customTypeCtrl.text.trim()
+                          : dropdownType;
+                      if (dropdownType.isEmpty) {
                         setDlg(() => error = trLang(
                             widget.lang, 'Select the vehicle type.', 'वाहन प्रकार चुनें।', 'वाहन प्रकार निवडा.'));
+                        return;
+                      }
+                      if (vehicleType.isEmpty) {
+                        setDlg(() => error = trLang(
+                            widget.lang, 'Enter your vehicle type.', 'अपना वाहन प्रकार लिखें।', 'तुमचे वाहन प्रकार लिहा.'));
                         return;
                       }
                       if (regCtrl.text.trim().length < 4) {

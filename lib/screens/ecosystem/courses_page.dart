@@ -878,6 +878,32 @@ class _CoursesPageState extends State<CoursesPage> {
             ].where((e) => e.isNotEmpty).join(' · '),
             style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF64748B)),
           ),
+          // 2026-12-25: public course reputation — the catalog feed carries
+          // ratingCount/ratingSum (fed by POST /v1/courses/{id}/reviews);
+          // show the stars so learners can judge quality before enrolling.
+          if (c['ratingCount'] is num && (c['ratingCount'] as num) > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Row(
+                children: [
+                  ...List.generate(5, (i) {
+                    final avg = c['ratingSum'] is num && (c['ratingCount'] as num) > 0
+                        ? (c['ratingSum'] as num) / (c['ratingCount'] as num)
+                        : 0;
+                    return Icon(
+                      i < avg.round() ? Icons.star_rounded : Icons.star_border_rounded,
+                      size: 13,
+                      color: const Color(0xFFF59E0B),
+                    );
+                  }),
+                  const SizedBox(width: 4),
+                  Text(
+                    '${((c['ratingSum'] is num ? c['ratingSum'] as num : 0) / (c['ratingCount'] as num)).toStringAsFixed(1)} (${c['ratingCount']})',
+                    style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.w700, color: const Color(0xFFB45309)),
+                  ),
+                ],
+              ),
+            ),
           if (strOf(c, ['description', 'summary']).isNotEmpty) ...[
             const SizedBox(height: 3),
             Text(strOf(c, ['description', 'summary']),

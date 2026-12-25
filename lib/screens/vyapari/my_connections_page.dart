@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
 import '../../widgets/all_connections_list.dart';
+import '../../widgets/rating_dialog.dart';
 import '../chat/chat_thread_page.dart';
 import '../farmer/farmer_page_common.dart';
 import 'deal_detail_page.dart';
@@ -502,6 +503,25 @@ class _VyapariConnectionsPageState extends State<VyapariConnectionsPage> {
                       style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700)),
                 ),
               ),
+              if (status == 'completed' || status == 'delivered') ...[
+                const SizedBox(width: 8),
+                Expanded(
+                  // 2026-12-25: two-way reputation — the vyapari rates the
+                  // farmer after the deal completes (lot_purchase); the
+                  // farmer rates the buyer from My Produce buyer leads.
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFFB45309),
+                      side: const BorderSide(color: Color(0xFFFCD34D)),
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                    ),
+                    onPressed: _busyId == id ? null : () => _rateFarmer(deal),
+                    icon: const Icon(Icons.star_rounded, size: 15),
+                    label: Text(trLang(widget.lang, 'Rate farmer', 'किसान को रेट करें', 'शेतकऱ्याला रेट द्या'),
+                        style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                  ),
+                ),
+              ],
               const SizedBox(width: 8),
               IconButton(
                 tooltip: trLang(widget.lang, 'Chat', 'चैट', 'चॅट'),
@@ -547,6 +567,37 @@ class _VyapariConnectionsPageState extends State<VyapariConnectionsPage> {
         ],
       ),
     );
+  }
+
+  Future<void> _rateFarmer(Map<String, dynamic> deal) async {
+    final id = strOf(deal, ['id', 'dealId']);
+    setState(() => _busyId = id);
+    try {
+      final done = await showRatingDialog(
+        context,
+        lang: widget.lang,
+        title: trLang(widget.lang, 'Rate the farmer', 'किसान को रेट करें', 'शेतकऱ्याला रेट द्या'),
+        subtitle: trLang(widget.lang, 'How was this produce deal? One rating per deal.',
+            'यह उत्पाद सौदा कैसा रहा? प्रति सौदा एक रेटिंग।', 'हा उत्पादन करार कसा होता? प्रति करार एक रेटिंग.'),
+        onSubmit: (stars, comment) => ApiService.submitRating(
+          bookingKind: 'lot_purchase',
+          bookingId: id,
+          stars: stars,
+          comment: comment,
+          targetRole: null,
+        ),
+      );
+      if (done && mounted) {
+        farmerToast(
+          context,
+          trLang(widget.lang, 'Thanks! Your rating was recorded.', 'धन्यवाद! आपकी रेटिंग दर्ज हो गई।',
+              'धन्यवाद! तुमची रेटिंग नोंदवली गेली.'),
+          _accent,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
   }
 
   Future<void> _openDealChat(String dealId, String title) async {

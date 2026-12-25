@@ -25,6 +25,9 @@ class _LotDetailPageState extends State<LotDetailPage> {
   bool _loading = true;
   Map<String, dynamic> _lot = {};
   List<Map<String, dynamic>> _offers = [];
+  // 2026-12-25: verbatim /v1/offers/mine failure — shown with a Retry tap
+  // instead of masquerading as "no offers" (the old catch→[] swallow).
+  String? _offersError;
   String? _busyId;
 
   @override
@@ -35,20 +38,24 @@ class _LotDetailPageState extends State<LotDetailPage> {
 
   Future<void> _load() async {
     setState(() => _loading = true);
-    final results = await Future.wait([
-      ApiService.getMarketLot(widget.lotId),
-      // 2026-12-24: the lot offer board is FARMER-OWNER-ONLY (403 for buyers
-      // — the old call was swallowed into an always-empty list). Buyers see
-      // THEIR OWN offers via /v1/offers/mine (the mandi board stays private).
-      ApiService.getMyOffers(filter: 'sent', targetType: 'lot'),
-    ]);
+    // 2026-12-25: the offers read is intentionally independent of the lot
+    // read — getMyOffers now THROWS on failure (the old swallow made a
+    // broken /v1/offers/mine look like "no offers"), and a failed offers
+    // read must not blank the whole lot detail.
+    final lot = await ApiService.getMarketLot(widget.lotId);
+    List<Map<String, dynamic>> mine = [];
+    String? offersError;
+    try {
+      final sent = await ApiService.getMyOffers(filter: 'sent', targetType: 'lot');
+      mine = sent.where((o) => strOf(o, ['targetId']) == widget.lotId).toList();
+    } on ApiException catch (e) {
+      offersError = e.message;
+    }
     if (!mounted) return;
-    final mine = (results[1] as List<Map<String, dynamic>>)
-        .where((o) => strOf(o, ['targetId']) == widget.lotId)
-        .toList();
     setState(() {
-      _lot = results[0] as Map<String, dynamic>;
+      _lot = lot;
       _offers = mine;
+      _offersError = offersError;
       _loading = false;
     });
   }
@@ -153,7 +160,34 @@ class _LotDetailPageState extends State<LotDetailPage> {
                             ],
                           ),
                         ),
-                        if (_offers.isEmpty)
+                        if (_offersError != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: GestureDetector(
+                              onTap: _load,
+                              child: Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFF1F2),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: const Color(0xFFFDA4AF)),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.error_outline_rounded, size: 14, color: Colors.red.shade700),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(_offersError!,
+                                          style: GoogleFonts.inter(fontSize: 10.5, color: Colors.red.shade700)),
+                                    ),
+                                    Icon(Icons.refresh_rounded, size: 14, color: Colors.red.shade700),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          )
+                        else if (_offers.isEmpty)
                           farmerEmptyState(
                             Icons.local_offer_outlined,
                             trLang(widget.lang, 'You have not offered on this lot yet', 'आपने इस लॉट पर अभी ऑफर नहीं किया',

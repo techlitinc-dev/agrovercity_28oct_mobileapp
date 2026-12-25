@@ -34,6 +34,9 @@ Widget? ecosystemPageFor(String toolId, {String lang = 'mr'}) => switch (toolId)
       'profit_loss' => ProfitLossPage(lang: lang),
       'news_audio' => AgriNewsPage(lang: lang),
       'ai_analytics' => AiAnalysisPage(lang: lang),
+      // Ratings & Reviews (web /ratings parity) — All Tools tile for the six
+      // transactional personas (2026-12-25); profile-menu entry stays too.
+      'ratings_reviews' => RatingsCenterPage(lang: lang),
       // Ecosystem AI Crop Scanner (web /community/scan) — the farmer-menu AI
       // Doctor desk stays a separate page (web has both).
       'ai_scanner' => AiCropScannerPage(lang: lang),

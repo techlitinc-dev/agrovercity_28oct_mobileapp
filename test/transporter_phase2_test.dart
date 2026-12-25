@@ -261,6 +261,68 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
+    testWidgets('New Template vehicle dropdown lists the on-device fallback types when the server catalog is empty',
+        (tester) async {
+      // 2026-12-25 (user report: "the vehicle is not selected due to vehicles
+      // are not listed"): GET /v1/transport/vehicles returns {"data":[]} until
+      // the backend catalog seed deploys — the dropdown must still offer the
+      // canonical type list so a preference can be picked and saved.
+      final mock = MockClient((req) async {
+        if (req.url.path == '/v1/transport/vehicles') {
+          return jsonResp({'data': []}, 200);
+        }
+        return handlePhase2(req);
+      });
+      await pumpPage(tester, const TransporterBookingRequestsPage(), mock: mock, act: () async {
+        await tester.ensureVisible(find.text('New Template'));
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.tap(find.text('New Template'));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump(const Duration(milliseconds: 200));
+        // The sheet's vehicle-type dropdown (labelled "Vehicle type" inside
+        // the modal sheet) opens with the fallback list even though the
+        // catalog was empty.
+        final sheetTypeDropdown = find.ancestor(
+          of: find.text('Vehicle type'),
+          matching: find.byType(DropdownButtonFormField<String>),
+        );
+        expect(sheetTypeDropdown, findsOneWidget);
+        await tester.tap(sheetTypeDropdown);
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.text('Tata Ace'), findsWidgets);
+        expect(find.text('Truck 10T'), findsWidgets);
+        expect(find.text('Container 19T'), findsWidgets);
+        await tester.tap(find.text('Truck 10T').last, warnIfMissed: true);
+        await tester.pump(const Duration(milliseconds: 300));
+        // Selected value is kept and sent with the template.
+        await tester.enterText(find.widgetWithText(TextField, 'Template name *'), 'Fallback lane');
+        await tester.enterText(find.widgetWithText(TextField, 'Pickup *'), 'Nifad');
+        await tester.enterText(find.widgetWithText(TextField, 'Drop *'), 'Vashi');
+        String? tplBody;
+        final mock2 = MockClient((req) async {
+          if (req.method == 'POST' && req.url.path == '/v1/transport/load-templates') {
+            tplBody = req.body;
+            return jsonResp(template(), 201);
+          }
+          if (req.url.path == '/v1/transport/vehicles') {
+            return jsonResp({'data': []}, 200);
+          }
+          return handlePhase2(req);
+        });
+        await http.runWithClient(() async {
+          final save = find.widgetWithText(ElevatedButton, 'Save Template');
+          await tester.ensureVisible(save);
+          await tester.tap(save);
+          await tester.pump(const Duration(milliseconds: 600));
+          await tester.pump(const Duration(milliseconds: 300));
+        }, () => mock2);
+        expect(tplBody, isNotNull);
+        expect(jsonDecode(tplBody!), containsPair('preferredVehicleType', 'Truck 10T'));
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('New Template falls back to a device-local save when the server rejects every vehicle type',
         (tester) async {
       // 2026-12-24: POST /v1/transport/load-templates is broken server-side —

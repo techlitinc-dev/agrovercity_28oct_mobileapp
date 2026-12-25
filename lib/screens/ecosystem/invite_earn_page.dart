@@ -19,6 +19,56 @@ class InviteEarnPage extends StatefulWidget {
   State<InviteEarnPage> createState() => _InviteEarnPageState();
 }
 
+/// 2026-12-25: the dead-domain rewrite is domain-AGNOSTIC. The server once
+/// hardcoded the never-registered `agrovercity.in` (NXDOMAIN → "site can't
+/// be reached"); if its env now emits any OTHER unroutable host, we still
+/// replace the link. Only links pointing at the API's own host (i.e. the
+/// website served beside it, port 5173 — verified live) are kept.
+String fixedInviteLink({
+  required String apiBase,
+  required String inviteCode,
+  required String link,
+}) {
+  if (inviteCode.isEmpty) return link;
+  final b = apiBase;
+  final i = b.lastIndexOf(':');
+  final host = i > 4 ? b.substring(0, i) : b;
+  String fallback() => '$host:5173/register?ref=$inviteCode';
+  if (link.isEmpty || link.contains('agrovercity.in')) return fallback();
+  try {
+    final uri = Uri.parse(link);
+    if (uri.host != Uri.parse(apiBase).host) return fallback();
+  } catch (_) {
+    return fallback();
+  }
+  return link;
+}
+
+/// The WhatsApp-ready invite message: every URL rewritten via
+/// [fixedInviteLink], and — when the server's message carries no URL at all —
+/// the working register link appended so the share can never go out link-less.
+String fixedInviteMessage({
+  required String apiBase,
+  required String inviteCode,
+  required String serverMessage,
+}) {
+  var msg = serverMessage;
+  if (msg.isEmpty && inviteCode.isNotEmpty) {
+    msg = 'Join Agrovercity with my invite code $inviteCode';
+  }
+  if (msg.isEmpty) return msg;
+  final hadLink = RegExp(r'https?://').hasMatch(msg);
+  msg = msg.splitMapJoin(
+    RegExp(r'https?://[^\s]+'),
+    onMatch: (m) => fixedInviteLink(apiBase: apiBase, inviteCode: inviteCode, link: m.group(0)!),
+    onNonMatch: (s) => s,
+  );
+  if (!hadLink) {
+    msg = '$msg\n${fixedInviteLink(apiBase: apiBase, inviteCode: inviteCode, link: '')}';
+  }
+  return msg;
+}
+
 class _InviteEarnPageState extends State<InviteEarnPage> {
   static const Color _accent = Color(0xFF059669);
 
@@ -62,35 +112,20 @@ class _InviteEarnPageState extends State<InviteEarnPage> {
   /// opened to "site can't be reached". The backend now emits an
   /// env-configured link, and the app additionally rewrites any dead-domain
   /// link to the reachable website's /register?ref= (same host as the API,
-  /// port 5173). Referral auto-attribution additionally needs the register
-  /// page to read ?ref= (website TODO — gapmodule0 #64); the code always
-  /// stays visible in the message text.
-  String get _webBase {
-    final base = ApiService.baseUrl;
-    final i = base.lastIndexOf(':');
-    return '${i > 4 ? base.substring(0, i) : base}:5173';
-  }
+  /// port 5173 — verified live 2026-12-25). 2026-12-25: the rewrite is
+  /// domain-agnostic (any non-API host is replaced) and the shared message
+  /// always carries a working link (appended when the server message has
+  /// none). Referral auto-attribution additionally needs the register page
+  /// to read ?ref= (website TODO — gapmodule0 #64); the code always stays
+  /// visible in the message text.
+  String _fixLink(String link) => fixedInviteLink(
+      apiBase: ApiService.baseUrl, inviteCode: _inviteCode, link: link);
 
-  String _fixedLink(String link) {
-    if (_inviteCode.isEmpty) return link;
-    if (link.isEmpty || link.contains('agrovercity.in')) {
-      return '$_webBase/register?ref=$_inviteCode';
-    }
-    return link;
-  }
-
-  String get _shareMessage {
-    var msg = strOf(_summary, ['shareMessage'],
-        _inviteCode.isNotEmpty ? 'Join Agrovercity with my invite code $_inviteCode' : '');
-    if (msg.isNotEmpty) {
-      msg = msg.splitMapJoin(
-        RegExp(r'https?://[^\s]+'),
-        onMatch: (m) => _fixedLink(m.group(0)!),
-        onNonMatch: (s) => s,
+  String get _shareMessage => fixedInviteMessage(
+        apiBase: ApiService.baseUrl,
+        inviteCode: _inviteCode,
+        serverMessage: strOf(_summary, ['shareMessage'], ''),
       );
-    }
-    return msg;
-  }
 
   Future<void> _copyCode() async {
     if (_inviteCode.isEmpty) return;
@@ -197,8 +232,7 @@ class _InviteEarnPageState extends State<InviteEarnPage> {
         : (_summary['totalCoinsEarned'] is num
             ? _summary['totalCoinsEarned'] as num
             : (stats['totalEarnedCoins'] is num ? stats['totalEarnedCoins'] as num : 0));
-    final shareLink = _fixedLink(strOf(_summary, ['shareLink'],
-        _inviteCode.isNotEmpty ? '$_webBase/register?ref=$_inviteCode' : ''));
+    final shareLink = _fixLink(strOf(_summary, ['shareLink'], ''));
 
     return FarmerPageScaffold(
       context: context,

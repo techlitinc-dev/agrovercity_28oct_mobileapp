@@ -6,8 +6,11 @@ import '../theme/app_colors.dart';
 import 'menu_feature_views.dart';
 
 /// Opens the Agrovercity Menu Bottom Sheet modal matching `images_reference/menu/menu.png`.
+/// [persona] scopes persona-conditional tiles (2026-12-25: Ratings & Reviews
+/// appears only for the six transactional personas — see
+/// MenuToolItem.ratingsPersonas).
 void showAgrovercityMenuSheet(BuildContext context,
-    {String? initialSelectedId, String lang = 'mr'}) {
+    {String? initialSelectedId, String lang = 'mr', String persona = ''}) {
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
@@ -15,6 +18,7 @@ void showAgrovercityMenuSheet(BuildContext context,
     builder: (ctx) => AgrovercityMenuSheet(
       initialSelectedId: initialSelectedId ?? 'shopping_mall',
       lang: lang,
+      persona: persona,
       onClose: () => Navigator.pop(ctx),
     ),
   );
@@ -24,12 +28,14 @@ void showAgrovercityMenuSheet(BuildContext context,
 class AgrovercityMenuSheet extends StatefulWidget {
   final String initialSelectedId;
   final String lang;
+  final String persona;
   final VoidCallback? onClose;
 
   const AgrovercityMenuSheet({
     super.key,
     this.initialSelectedId = 'shopping_mall',
     this.lang = 'mr',
+    this.persona = '',
     this.onClose,
   });
 
@@ -149,8 +155,9 @@ class _AgrovercityMenuSheetState extends State<AgrovercityMenuSheet> {
 
             const SizedBox(height: 4),
 
-            // 3. 4-Column Responsive Grid of All 14 Tools (user-mandated
-            // order 2026-12-18 — see MenuToolItem.allTools)
+            // 3. 4-Column Responsive Grid of the All Tools tiles
+            // (13 base tiles + Ratings & Reviews for the six transactional
+            // personas — see MenuToolItem.ratingsPersonas).
             Flexible(
               child: SingleChildScrollView(
                 physics: const BouncingScrollPhysics(),
@@ -190,12 +197,18 @@ class _AgrovercityMenuSheetState extends State<AgrovercityMenuSheet> {
     );
   }
 
-  /// 4-Column Grid
+  /// 4-Column Grid (13 base tiles + the Ratings & Reviews tile for the six
+  /// transactional personas — 2026-12-25).
   Widget _buildToolsGrid() {
+    final tools = <MenuToolItem>[
+      ...MenuToolItem.allTools,
+      if (MenuToolItem.ratingsPersonas.contains(widget.persona))
+        MenuToolItem.ratingsReviews,
+    ];
     return GridView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      itemCount: MenuToolItem.allTools.length,
+      itemCount: tools.length,
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 4,
         crossAxisSpacing: 8,
@@ -203,7 +216,7 @@ class _AgrovercityMenuSheetState extends State<AgrovercityMenuSheet> {
         childAspectRatio: 0.70,
       ),
       itemBuilder: (context, index) {
-        final tool = MenuToolItem.allTools[index];
+        final tool = tools[index];
         final isSelected = tool.id == _selectedToolId;
 
         return _buildToolCard(tool, isSelected);

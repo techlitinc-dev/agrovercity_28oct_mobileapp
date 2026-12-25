@@ -46,6 +46,29 @@ class _TransporterBookingRequestsPageState extends State<TransporterBookingReque
   DateTime? _appliedDate;
   bool _appliedUrgentOnly = false;
 
+  /// 2026-12-25 (user report: the New Template vehicle field listed nothing):
+  /// GET /v1/transport/vehicles — the server vehicle-type catalog — is empty
+  /// until the backend seed deploys (gapmodule0 #60, re-verified live today),
+  /// which blanked every vehicle-type dropdown on this page. Merge the
+  /// catalog with the canonical on-device type list so the fields stay
+  /// selectable either way (catalog entries first, de-duped).
+  static const _fallbackVehicleTypes = [
+    'Tata Ace', 'Pickup / Bolero', 'Mini Truck 3.5T', 'Truck 10T',
+    'Truck 16T', 'Tractor + Trolley', 'Tractor Trailer', 'Container 19T',
+  ];
+
+  List<String> get _vehicleTypeOptions {
+    final seen = <String>{};
+    final out = <String>[];
+    for (final t in [
+      for (final v in _catalog) strOf(v, ['type', 'vehicleType']).trim(),
+      ..._fallbackVehicleTypes,
+    ]) {
+      if (t.isNotEmpty && seen.add(t.toLowerCase())) out.add(t);
+    }
+    return out;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -152,11 +175,7 @@ class _TransporterBookingRequestsPageState extends State<TransporterBookingReque
 
   @override
   Widget build(BuildContext context) {
-    final vehicleTypes = _catalog
-        .map((v) => strOf(v, ['type', 'vehicleType']).trim())
-        .where((t) => t.isNotEmpty)
-        .toSet()
-        .toList();
+    final vehicleTypes = _vehicleTypeOptions;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -734,11 +753,7 @@ class _TransporterBookingRequestsPageState extends State<TransporterBookingReque
     String packaging = 'Gunny Bags';
     var busy = false;
     String? error;
-    final vehicleTypes = _catalog
-        .map((v) => strOf(v, ['type', 'vehicleType']).trim())
-        .where((t) => t.isNotEmpty)
-        .toSet()
-        .toList();
+    final vehicleTypes = _vehicleTypeOptions;
 
     showModalBottomSheet(
       context: context,
@@ -833,6 +848,7 @@ class _TransporterBookingRequestsPageState extends State<TransporterBookingReque
                     const SizedBox(width: 8),
                     Expanded(
                       child: DropdownButtonFormField<String>(
+                        isExpanded: true,
                         initialValue: vehicleType.isEmpty ? null : vehicleType,
                         decoration: farmerInputDeco(
                           trLang(widget.lang, 'Vehicle type', 'वाहन प्रकार', 'वाहन प्रकार'),

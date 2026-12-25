@@ -1190,6 +1190,24 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
             '$location · ${trLang(widget.lang, 'by', 'द्वारा', 'कडून')} $owner',
             style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
           ),
+          // 2026-12-25: public owner reputation — the browse feed already
+          // carries ratingAvg/ratingCount; show them so farmers can pick
+          // trustworthy owners before booking.
+          if (numOf(m, ['ratingAvg', 'averageRating']) != null &&
+              (numOf(m, ['ratingCount', 'reviewsCount']) ?? 0) > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Row(
+                children: [
+                  const Icon(Icons.star_rounded, size: 13, color: Color(0xFFF59E0B)),
+                  const SizedBox(width: 3),
+                  Text(
+                    '${numOf(m, ['ratingAvg', 'averageRating'])!.toStringAsFixed(1)} (${numOf(m, ['ratingCount', 'reviewsCount'])})',
+                    style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.w700, color: const Color(0xFFB45309)),
+                  ),
+                ],
+              ),
+            ),
           const Divider(height: 16, color: Color(0xFFF1F5F9)),
           Row(
             children: [

@@ -1,71 +1,122 @@
-import 'dart:convert';
-
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:agrovercity_mobile/screens/ecosystem/invite_earn_page.dart';
 import 'package:agrovercity_mobile/services/api_service.dart';
 
-/// 2026-12-24 fixes (user reports):
-/// - Invite & Earn: the server's shareLink pointed at the never-registered
-///   domain agrovercity.in (NXDOMAIN → "site can't be reached"). The app
-///   rewrites dead-domain links to the reachable website
-///   {api-host}:5173/register?ref=<code>.
-/// - My Land Records / Document Vault: the multipart part went out without
-///   a Content-Type, so the server's {jpeg,png,pdf} whitelist 415'd even a
-///   genuine PDF. vaultMimeTypeFor() now sets it by extension
-///   (live-reproduced 415 → 201 with the header).
+/// 2026-12-25 hardening pair:
+/// 1. Invite & Earn — the dead-domain rewrite is domain-agnostic and the
+///    shared message always carries a working register link (user report:
+///    "link shared on WhatsApp opens site can't be reached").
+/// 2. Vault uploads — the multipart MIME is detected from MAGIC BYTES
+///    (extension fallback), so a genuine PDF named "document" or ".jpg" is
+///    no longer refused by the vault whitelist with "upload a PDF"
+///    (user report: "user uploaded pdf but error says upload pdf").
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
+  const apiBase = 'http://65.20.92.22:8000';
+  const good = 'http://65.20.92.22:5173/register?ref=ABC123';
 
-  http.Response jsonRes(Object body, [int status = 200]) => http.Response.bytes(
-      utf8.encode(jsonEncode(body)), status,
-      headers: {'content-type': 'application/json; charset=utf-8'});
+  group('fixedInviteLink', () {
+    test('rewrites the never-registered agrovercity.in domain', () {
+      expect(
+        fixedInviteLink(
+            apiBase: apiBase, inviteCode: 'ABC123', link: 'https://agrovercity.in/r/ABC123'),
+        good,
+      );
+    });
 
-  group('vault MIME contract', () {
-    test('maps extensions onto the server whitelist', () {
-      expect(ApiService.vaultMimeTypeFor('712_-_Village_Taluka_Nashik.pdf'), 'application/pdf');
-      expect(ApiService.vaultMimeTypeFor('photo.PNG'), 'image/png');
-      expect(ApiService.vaultMimeTypeFor('scan.jpg'), 'image/jpeg');
-      expect(ApiService.vaultMimeTypeFor('scan.jpeg'), 'image/jpeg');
-      expect(ApiService.vaultMimeTypeFor('noextension'), 'image/jpeg');
+    test('rewrites ANY non-API host (server env may emit another dead domain)', () {
+      expect(
+        fixedInviteLink(
+            apiBase: apiBase, inviteCode: 'ABC123', link: 'https://www.agrovercity.com/r/ABC123'),
+        good,
+      );
+      expect(
+        fixedInviteLink(
+            apiBase: apiBase, inviteCode: 'ABC123', link: 'https://agrovercity.in/r/ABC123'),
+        good,
+      );
+    });
+
+    test('empty link falls back to the register URL', () {
+      expect(fixedInviteLink(apiBase: apiBase, inviteCode: 'ABC123', link: ''), good);
+    });
+
+    test('keeps links already pointing at the API host (website beside it)', () {
+      const mine = 'http://65.20.92.22:5173/register?ref=ABC123';
+      expect(fixedInviteLink(apiBase: apiBase, inviteCode: 'ABC123', link: mine), mine);
+    });
+
+    test('without an invite code the link is left untouched', () {
+      const l = 'https://agrovercity.in/r/ABC123';
+      expect(fixedInviteLink(apiBase: apiBase, inviteCode: '', link: l), l);
     });
   });
 
-  testWidgets('Invite & Earn rewrites the dead-domain share link to the reachable site',
-      (tester) async {
-    SharedPreferences.setMockInitialValues({
-      'agrovercity_access_token': 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ0ZXN0LXVzZXIiLCJ0eXBlIjoiYWNjZXNzIiwiZXhwIjo0MDAwMDAwMDAwLCJpYXQiOjE3MDAwMDAwMDB9.testsig',
+  group('fixedInviteMessage', () {
+    test('rewrites a dead URL inside the server share message', () {
+      final msg = fixedInviteMessage(
+        apiBase: apiBase,
+        inviteCode: 'ABC123',
+        serverMessage:
+            'Join Agrovercity! https://agrovercity.in/r/ABC123 — code ABC123',
+      );
+      expect(msg, contains(good));
+      expect(msg, contains('code ABC123'));
+      expect(msg, isNot(contains('agrovercity.in/r')));
     });
-    tester.view.physicalSize = const Size(900, 2200);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-    final mock = MockClient((req) async {
-      if (req.url.path == '/v1/referrals/summary') {
-        // The server's CURRENT (pre-deploy) payload with the dead domain.
-        return jsonRes({
-          'inviteCode': 'ref_test1',
-          'shareLink': 'https://agrovercity.in/r/ref_test1',
-          'shareMessage':
-              'Agrovercity par judiye! Mera referral code ref_test1 use karein: https://agrovercity.in/r/ref_test1',
-          'stats': {'invited': 0, 'joined': 0, 'totalEarnedCoins': 0},
-          'referred': [],
-        });
-      }
-      return jsonRes({'data': []});
+
+    test('appends the working link when the server message has no URL', () {
+      final msg = fixedInviteMessage(
+        apiBase: apiBase,
+        inviteCode: 'ABC123',
+        serverMessage: 'Join Agrovercity with my code ABC123',
+      );
+      expect(msg, contains(good));
     });
-    await http.runWithClient(() async {
-      await tester.pumpWidget(const MaterialApp(home: InviteEarnPage(lang: 'en')));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 600));
-      // The tappable link row shows the REWRITTEN reachable URL, not the
-      // dead domain.
-      expect(
-          find.text('http://65.20.92.22:5173/register?ref=ref_test1'), findsOneWidget);
-      expect(find.textContaining('agrovercity.in'), findsNothing);
-    }, () => mock);
+
+    test('empty server message falls back to code text + link', () {
+      final msg = fixedInviteMessage(
+        apiBase: apiBase,
+        inviteCode: 'ABC123',
+        serverMessage: '',
+      );
+      expect(msg, contains('ABC123'));
+      expect(msg, contains(good));
+    });
+  });
+
+  group('ApiService.vaultMimeTypeForBytes (magic bytes first)', () {
+    List<int> pdf() => [0x25, 0x50, 0x44, 0x46, 0x2D, 0x31, 0x2E, 0x34]; // %PDF-1.4
+    List<int> png() => [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+    List<int> jpeg() => [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10];
+    List<int> webp() => [
+          0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, // RIFF....WEBP
+        ];
+    List<int> heic() => [
+          0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63, // ....ftypheic
+        ];
+
+    test('a genuine PDF with a WRONG extension still goes out as application/pdf', () {
+      // The exact user scenario: real PDF bytes, misleading/no name.
+      expect(ApiService.vaultMimeTypeForBytes('photo.jpg', pdf()), 'application/pdf');
+      expect(ApiService.vaultMimeTypeForBytes('document', pdf()), 'application/pdf');
+      expect(ApiService.vaultMimeTypeForBytes('712_-_Dindori--Nashik.pdf', pdf()),
+          'application/pdf');
+    });
+
+    test('PNG / JPEG / WEBP / HEIC magic wins over the extension', () {
+      expect(ApiService.vaultMimeTypeForBytes('scan.png', png()), 'image/png');
+      expect(ApiService.vaultMimeTypeForBytes('scan.pdf', png()), 'image/png');
+      expect(ApiService.vaultMimeTypeForBytes('photo.jpg', jpeg()), 'image/jpeg');
+      expect(ApiService.vaultMimeTypeForBytes('photo.pdf', jpeg()), 'image/jpeg');
+      expect(ApiService.vaultMimeTypeForBytes('doc.webp', webp()), 'image/webp');
+      expect(ApiService.vaultMimeTypeForBytes('doc.heic', heic()), 'image/heic');
+    });
+
+    test('unknown bytes fall back to the filename extension', () {
+      expect(ApiService.vaultMimeTypeForBytes('x.png', [1, 2, 3, 4, 5, 6]), 'image/png');
+      expect(ApiService.vaultMimeTypeForBytes('x.pdf', const <int>[]), 'application/pdf');
+      expect(ApiService.vaultMimeTypeForBytes('x', const <int>[]), 'image/jpeg');
+    });
   });
 }

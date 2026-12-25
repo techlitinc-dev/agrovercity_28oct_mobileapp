@@ -21,14 +21,21 @@ class RatingsCenterPage extends StatefulWidget {
 class _RatingsCenterPageState extends State<RatingsCenterPage> {
   static const Color _accent = Color(0xFF059669);
 
-  // Web PROMPT_TO_BOOKING_KIND (RatingsCenterPage.tsx).
+  // Web PROMPT_TO_BOOKING_KIND (RatingsCenterPage.tsx) — extended
+  // 2026-12-25: transport_shipper (the carrying party's prompt) rates the
+  // same 'transport' booking kind, and land_lease rides 'lead_connection'
+  // (the live RatingIn enum has no 'land_lease' — same contract the land
+  // connection dialogs use). dairy_collection / contract_delivery stay
+  // unrouted ("rate from the relevant module").
   static const Map<String, String> _promptToBookingKind = {
     'transport_delivery': 'transport',
+    'transport_shipper': 'transport',
     'equipment_booking': 'equipment',
     'course_enrollment': 'course_enrollment',
     'marketplace_order': 'marketplace_order',
     'lot_sale': 'lot_sale',
     'lot_purchase': 'lot_purchase',
+    'land_lease': 'lead_connection',
   };
 
   int _tab = 0; // pending / received / given

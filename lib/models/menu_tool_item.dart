@@ -196,4 +196,31 @@ class MenuToolItem {
       description: 'Live weather radar, rainfall forecast, water budget & irrigation advisory for your farm',
     ),
   ];
+
+  /// Ratings & Reviews — appended to the All Tools grid for the six
+  /// transactional personas only (2026-12-25 user request: farmer, farm
+  /// landlord, transporter, agri vyapari, gurukul instructor, equipment
+  /// owner). Milk vendor, woman hub and agri market seller keep the 13-tile
+  /// grid; everyone still reaches the center from User Profile.
+  static const MenuToolItem ratingsReviews = MenuToolItem(
+    id: 'ratings_reviews',
+    titleEn: 'Ratings & Reviews',
+    titleHi: 'रेटिंग और समीक्षाएं',
+    titleMr: 'रेटिंग व आढावे',
+    icon: Icons.star_rounded,
+    iconBgColor: Color(0xFFFFFDE7),
+    iconColor: Color(0xFFFBC02D),
+    endpoint: '/v1/ratings/pending, /v1/ratings/mine, /v1/ratings/given',
+    description: 'Pending / Received / Given-by-me ratings — rate completed deals and reply to your reviews',
+  );
+
+  /// Personas that get the Ratings & Reviews tile in their All Tools grid.
+  static const Set<String> ratingsPersonas = {
+    'farmer',
+    'landlord',
+    'transporter',
+    'seller',
+    'instructor',
+    'equipmentOwner',
+  };
 }

@@ -12,6 +12,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../services/api_service.dart';
 import '../../utils/transporter_local.dart';
+import '../../widgets/rating_dialog.dart';
 import 'farmer_page_common.dart';
 import 'my_produce_page.dart';
 import 'transport_booking_detail_page.dart';
@@ -454,6 +455,17 @@ class _BookVehiclePageState extends State<BookVehiclePage> {
                   label: Text(trLang(widget.lang, 'Cancel', 'रद्द करें', 'रद्द करा')),
                   style: _smallOutline(color: const Color(0xFFE11D48)),
                 ),
+              if (status == 'delivered')
+                OutlinedButton.icon(
+                  // 2026-12-25: two-way reputation — after the trip completes
+                  // the farmer rates the transporter (POST /v1/ratings,
+                  // bookingKind 'transport'); the transporter rates the
+                  // farmer from their trip detail (rate-farmer).
+                  onPressed: _busyId == id ? null : () => _rateTransporter(b),
+                  icon: const Icon(Icons.star_rounded, size: 13),
+                  label: Text(trLang(widget.lang, 'Rate transporter', 'वाहक को रेट करें', 'वाहकाला रेट करा')),
+                  style: _smallOutline(color: const Color(0xFFB45309)),
+                ),
             ],
           ),
         ],
@@ -469,6 +481,40 @@ class _BookVehiclePageState extends State<BookVehiclePage> {
       textStyle: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.bold),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
     );
+  }
+
+  Future<void> _rateTransporter(Map<String, dynamic> b) async {
+    final id = strOf(b, ['id', '_id']);
+    final name = strOf(b, ['transporterName', 'driverName', 'transporter']);
+    setState(() => _busyId = id);
+    try {
+      final done = await showRatingDialog(
+        context,
+        lang: widget.lang,
+        title: trLang(widget.lang, 'Rate this trip', 'इस ट्रिप को रेट करें', 'या ट्रिपला रेट द्या'),
+        subtitle: name.isNotEmpty
+            ? trLang(widget.lang, 'How was $name\'s service? One rating per trip.',
+                '$name की सेवा कैसी रही? प्रति ट्रिप एक रेटिंग।', '$name ची सेवा कशी होती? प्रति ट्रिप एक रेटिंग.')
+            : trLang(widget.lang, 'One rating per trip.', 'प्रति ट्रिप एक रेटिंग।', 'प्रति ट्रिप एक रेटिंग.'),
+        onSubmit: (stars, comment) => ApiService.submitRating(
+          bookingKind: 'transport',
+          bookingId: id,
+          stars: stars,
+          comment: comment,
+          targetRole: null,
+        ),
+      );
+      if (done && mounted) {
+        farmerToast(
+          context,
+          trLang(widget.lang, 'Thanks! Your rating was recorded.', 'धन्यवाद! आपकी रेटिंग दर्ज हो गई।',
+              'धन्यवाद! तुमची रेटिंग नोंदवली गेली.'),
+          _accent,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
   }
 
   Future<void> _cancelBooking(Map<String, dynamic> b) async {
@@ -1702,6 +1748,25 @@ class _DirectorySheetState extends State<_DirectorySheet> {
                               ].where((e) => e.isNotEmpty).join(' · '),
                               style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF64748B)),
                             ),
+                            // 2026-12-25: public transporter reputation when
+                            // the directory carries it (ratingAvg/average +
+                            // count keys).
+                            if (numOf(v, ['ratingAvg', 'average', 'averageRating']) != null &&
+                                (numOf(v, ['ratingCount', 'reviewsCount', 'count']) ?? 0) > 0)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Row(
+                                  children: [
+                                    const Icon(Icons.star_rounded, size: 12, color: Color(0xFFF59E0B)),
+                                    const SizedBox(width: 3),
+                                    Text(
+                                      '${numOf(v, ['ratingAvg', 'average', 'averageRating'])!.toStringAsFixed(1)} (${numOf(v, ['ratingCount', 'reviewsCount', 'count'])})',
+                                      style: GoogleFonts.inter(
+                                          fontSize: 10, fontWeight: FontWeight.w700, color: const Color(0xFFB45309)),
+                                    ),
+                                  ],
+                                ),
+                              ),
                           ],
                         ),
                       ),

@@ -2159,6 +2159,37 @@ class ApiService {
     };
   }
 
+  /// 2026-12-25: MIME by MAGIC BYTES first, filename extension as fallback.
+  /// Phone downloads often lose their extension ("document", "…(1)"), and
+  /// the vault server whitelist-checks the part's Content-Type — a genuine
+  /// PDF sent as image/jpeg (extension guess) is refused with its verbatim
+  /// "upload a PDF" 415. Content detection closes that hole for the land
+  /// records / document vault uploads.
+  static String vaultMimeTypeForBytes(String fileName, List<int> bytes) {
+    bool magic(List<int> sig, [int offset = 0]) {
+      if (bytes.length < offset + sig.length) return false;
+      for (var i = 0; i < sig.length; i++) {
+        if (bytes[offset + i] != sig[i]) return false;
+      }
+      return true;
+    }
+
+    if (magic(const [0x25, 0x50, 0x44, 0x46, 0x2D])) return 'application/pdf'; // %PDF-
+    if (magic(const [0x89, 0x50, 0x4E, 0x47])) return 'image/png'; // ‰PNG
+    if (magic(const [0xFF, 0xD8, 0xFF])) return 'image/jpeg'; // ÿØÿ
+    if (magic(const [0x52, 0x49, 0x46, 0x46]) && magic(const [0x57, 0x45, 0x42, 0x50], 8)) {
+      return 'image/webp'; // RIFF....WEBP
+    }
+    // ISO-BMFF (HEIC/HEIF): bytes 4-11 = size + "ftyp", then the brand.
+    if (bytes.length >= 16 && magic(const [0x66, 0x74, 0x79, 0x70], 4)) {
+      final brand = String.fromCharCodes(bytes.sublist(8, 12)).toLowerCase();
+      if (brand.startsWith('hei') || brand == 'mif1' || brand == 'msf1') {
+        return 'image/heic';
+      }
+    }
+    return vaultMimeTypeFor(fileName);
+  }
+
   static Future<VaultDocument> uploadVaultDocument({
     required String docType,
     required String fileName,
@@ -2177,7 +2208,7 @@ class ApiService {
           'file',
           fileBytes,
           filename: fileName,
-          contentType: MediaType.parse(vaultMimeTypeFor(fileName)),
+          contentType: MediaType.parse(vaultMimeTypeForBytes(fileName, fileBytes)),
         ),
       );
 
@@ -4806,6 +4837,122 @@ class ApiService {
     }
   }
 
+  /// E20. Transporter rates the farmer/shipper after a completed trip —
+  /// POST /v1/transport/bookings/{id}/rate-farmer {rating, review?, tags?}
+  /// (FT-3 "Porter-style two-way reputation" — one rating per trip,
+  /// aggregates onto the farmer doc). Throws ApiException verbatim.
+  static Future<void> rateTransportFarmer(
+    String bookingId, {
+    required int stars,
+    String comment = '',
+  }) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/transport/bookings/$bookingId/rate-farmer'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({
+              'rating': stars,
+              if (comment.isNotEmpty) 'review': comment,
+            }),
+          )
+          .timeout(const Duration(milliseconds: 4000));
+      if (res.statusCode == 200 || res.statusCode == 201) return;
+      throw _parseError(jsonDecode(res.body), res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not submit the rating — please try again');
+    }
+  }
+
+  /// E21. Student rates a completed course — POST /v1/courses/{id}/reviews
+  /// {rating, reviewText} (reviewText is server-required, min 2 chars — the
+  /// app defaults an empty box to a short honest sentence). Feeds the public
+  /// course `ratingCount`/`ratingSum` shown on the catalog cards.
+  static Future<void> submitCourseReview(
+    String courseId, {
+    required int stars,
+    required String comment,
+  }) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/courses/$courseId/reviews'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+            body: jsonEncode({'rating': stars, 'reviewText': comment}),
+          )
+          .timeout(const Duration(milliseconds: 4000));
+      if (res.statusCode == 200 || res.statusCode == 201) return;
+      throw _parseError(jsonDecode(res.body), res.statusCode);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Could not submit the review — please try again');
+    }
+  }
+
+  /// E22. Public course reviews — GET /v1/courses/{id}/reviews.
+  static Future<List<Map<String, dynamic>>> getCourseReviews(String courseId) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/v1/courses/$courseId/reviews'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(milliseconds: 2500));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final list = data is Map ? (data['data'] ?? data['items'] ?? data['reviews']) : data;
+        if (list is List) return List<Map<String, dynamic>>.from(list);
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /// E23. Transporter's own received-ratings aggregate —
+  /// GET /v1/transport/ratings ({data, total, aggregate:{average,count,tags}}).
+  static Future<Map<String, dynamic>> getTransportRatingsAggregate() async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/v1/transport/ratings'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(milliseconds: 2500));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map && data['aggregate'] is Map) {
+          return Map<String, dynamic>.from(data['aggregate'] as Map);
+        }
+      }
+    } catch (_) {}
+    return {};
+  }
+
+  /// E24. Public land-listing reviews — GET /v1/land/listings/{id}/reviews.
+  static Future<List<Map<String, dynamic>>> getLandListingReviews(String listingId) async {
+    final token = await ensureAuth();
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/v1/land/listings/$listingId/reviews'),
+            headers: {..._headers, 'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(milliseconds: 2500));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final list = data is Map ? (data['data'] ?? data['items'] ?? data['reviews']) : data;
+        if (list is List) return List<Map<String, dynamic>>.from(list);
+      }
+    } catch (_) {}
+    return [];
+  }
+
   // ==========================================
   // ECOSYSTEM HUB (docs/01) — Batch B
   // ==========================================
@@ -6363,13 +6510,14 @@ class ApiService {
   }
 
   static Future<List<Map<String, dynamic>>> getMyOffers({String filter = 'sent', String targetType = ''}) async {
-    try {
-      final qs = <String>['filter=$filter'];
-      if (targetType.isNotEmpty) qs.add('targetType=$targetType');
-      return _listOf(await _sendJson('GET', '/v1/offers/mine?${qs.join('&')}'), ['data', 'items', 'offers']);
-    } catch (_) {
-      return [];
-    }
+    // 2026-12-25: failures now THROW (the old catch→[] made a broken
+    // /v1/offers/mine read indistinguishable from "no offers placed" — the
+    // user-reported "offer placed but no bids listed" dead end). The page
+    // catches ApiException and renders the error + Retry.
+    final qs = <String>['filter=$filter'];
+    if (targetType.isNotEmpty) qs.add('targetType=$targetType');
+    final d = await _sendJson('GET', '/v1/offers/mine?${qs.join('&')}');
+    return _listOf(d, ['data', 'items', 'offers']);
   }
 
   /// V13. Leads — GET|POST /v1/broker/leads; PUT|DELETE /v1/broker/leads/{id}.
@@ -8010,11 +8158,16 @@ class ApiService {
   static Future<List<Map<String, dynamic>>> getLeadsMine({
     String filter = 'received',
     String? source,
+    // 2026-12-25: the server hides non-active leads by default (same
+    // pattern as milk clients) — 'all' is required for withdrawn/dismissed
+    // rows to reach the app so every offer state is listed.
+    String? status,
   }) async {
     final token = await ensureAuth();
     try {
       final params = <String, String>{'filter': filter};
       if (source != null && source.isNotEmpty) params['source'] = source;
+      if (status != null && status.isNotEmpty) params['status'] = status;
       final res = await http
           .get(
             Uri.parse('$baseUrl/v1/leads/mine')
