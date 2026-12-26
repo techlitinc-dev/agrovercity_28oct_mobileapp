@@ -1637,8 +1637,37 @@ class ApiService {
     }
   }
 
-  /// Poll the session state — POST /v1/kyc/sessions/{session_id}/refresh.
-  /// Used after the user returns from the DigiLocker consent page.
+  /// Poll the session state — GET /v1/kyc/sessions/{session_id}.
+  /// The read-only poll endpoint: sandbox sessions are reconciled lazily
+  /// here, so this converges after the user returns from the DigiLocker
+  /// consent page without mutating the session.
+  static Future<KycSession> getKycSession(String sessionId) async {
+    final token = await ensureAuth();
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/v1/kyc/sessions/$sessionId'),
+        headers: {
+          ..._headers,
+          'Authorization': 'Bearer $token',
+        },
+      );
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) {
+        return KycSession.fromJson(
+            (data['session'] as Map<String, dynamic>?) ?? const {});
+      }
+      throw _parseError(data, response.statusCode);
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException('Failed to poll KYC session: $e');
+    }
+  }
+
+  /// Rotate an expired/failed session's authorization URL —
+  /// POST /v1/kyc/sessions/{session_id}/refresh.
+  /// Retry support only: every call resets the session to `created` and, for
+  /// the live sandbox provider, mints a NEW DigiLocker session — never use
+  /// this as a poll (use [getKycSession]).
   static Future<KycSession> refreshKycSession(String sessionId) async {
     final token = await ensureAuth();
     try {

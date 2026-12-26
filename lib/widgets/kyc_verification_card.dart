@@ -119,7 +119,11 @@ class _KycVerificationCardState extends State<KycVerificationCard> {
         return;
       }
       try {
-        final updated = await ApiService.refreshKycSession(session.id);
+        // Read-only poll — never POST /refresh here: refresh rotates the
+        // authorization URL and, with the live sandbox provider, mints a new
+        // DigiLocker session, which would orphan the consent page the user
+        // is actually on.
+        final updated = await ApiService.getKycSession(session.id);
         if (!mounted) return;
         _kycSession = updated;
         if (updated.isVerified) {
