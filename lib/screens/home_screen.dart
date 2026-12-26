@@ -45,7 +45,11 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _checkPostLoginKyc() async {
     try {
       final freshLogin = await StorageService.consumeFreshLoginFlag();
-      if (!freshLogin || !mounted) {
+      // 2026-12-26: also check scoped sessions that are NOT fresh logins — a
+      // pendingKyc account whose app restarts on a stored onboarding token
+      // used to land on the dashboard and get INVALID_TOKEN on every action.
+      final scoped = await ApiService.hasOnboardingSession();
+      if ((!freshLogin && !scoped) || !mounted) {
         setState(() => _kycPending = false);
         return;
       }

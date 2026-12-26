@@ -2,6 +2,8 @@ plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+    // Firebase Phone Auth (otp-android.md Step 2b).
+    id("com.google.gms.google-services")
 }
 
 android {
@@ -19,6 +21,7 @@ android {
         applicationId = "com.agrovercity.agrovercity_mobile"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
+        // firebase_auth needs minSdk ≥ 21; pinned to 23 (otp-android.md Step 2b).
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION

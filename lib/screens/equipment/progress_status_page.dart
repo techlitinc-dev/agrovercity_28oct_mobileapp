@@ -848,7 +848,7 @@ class _EquipmentProgressStatusPageState extends State<EquipmentProgressStatusPag
   Future<void> _openChat(String bookingId, String title) async {
     setState(() => _busyId = bookingId);
     try {
-      final roomId = await ApiService.openEquipmentBookingChat(bookingId);
+      final roomId = await ApiService.openEquipmentBookingChat(bookingId, persona: 'equipmentOwner');
       if (!mounted) return;
       if (roomId.isEmpty) {
         farmerToast(

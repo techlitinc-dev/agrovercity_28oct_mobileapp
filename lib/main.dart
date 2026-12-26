@@ -1,7 +1,9 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'firebase_options.dart';
 import 'models/user_model.dart';
 import 'screens/splash_screen.dart';
 import 'screens/login_screen.dart';
@@ -93,6 +95,9 @@ import 'theme/app_colors.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Firebase Phone Auth (otp-android.md Step 2c) — must precede any OTP call.
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
 
   // Set system UI overlay style
   SystemChrome.setSystemUIOverlayStyle(

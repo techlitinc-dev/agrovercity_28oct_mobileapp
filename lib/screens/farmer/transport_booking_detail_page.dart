@@ -6,6 +6,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
+import '../chat/chat_thread_page.dart';
 import 'farmer_page_common.dart';
 
 class TransportBookingDetailPage extends StatefulWidget {
@@ -22,6 +23,7 @@ class _TransportBookingDetailPageState extends State<TransportBookingDetailPage>
 
   late Map<String, dynamic> _booking;
   bool _loading = false;
+  bool _openingChat = false;
   Map<String, dynamic>? _podOtp;
 
   static const _steps = ['booked', 'assigned', 'in_transit', 'delivered'];
@@ -132,6 +134,60 @@ class _TransportBookingDetailPageState extends State<TransportBookingDetailPage>
                     ],
                   ),
                 ),
+
+                // Chat with the transporter (room is ensured server-side at
+                // acceptance) — not for local-only demo bookings.
+                if (!id.startsWith('tb_') && !cancelled) ...[
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _openingChat
+                          ? null
+                          : () async {
+                              setState(() => _openingChat = true);
+                              try {
+                                final room = await ApiService.openBookingChatRoom(id, persona: 'farmer');
+                                if (!mounted) return;
+                                final roomId = strOf(room, ['chatRoomId', 'roomId', 'id']);
+                                if (roomId.isEmpty) {
+                                  farmerToast(
+                                    context,
+                                    trLang(widget.lang, 'Chat is unavailable for this booking yet.',
+                                        'इस बुकिंग के लिए चैट अभी उपलब्ध नहीं है।', 'या बुकिंगसाठी चॅट अजून उपलब्ध नाही.'),
+                                    Colors.red.shade700,
+                                  );
+                                  return;
+                                }
+                                await Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => ChatThreadPage(
+                                      roomId: roomId,
+                                      title: strOf(_booking, ['transporterName', 'driverName', 'transporter'],
+                                          trLang(widget.lang, 'Transporter', 'ट्रांसपोर्टर', 'ट्रान्सपोर्टर')),
+                                      lang: widget.lang,
+                                      accent: _accent,
+                                    ),
+                                  ),
+                                );
+                              } on ApiException catch (e) {
+                                if (mounted) farmerToast(context, e.message, Colors.red.shade700);
+                              } finally {
+                                if (mounted) setState(() => _openingChat = false);
+                              }
+                            },
+                      icon: const Icon(Icons.chat_bubble_outline_rounded, size: 16),
+                      label: Text(trLang(widget.lang, 'Chat with transporter', 'ट्रांसपोर्टर से चैट', 'ट्रान्सपोर्टरशी चॅट')),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: _accent,
+                        side: const BorderSide(color: _accent),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        textStyle: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
 
                 // POD OTP + actions (not for local-only bookings)
                 if (!id.startsWith('tb_') && !cancelled && stepIndex < 3) ...[

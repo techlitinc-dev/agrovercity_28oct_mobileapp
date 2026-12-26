@@ -30,6 +30,12 @@ class _VyapariConnectionsPageState extends State<VyapariConnectionsPage> {
   // 2026-12-24/25: every chat room — the cross-persona All Connections view,
   // scoped to the seller persona's windows.
   List<Map<String, dynamic>> _rooms = [];
+  // 2026-12-26 (user request): Leads & Deals sections with working remove —
+  // leads withdraw via PATCH outcome; deals (offers) withdraw via
+  // POST /v1/offers/{id}/withdraw.
+  List<Map<String, dynamic>> _leads = [];
+  List<Map<String, dynamic>> _deals = [];
+  String? _busyId;
   bool _loading = true;
 
   @override
@@ -42,13 +48,70 @@ class _VyapariConnectionsPageState extends State<VyapariConnectionsPage> {
     setState(() => _loading = true);
     // Pre-deploy servers ignore the persona filter and return everything
     // (live-verified); after backend c0fce6d deploys this is strict.
-    final rooms = await ApiService.getChatRooms(persona: 'seller');
+    final results = await Future.wait([
+      ApiService.getChatRooms(persona: 'seller'),
+      ApiService.getMyLeads(),
+      ApiService.getMyOffers(filter: 'sent'),
+    ]);
     if (!mounted) return;
     setState(() {
-      _rooms = rooms;
+      _rooms = results[0] as List<Map<String, dynamic>>;
+      final leadsMap = results[1] as Map<String, List<Map<String, dynamic>>>;
+      _leads = leadsMap['sent'] ?? [];
+      _deals = results[2] as List<Map<String, dynamic>>;
       _loading = false;
     });
   }
+
+  Future<void> _withdrawLead(Map<String, dynamic> lead) async {
+    final id = strOf(lead, ['id', 'leadId']);
+    if (id.isEmpty) return;
+    setState(() => _busyId = id);
+    try {
+      await ApiService.patchLeadOutcome(id, 'withdrawn');
+      if (!mounted) return;
+      farmerToast(
+        context,
+        trLang(widget.lang, 'Lead withdrawn.', 'लीड वापस ली गई।', 'लीड मागे घेतली.'),
+        const Color(0xFF15803D),
+      );
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) farmerToast(context, e.message, Colors.red.shade700);
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
+  }
+
+  Future<void> _withdrawDeal(Map<String, dynamic> offer) async {
+    final id = strOf(offer, ['id', 'offerId']);
+    if (id.isEmpty) return;
+    setState(() => _busyId = id);
+    try {
+      await ApiService.offerAction(id, 'withdraw');
+      if (!mounted) return;
+      farmerToast(
+        context,
+        trLang(widget.lang, 'Offer withdrawn.', 'ऑफर वापस लिया गया।', 'ऑफर मागे घेतला.'),
+        const Color(0xFF15803D),
+      );
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) farmerToast(context, e.message, Colors.red.shade700);
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
+  }
+
+  String _leadStatusLabel(String s) => switch (s) {
+        'submitted' || 'new' => trLang(widget.lang, 'Submitted', 'सबमिट किया', 'सबमिट केले'),
+        'contacted' => trLang(widget.lang, 'In contact', 'संपर्क में', 'संपर्कात'),
+        'dealDone' || 'sold' => trLang(widget.lang, 'Deal completed', 'सौदा पूरा', 'करार पूर्ण'),
+        'dismissed' => trLang(widget.lang, 'Did not happen', 'हुआ नहीं', 'झाले नाही'),
+        'withdrawn' => trLang(widget.lang, 'Withdrawn', 'वापस लिया', 'मागे घेतले'),
+        'rejected' => trLang(widget.lang, 'Rejected', 'अस्वीकृत', 'नाकारलेले'),
+        _ => s,
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -83,12 +146,146 @@ class _VyapariConnectionsPageState extends State<VyapariConnectionsPage> {
                               style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
                             ),
                           ),
+                          _buildLeadsSection(),
+                          const SizedBox(height: 10),
+                          _buildDealsSection(),
+                          const SizedBox(height: 10),
                           AllConnectionsList(lang: widget.lang, accent: _accent, persona: 'seller'),
                         ],
                       ),
                     ),
                   ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLeadsSection() {
+    final active = _leads.where((l) => !const ['dealDone', 'dismissed', 'withdrawn', 'rejected', 'sold'].contains(strOf(l, ['status']))).toList();
+    return farmerCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${trLang(widget.lang, 'Leads', 'लीड्स', 'लीड्स')} (${_leads.length})',
+            style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w800, color: const Color(0xFF1E293B)),
+          ),
+          if (_leads.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                trLang(widget.lang, 'No leads yet — tap "Contact Farmer" on a produce lot.',
+                    'अभी कोई लीड नहीं — किसी प्रोड्यूस लॉट पर "किसान से संपर्क करें" दबाएं।',
+                    'अजून लीड नाहीत — कोणत्याही लॉटवर "शेतकऱ्याशी संपर्क करा" दाबा.'),
+                style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF94A3B8)),
+              ),
+            )
+          else ...[
+            for (final l in _leads.take(5)) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          [strOf(l, ['crop']), strOf(l, ['farmerName', 'farmer', 'name'])].where((e) => e.isNotEmpty).join(' · '),
+                          style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700, color: const Color(0xFF334155)),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          _leadStatusLabel(strOf(l, ['status'], 'submitted')),
+                          style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w600, color: const Color(0xFF94A3B8)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (active.contains(l))
+                    TextButton(
+                      onPressed: _busyId == strOf(l, ['id', 'leadId']) ? null : () => _withdrawLead(l),
+                      child: Text(
+                        trLang(widget.lang, 'Withdraw', 'वापस लें', 'मागे घ्या'),
+                        style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.w700, color: Colors.red.shade600),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+            if (_leads.length > 5)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text('+${_leads.length - 5} more',
+                    style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF94A3B8))),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDealsSection() {
+    final active = _deals.where((o) => strOf(o, ['status'], 'pending') == 'pending').toList();
+    return farmerCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${trLang(widget.lang, 'Deals (offers placed)', 'सौदे (भेजे गए ऑफर)', 'सौदे (पाठवलेले ऑफर)')} (${_deals.length})',
+            style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w800, color: const Color(0xFF1E293B)),
+          ),
+          if (_deals.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                trLang(widget.lang, 'No offers placed yet — find produce and place an offer.',
+                    'अभी कोई ऑफर नहीं — उपज खोजें और ऑफर दें।',
+                    'अजून ऑफर नाहीत — उपज शोधा आणि ऑफर द्या.'),
+                style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF94A3B8)),
+              ),
+            )
+          else ...[
+            for (final o in _deals.take(5)) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '₹${(numOf(o, ['pricePerUnit']) ?? 0).round()}/${strOf(o, ['unit'], 'quintal')} · ${strOf(o, ['toName'], '')}',
+                          style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700, color: const Color(0xFF334155)),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          strOf(o, ['status'], 'pending').toUpperCase(),
+                          style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w600, color: const Color(0xFF94A3B8)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (active.contains(o))
+                    TextButton(
+                      onPressed: _busyId == strOf(o, ['id', 'offerId']) ? null : () => _withdrawDeal(o),
+                      child: Text(
+                        trLang(widget.lang, 'Withdraw', 'वापस लें', 'मागे घ्या'),
+                        style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.w700, color: Colors.red.shade600),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+            if (_deals.length > 5)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text('+${_deals.length - 5} more',
+                    style: GoogleFonts.inter(fontSize: 10, color: const Color(0xFF94A3B8))),
+              ),
+          ],
         ],
       ),
     );

@@ -9,6 +9,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
+import '../chat/chat_thread_page.dart';
 import '../farmer/farmer_page_common.dart';
 import 'lot_detail_page.dart';
 
@@ -79,6 +80,54 @@ class _VyapariMyOffersPageState extends State<VyapariMyOffersPage> {
       } catch (_) {
         if (mounted) setState(() => _lotCrops[id] = id);
       }
+    }
+  }
+
+  /// Accept the farmer's counter (POST /v1/offers/{id}/accept). When both
+  /// parties agreed the response carries `purchase` — route straight into
+  /// the deal room (the offer room goes read-only once accepted).
+  Future<void> _acceptCounter(Map<String, dynamic> offer) async {
+    final id = strOf(offer, ['id', 'offerId']);
+    setState(() => _busyId = id);
+    try {
+      final res = await ApiService.offerAction(id, 'accept');
+      if (!mounted) return;
+      farmerToast(
+        context,
+        trLang(widget.lang, 'Counter accepted — deal confirmed.', 'काउंटर स्वीकारा — सौदा पक्का।', 'काउंटर मान्य — करार निश्चित.'),
+        const Color(0xFF15803D),
+      );
+      final purchase = res['purchase'];
+      final purchaseId = purchase is Map ? strOf(Map<String, dynamic>.from(purchase), ['id']) : '';
+      if (purchaseId.isNotEmpty) {
+        try {
+          final room = await ApiService.openPurchaseChat(purchaseId, persona: 'seller');
+          if (!mounted) return;
+          final roomId = strOf(room, ['chatRoomId', 'roomId', 'id']);
+          if (roomId.isNotEmpty) {
+            await Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => ChatThreadPage(
+                  roomId: roomId,
+                  title: strOf(offer, ['toName'], trLang(widget.lang, 'Farmer', 'किसान', 'शेतकरी')),
+                  subtitle: trLang(widget.lang, 'Deal chat', 'सौदा चैट', 'करार चॅट'),
+                  lang: widget.lang,
+                  accent: _accent,
+                ),
+              ),
+            );
+          }
+        } on ApiException catch (e) {
+          if (mounted) farmerToast(context, e.message, Colors.red.shade700);
+        }
+      }
+      await _load();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      farmerToast(context, e.message, Colors.red.shade700);
+    } finally {
+      if (mounted) setState(() => _busyId = null);
     }
   }
 
@@ -288,7 +337,15 @@ class _VyapariMyOffersPageState extends State<VyapariMyOffersPage> {
                 ],
               ),
             ),
-            if (pending && !accepted)
+            if (pending && counterPrice != null)
+              TextButton(
+                onPressed: _busyId == id ? null : () => _acceptCounter(o),
+                child: Text(
+                  trLang(widget.lang, 'Accept ₹${counterPrice.round()}', '₹${counterPrice.round()} स्वीकारें', '₹${counterPrice.round()} मान्य'),
+                  style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF15803D)),
+                ),
+              ),
+            if (pending)
               TextButton(
                 onPressed: _busyId == id ? null : () => _withdraw(o),
                 child: Text(

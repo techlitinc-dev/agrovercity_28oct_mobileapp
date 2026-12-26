@@ -43,6 +43,17 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
   // My Applications status filter (web MyIndustrialApplicationsView parity)
   String _appFilter = 'all';
 
+  /// Demands the farmer dismissed from the board this session ("remove from
+  /// list") — client-side hide only; the demand itself stays open server-side.
+  final Set<String> _hiddenDemandIds = <String>{};
+
+  /// demandIds the farmer already applied to (from My Applications) — those
+  /// cards show an Applied state instead of a second Apply button.
+  Set<String> get _appliedDemandIds => {
+        for (final a in _applications)
+          strOf(a, ['demandId', 'targetId']).trim(),
+      }.where((id) => id.isNotEmpty).toSet();
+
   @override
   void initState() {
     super.initState();
@@ -512,7 +523,7 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
   }
 
   Widget _buildDemands(List<Map<String, dynamic>> items, {bool isMatches = false}) {
-    final visible = items;
+    final visible = items.where((d) => !_hiddenDemandIds.contains(strOf(d, ['id', '_id']))).toList();
     if (visible.isEmpty) {
       return ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -653,18 +664,54 @@ class _VyapariRequirementsPageState extends State<VyapariRequirementsPage> {
                   // 2026-12-25 (user decision): the "List Lot" cross-link is
                   // removed from requirement cards — lot creation stays in
                   // My Produce only.
-                  ElevatedButton.icon(
-                    onPressed: () => _showApplySheet(d),
-                    icon: const Icon(Icons.send_rounded, size: 15),
-                    label: Text(trLang(widget.lang, 'Apply to Supply', 'आपूर्ति हेतु आवेदन', 'पुरवठ्यासाठी अर्ज')),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _accent,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      textStyle: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.bold),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  // 2026-12-26: an already-applied demand shows its Applied
+                  // state (tap → My Applications) with a remove-from-list
+                  // option, instead of a second Apply button whose duplicate
+                  // apply the server would reject.
+                  if (_appliedDemandIds.contains(strOf(d, ['id', '_id']))) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF0FDF4),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFBBF7D0)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.check_circle_rounded, size: 16, color: Color(0xFF15803D)),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              trLang(widget.lang, 'Applied — track it in My Applications.', 'आवेदन भेजा गया — मेरे आवेदन में देखें।', 'अर्ज पाठवला — माझे अर्ज येथे पहा.'),
+                              style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF15803D)),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => setState(() => _tab = 2),
+                            child: Text(trLang(widget.lang, 'View', 'देखें', 'पहा'),
+                                style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: _accent)),
+                          ),
+                          IconButton(
+                            tooltip: trLang(widget.lang, 'Remove from list', 'सूची से हटाएं', 'सूचीतून काढा'),
+                            icon: const Icon(Icons.close_rounded, size: 16, color: Color(0xFF94A3B8)),
+                            onPressed: () => setState(() => _hiddenDemandIds.add(strOf(d, ['id', '_id']))),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
+                  ] else
+                    ElevatedButton.icon(
+                      onPressed: () => _showApplySheet(d),
+                      icon: const Icon(Icons.send_rounded, size: 15),
+                      label: Text(trLang(widget.lang, 'Apply to Supply', 'आपूर्ति हेतु आवेदन', 'पुरवठ्यासाठी अर्ज')),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _accent,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        textStyle: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.bold),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
                 ],
               ),
             );

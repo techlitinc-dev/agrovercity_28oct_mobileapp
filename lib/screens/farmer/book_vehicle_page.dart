@@ -13,6 +13,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../services/api_service.dart';
 import '../../utils/transporter_local.dart';
 import '../../widgets/rating_dialog.dart';
+import '../chat/chat_thread_page.dart';
 import 'farmer_page_common.dart';
 import 'my_produce_page.dart';
 import 'transport_booking_detail_page.dart';
@@ -448,6 +449,12 @@ class _BookVehiclePageState extends State<BookVehiclePage> {
                 label: Text(trLang(widget.lang, 'Share', 'शेयर', 'शेअर')),
                 style: _smallOutline(),
               ),
+              OutlinedButton.icon(
+                onPressed: _busyId == id ? null : () => _openTransportChat(id, strOf(b, ['transporterName', 'driverName', 'transporter'])),
+                icon: const Icon(Icons.chat_bubble_outline_rounded, size: 13),
+                label: Text(trLang(widget.lang, 'Chat', 'चैट', 'चॅट')),
+                style: _smallOutline(color: _accent),
+              ),
               if (cancellable)
                 OutlinedButton.icon(
                   onPressed: _busyId == id ? null : () => _cancelBooking(b),
@@ -519,8 +526,38 @@ class _BookVehiclePageState extends State<BookVehiclePage> {
 
   Future<void> _cancelBooking(Map<String, dynamic> b) async {
     final id = strOf(b, ['id', '_id']);
+    // Server contract: POST /bookings/{id}/cancel requires a reason
+    // (RejectBookingRequest.reason, min 3 chars) — ask before calling so the
+    // 422 VALIDATION_ERROR path can never fire.
+    final reasonCtrl = TextEditingController();
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(trLang(widget.lang, 'Cancel booking', 'बुकिंग रद्द करें', 'बुकिंग रद्द करा'),
+            style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
+        content: TextField(
+          controller: reasonCtrl,
+          maxLines: 2,
+          autofocus: true,
+          decoration: farmerInputDeco(
+            trLang(widget.lang, 'Reason (e.g. no longer needed)', 'कारण (जैसे ज़रूरत नहीं रही)', 'कारण (उदा. गरज राहिली नाही)'),
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(trLang(widget.lang, 'Back', 'वापस', 'मागे'))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFE11D48), foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, reasonCtrl.text.trim()),
+            child: Text(trLang(widget.lang, 'Cancel booking', 'बुकिंग रद्द करें', 'बुकिंग रद्द करा')),
+          ),
+        ],
+      ),
+    );
+    if (reason == null) return;
     setState(() => _busyId = id);
-    final ok = await ApiService.cancelTransportBooking(id);
+    final ok = await ApiService.cancelTransportBooking(id, reason: reason);
     if (!mounted) return;
     setState(() => _busyId = null);
     farmerToast(
@@ -919,10 +956,24 @@ class _BookVehiclePageState extends State<BookVehiclePage> {
                             ),
                             _accent,
                           );
-                          final reveal = res['contactReveal'];
-                          if (reveal is Map) _showContactReveal(Map<String, dynamic>.from(reveal));
                         }
                         await Future.wait([_refreshLoads(), _refreshBookings()]);
+                        // Server shape: {booking, load, contactReveal} where
+                        // contactReveal = {farmer: {...}, transporter: {...},
+                        // revealedAt} — the farmer sees the TRANSPORTER side.
+                        final bookingMap = res['booking'];
+                        final bookingId = bookingMap is Map
+                            ? strOf(Map<String, dynamic>.from(bookingMap), ['id', '_id'])
+                            : '';
+                        final reveal = res['contactReveal'];
+                        if (mounted && reveal is Map) {
+                          final r = Map<String, dynamic>.from(reveal);
+                          final t = r['transporter'];
+                          _showContactReveal(
+                            t is Map ? Map<String, dynamic>.from(t) : r,
+                            bookingId: bookingId,
+                          );
+                        }
                       } on ApiException catch (e) {
                         setDlg(() => busy = false);
                         if (ctx.mounted) {
@@ -947,7 +998,7 @@ class _BookVehiclePageState extends State<BookVehiclePage> {
     );
   }
 
-  void _showContactReveal(Map<String, dynamic> contact) {
+  void _showContactReveal(Map<String, dynamic> contact, {String bookingId = '', String transporterName = ''}) {
     final name = strOf(contact, ['fullName', 'name', 'transporterName'],
         trLang(widget.lang, 'Transporter', 'ट्रांसपोर्टर', 'ट्रान्सपोर्टर'));
     final phone = strOf(contact, ['phoneDigits', 'phone']);
@@ -1004,9 +1055,61 @@ class _BookVehiclePageState extends State<BookVehiclePage> {
           TextButton(
               onPressed: () => Navigator.pop(ctx),
               child: Text(trLang(widget.lang, 'Done', 'हो गया', 'झाले'))),
+          // The server already ensured the booking chat room at acceptance
+          // (ensure_transport_room + "Chat unlocked" notification) — surface
+          // it right here instead of leaving the farmer hunt for it.
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(backgroundColor: _accent, foregroundColor: Colors.white),
+            onPressed: bookingId.isEmpty
+                ? null
+                : () {
+                    Navigator.pop(ctx);
+                    _openTransportChat(bookingId, transporterName.isNotEmpty ? transporterName : name);
+                  },
+            icon: const Icon(Icons.chat_bubble_outline_rounded, size: 15),
+            label: Text(trLang(widget.lang, 'Open chat', 'चैट खोलें', 'चॅट उघडा')),
+          ),
         ],
       ),
     );
+  }
+
+  /// Opens (or creates) the 1:1 room for a transport booking and pushes the
+  /// chat thread. Shared by the contact-reveal dialog and booking cards.
+  Future<void> _openTransportChat(String bookingId, String name) async {
+    if (bookingId.isEmpty) {
+      farmerToast(
+        context,
+        trLang(widget.lang, 'Chat is unavailable for this booking yet.', 'इस बुकिंग के लिए चैट अभी उपलब्ध नहीं है।', 'या बुकिंगसाठी चॅट अजून उपलब्ध नाही.'),
+        Colors.red.shade700,
+      );
+      return;
+    }
+    setState(() => _busyId = bookingId);
+    try {
+      final room = await ApiService.openBookingChatRoom(bookingId, persona: 'farmer');
+      if (!mounted) return;
+      final roomId = strOf(room, ['chatRoomId', 'roomId', 'id']);
+      if (roomId.isEmpty) {
+        farmerToast(
+          context,
+          trLang(widget.lang, 'Chat is unavailable for this booking yet.', 'इस बुकिंग के लिए चैट अभी उपलब्ध नहीं है।', 'या बुकिंगसाठी चॅट अजून उपलब्ध नाही.'),
+          Colors.red.shade700,
+        );
+        return;
+      }
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ChatThreadPage(roomId: roomId, title: name, lang: widget.lang, accent: _accent),
+        ),
+      );
+      if (mounted) await _refreshBookings();
+    } on ApiException catch (e) {
+      if (mounted) farmerToast(context, e.message, Colors.red.shade700);
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
   }
 
   Future<void> _launch(String url) async {

@@ -9,6 +9,7 @@ import '../models/profile_models.dart';
 import '../models/kyc_model.dart';
 import '../models/persona_option.dart';
 import 'storage_service.dart';
+import 'firebase_otp_service.dart';
 
 class _TtlEntry {
   final dynamic value;
@@ -184,12 +185,49 @@ class ApiService {
   /// (the old 2.5–4 s values timed out silently on real devices).
   static const Duration listTimeout = Duration(seconds: 8);
 
-  static Future<String> ensureAuth() async {
+  /// JWT `type` claim ('access' | 'onboarding' | 'refresh'), '' when unknown.
+  static String jwtTokenType(String token) {
+    try {
+      final parts = token.split('.');
+      if (parts.length != 3) return '';
+      final claims = jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(parts[1])))) as Map<String, dynamic>;
+      return (claims['type'] ?? '').toString();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// True when the stored session is a restricted ONBOARDING token
+  /// (`pendingProfile`/`pendingKyc` account) — every module endpoint refuses
+  /// it server-side, so the app routes straight to the KYC completion flow
+  /// instead of letting each action fail.
+  static Future<bool> hasOnboardingSession() async {
+    final stored = await StorageService.getAccessToken();
+    return stored != null && stored.startsWith('eyJ') && jwtTokenType(stored) == 'onboarding';
+  }
+
+  /// Returns a usable ACCESS token, refreshing an expired one when possible.
+  ///
+  /// [allowOnboarding] is for the registration/KYC family only: those
+  /// endpoints accept the restricted onboarding token. Every other call
+  /// rejects it UP FRONT with a clear, actionable message — otherwise the
+  /// server answers `401 INVALID_TOKEN "invalid or expired token"` and the
+  /// farmer (KYC skipped at registration → `pendingKyc` → onboarding-scoped
+  /// session) is locked out of marketplace actions with a cryptic error and
+  /// no pointer to the fix (live-verified 2026-12-26).
+  static Future<String> ensureAuth({bool allowOnboarding = false}) async {
     final stored = await StorageService.getAccessToken();
     if (stored != null &&
         stored.isNotEmpty &&
         stored.startsWith('eyJ') &&
         !isJwtExpired(stored)) {
+      if (!allowOnboarding && jwtTokenType(stored) == 'onboarding') {
+        throw ApiException(
+          'Complete your identity verification (KYC) to use this feature — open KYC from your profile.',
+          code: 'ONBOARDING_TOKEN',
+          statusCode: 401,
+        );
+      }
       if (_cacheValid(stored)) return _cachedToken!;
       _cacheToken(stored, stored);
       return stored;
@@ -208,9 +246,20 @@ class ApiService {
       });
       try {
         final access = await _refreshInFlight!;
+        // A pendingKyc account refreshes INTO another onboarding token — the
+        // same scoped-session guard applies (see above).
+        if (!allowOnboarding && jwtTokenType(access) == 'onboarding') {
+          throw ApiException(
+            'Complete your identity verification (KYC) to use this feature — open KYC from your profile.',
+            code: 'ONBOARDING_TOKEN',
+            statusCode: 401,
+          );
+        }
         _cacheToken(stored ?? '', access);
         return access;
-      } catch (_) {}
+      } catch (e) {
+        if (e is ApiException && e.code == 'ONBOARDING_TOKEN') rethrow;
+      }
     }
 
     // The user HAD a session but it could not be renewed — say so plainly
@@ -406,6 +455,33 @@ class ApiService {
     } catch (e) {
       if (e is ApiException) rethrow;
       throw ApiException('OTP verification failed: $e');
+    }
+  }
+
+  /// Exchange a Firebase Phone Auth ID token for the app token pair.
+  /// POST /v1/auth/firebase-verify — same response contract as [verifyOtp];
+  /// persists via saveAuthData exactly like the other login methods.
+  /// This is the production transport; [sendOtp]/[verifyOtp] stay in place
+  /// as the dev/rollback path behind `kUseFirebaseOtp`.
+  static Future<AuthResponse> firebaseVerify(String idToken) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/v1/auth/firebase-verify'),
+        headers: _headers,
+        body: jsonEncode({'idToken': idToken}),
+      );
+
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) {
+        final authResponse = AuthResponse.fromJson(data);
+        await StorageService.saveAuthData(authResponse);
+        return authResponse;
+      } else {
+        throw _parseError(data, response.statusCode);
+      }
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException('Firebase verification failed: $e');
     }
   }
 
@@ -1200,7 +1276,7 @@ class ApiService {
     double? farmSizeAcres,
     required String mpin,
   }) async {
-    final token = await ensureAuth();
+    final token = await ensureAuth(allowOnboarding: true);
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/v1/auth/registration/profile'),
@@ -1242,7 +1318,7 @@ class ApiService {
     required String sessionId,
     Duration timeout = const Duration(seconds: 12),
   }) async {
-    final token = await ensureAuth();
+    final token = await ensureAuth(allowOnboarding: true);
     try {
       final response = await http
           .post(
@@ -1322,6 +1398,11 @@ class ApiService {
       }
     } catch (_) {}
     await StorageService.clearAll();
+    // Also clear the on-device Firebase session so the next OTP send
+    // starts clean (otp-android.md Step 4e).
+    try {
+      await FirebaseOtpService().signOut();
+    } catch (_) {}
   }
 
   // ==========================================
@@ -1477,7 +1558,7 @@ class ApiService {
     String? soilType,
     String? irrigationType,
   }) async {
-    final token = await ensureAuth();
+    final token = await ensureAuth(allowOnboarding: true);
     try {
       final response = await http.put(
         Uri.parse('$baseUrl/v1/users/me/persona-setup'),
@@ -1551,7 +1632,7 @@ class ApiService {
     bool consentAccepted = true,
     String method = 'aadhaar_okyc',
   }) async {
-    final token = await ensureAuth();
+    final token = await ensureAuth(allowOnboarding: true);
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/v1/kyc/sessions'),
@@ -1585,7 +1666,7 @@ class ApiService {
     required String aadhaarNumber,
     bool consentAccepted = true,
   }) async {
-    final token = await ensureAuth();
+    final token = await ensureAuth(allowOnboarding: true);
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/v1/kyc/sessions/$sessionId/aadhaar-otp'),
@@ -1615,7 +1696,7 @@ class ApiService {
     required String sessionId,
     required String otp,
   }) async {
-    final token = await ensureAuth();
+    final token = await ensureAuth(allowOnboarding: true);
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/v1/kyc/sessions/$sessionId/aadhaar-verify'),
@@ -1669,7 +1750,7 @@ class ApiService {
   /// the live sandbox provider, mints a NEW DigiLocker session — never use
   /// this as a poll (use [getKycSession]).
   static Future<KycSession> refreshKycSession(String sessionId) async {
-    final token = await ensureAuth();
+    final token = await ensureAuth(allowOnboarding: true);
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/v1/kyc/sessions/$sessionId/refresh'),
@@ -1698,7 +1779,7 @@ class ApiService {
     String sessionId,
     String decision,
   ) async {
-    final token = await ensureAuth();
+    final token = await ensureAuth(allowOnboarding: true);
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/v1/kyc/sessions/$sessionId/provider-callback'),
@@ -1722,7 +1803,7 @@ class ApiService {
 
   /// Current KYC overview — GET /v1/kyc/me.
   static Future<Map<String, dynamic>> getKycMe() async {
-    final token = await ensureAuth();
+    final token = await ensureAuth(allowOnboarding: true);
     try {
       final response = await http.get(
         Uri.parse('$baseUrl/v1/kyc/me'),
@@ -1744,7 +1825,7 @@ class ApiService {
 
   /// KYC case list/status — GET /v1/kyc/status.
   static Future<Map<String, dynamic>> getKycStatus() async {
-    final token = await ensureAuth();
+    final token = await ensureAuth(allowOnboarding: true);
     try {
       final response = await http.get(
         Uri.parse('$baseUrl/v1/kyc/status'),
@@ -1769,7 +1850,7 @@ class ApiService {
     required String persona,
     List<String> docTypes = const ['aadhaar'],
   }) async {
-    final token = await ensureAuth();
+    final token = await ensureAuth(allowOnboarding: true);
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/v1/kyc/cases'),
@@ -1805,7 +1886,7 @@ class ApiService {
     required List<int> fileBytes,
     String contentType = 'application/pdf',
   }) async {
-    final token = await ensureAuth();
+    final token = await ensureAuth(allowOnboarding: true);
     try {
       final mimeParts = contentType.split('/');
       final request = http.MultipartRequest(
@@ -4176,17 +4257,24 @@ class ApiService {
   }
 
   /// 11g. Cancel a transport booking — POST /v1/transport/bookings/{id}/cancel
-  static Future<bool> cancelTransportBooking(String bookingId) async {
+  /// 11-series. Cancel a booking — POST /v1/transport/bookings/{id}/cancel.
+  /// Server contract (transport.py): body is RejectBookingRequest with a
+  /// REQUIRED `reason` (min 3 chars) — the old empty-body version 422'd with
+  /// VALIDATION_ERROR on every attempt ("booking not cancel — please try
+  /// again"). Throws ApiException with the server's message on failure
+  /// (e.g. ILLEGAL_TRANSITION) so callers can show why, not a bare failure.
+  static Future<bool> cancelTransportBooking(String bookingId, {String? reason}) async {
     final token = await ensureAuth();
     try {
       final res = await http
           .post(
             Uri.parse('$baseUrl/v1/transport/bookings/$bookingId/cancel'),
             headers: {..._headers, 'Authorization': 'Bearer $token'},
-            body: jsonEncode({}),
+            body: jsonEncode({'reason': (reason ?? '').trim().length >= 3 ? reason!.trim() : 'Cancelled by farmer from the app'}),
           )
-          .timeout(const Duration(milliseconds: 3000));
-      return res.statusCode == 200;
+          .timeout(const Duration(seconds: 12));
+      if (res.statusCode == 200) return true;
+      return false;
     } catch (_) {
       return false;
     }
@@ -4351,7 +4439,10 @@ class ApiService {
               if (mpin != null && mpin.isNotEmpty) 'mpin': mpin,
             }),
           )
-          .timeout(const Duration(milliseconds: 6000));
+          // The server confirms terms, reveals contacts, rejects sibling
+          // bids and ensures the chat room + notifications — well above 6 s
+          // on a slow link, which surfaced as a dead "Accept" button.
+          .timeout(const Duration(seconds: 25));
       final data = jsonDecode(res.body);
       if ((res.statusCode == 200 || res.statusCode == 201) && data is Map) {
         return Map<String, dynamic>.from(data);
@@ -6346,9 +6437,13 @@ class ApiService {
       _sendJson('POST', '$_transport/load-templates/${Uri.encodeComponent(templateId)}/repeat',
           {'pickupDate': pickupDate ?? DateTime.now().add(const Duration(days: 1)).toIso8601String().substring(0, 10)});
 
-  static Future<Map<String, dynamic>> openBookingChatRoom(String bookingId) async {
-    final d = await _sendJson(
-        'POST', '/v1/chat/direct', {'bookingId': bookingId, 'persona': await _serverPersona()});
+  /// [persona] scopes the room to the MODULE the chat was opened from (app
+  /// persona key) — one account with several personas gets a SEPARATE window
+  /// per persona pair (backend c0fce6d). Falls back to the account's active
+  /// profile only when the caller doesn't know its context.
+  static Future<Map<String, dynamic>> openBookingChatRoom(String bookingId, {String? persona}) async {
+    final d = await _sendJson('POST', '/v1/chat/direct',
+        {'bookingId': bookingId, 'persona': persona != null && persona.isNotEmpty ? serverProfileType(persona) : await _serverPersona()});
     return d is Map ? Map<String, dynamic>.from(d) : {};
   }
 
@@ -6540,10 +6635,43 @@ class ApiService {
   static Future<void> placeOffer(Map<String, dynamic> payload) async =>
       _sendJson('POST', '/v1/offers', payload);
 
-  static Future<void> offerAction(String offerId, String action, {num? counterPrice}) async {
+  /// 12-series. Delete one of my lots — DELETE /v1/market/lots/{id}
+  /// (own lots only; server 403s otherwise).
+  static Future<void> deleteProduceLot(String lotId) async =>
+      _sendJson('DELETE', '/v1/market/lots/${Uri.encodeComponent(lotId)}');
+
+  /// V4e. Delete one of my requirements — DELETE /v1/demands/{id}
+  /// (own demands only).
+  static Future<void> deleteDemand(String demandId) async =>
+      _sendJson('DELETE', '/v1/demands/${Uri.encodeComponent(demandId)}');
+
+  /// Leads outcome — PATCH /v1/leads/{id} {outcome} (dealDone | dismissed |
+  /// withdrawn | rejected) — the only "delete" leads have server-side; the
+  /// connection stays auditable, the row leaves the active list.
+  static Future<void> patchLeadOutcome(String leadId, String outcome) async =>
+      _sendJson('PATCH', '/v1/leads/${Uri.encodeComponent(leadId)}', {'outcome': outcome});
+
+  /// Accept / counter / reject / withdraw — POST /v1/offers/{id}/{action}.
+  /// Returns the decoded body: on 'accept' it carries `offer` and, once both
+  /// parties agreed, `purchase` — the locked deal whose own chat room
+  /// supersedes the (now read-only) offer room. Callers MUST route the user
+  /// into the purchase room when present.
+  static Future<Map<String, dynamic>> offerAction(String offerId, String action, {num? counterPrice}) async {
     final payload = <String, dynamic>{};
     if (action == 'counter' && counterPrice != null) payload['pricePerUnit'] = counterPrice;
-    await _sendJson('POST', '/v1/offers/$offerId/$action', payload);
+    final d = await _sendJson('POST', '/v1/offers/$offerId/$action', payload);
+    return d is Map ? Map<String, dynamic>.from(d) : <String, dynamic>{};
+  }
+
+  /// Deal (purchase) chat room — POST /v1/chat/direct {purchaseId}. The
+  /// negotiation offer room goes read-only once the offer reaches a terminal
+  /// status (accepted/…), so the locked deal continues in THIS room.
+  static Future<Map<String, dynamic>> openPurchaseChat(String purchaseId, {String? persona}) async {
+    final d = await _sendJson('POST', '/v1/chat/direct', {
+      'purchaseId': purchaseId,
+      if (persona != null && persona.isNotEmpty) 'persona': persona,
+    });
+    return d is Map ? Map<String, dynamic>.from(d) : {};
   }
 
   /// One offer — GET /v1/offers/{id} (participant-only). Used by the chat
@@ -6753,7 +6881,7 @@ class ApiService {
   /// Opens (or returns) the 1:1 chat room for an equipment booking:
   /// tries GET `/equipment/bookings/{id}/chat-room` first, then falls back
   /// to POST `/v1/chat/direct {bookingId}`. Throws ApiException on failure.
-  static Future<String> openEquipmentBookingChat(String bookingId) async {
+  static Future<String> openEquipmentBookingChat(String bookingId, {String? persona}) async {
     final direct = await _sendJson('GET', '$_equipment/bookings/$bookingId/chat-room');
     var roomId = '';
     if (direct is Map) {
@@ -6765,8 +6893,10 @@ class ApiService {
       }
     }
     if (roomId.isNotEmpty) return roomId;
-    final opened = await _sendJson(
-        'POST', '/v1/chat/direct', {'bookingId': bookingId, 'persona': await _serverPersona()});
+    final opened = await _sendJson('POST', '/v1/chat/direct', {
+      'bookingId': bookingId,
+      'persona': persona != null && persona.isNotEmpty ? serverProfileType(persona) : await _serverPersona(),
+    });
     if (opened is Map) {
       final m = Map<String, dynamic>.from(opened);
       roomId = (m['chatRoomId'] ?? m['roomId'] ?? m['id'] ?? '').toString();
@@ -6807,9 +6937,12 @@ class ApiService {
   /// Pre-confirmation negotiation chat for a live equipment booking —
   /// POST /v1/chat/direct {equipmentBookingId} (backend 46f5194). The
   /// booking-scoped chat-room stays gated on confirmation + e-sign.
-  static Future<String> openEquipmentNegotiationChat(String bookingId) async {
+  static Future<String> openEquipmentNegotiationChat(String bookingId, {String? persona}) async {
     final opened = await _sendJson('POST', '/v1/chat/direct',
-        {'equipmentBookingId': bookingId, 'persona': await _serverPersona()});
+        {
+      'equipmentBookingId': bookingId,
+      'persona': persona != null && persona.isNotEmpty ? serverProfileType(persona) : await _serverPersona(),
+    });
     if (opened is Map) {
       final m = Map<String, dynamic>.from(opened);
       final roomId = (m['chatRoomId'] ?? m['roomId'] ?? m['id'] ?? '').toString();

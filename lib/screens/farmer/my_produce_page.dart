@@ -623,6 +623,19 @@ class _MyProducePageState extends State<MyProducePage> {
                               ),
                             ),
                     ),
+                    const SizedBox(height: 6),
+                    // 2026-12-26 (user request): remove/delete a listed lot —
+                    // DELETE /v1/market/lots/{id} (own lots only server-side).
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: _busyId == strOf(lot, ['id', 'lotId']) ? null : () => _deleteLot(lot),
+                        icon: Icon(Icons.delete_outline_rounded, size: 14, color: Colors.red.shade600),
+                        label: Text(_t(en: 'Delete lot', hi: 'लॉट हटाएं', mr: 'लॉट हटवा'),
+                            style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.red.shade600)),
+                        style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(0, 30)),
+                      ),
+                    ),
                   ],
                 ),
               );
@@ -831,6 +844,55 @@ class _MyProducePageState extends State<MyProducePage> {
 
   /// Relist a taken-down lot (owner-only recovery — `taken_down` is
   /// terminal for admin moderation; the server picks the new status).
+  Future<void> _deleteLot(Map<String, dynamic> lot) async {
+    final id = strOf(lot, ['id', 'lotId']);
+    if (id.isEmpty) return;
+    final crop = strOf(lot, ['crop'], trLang(widget.lang, 'this lot', 'यह लॉट', 'हा लॉट'));
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(trLang(widget.lang, 'Delete lot?', 'लॉट हटाएं?', 'लॉट हटवायचा?'),
+            style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
+        content: Text(
+          trLang(
+            widget.lang,
+            '"$crop" will be permanently removed from the marketplace. Buyers will no longer see it.',
+            '"$crop" मंडी से हमेशा के लिए हटा दिया जाएगा। खरीदार अब इसे नहीं देख सकेंगे।',
+            '"$crop" कायमचे काढून टाकला जाईल. खरेदीदार आता हे पाहू शकणार नाहीत.',
+          ),
+          style: GoogleFonts.inter(fontSize: 12),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(trLang(widget.lang, 'Back', 'वापस', 'मागे'))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade700, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(trLang(widget.lang, 'Delete', 'हटाएं', 'हटवा')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _busyId = id);
+    try {
+      await ApiService.deleteProduceLot(id);
+      if (!mounted) return;
+      farmerToast(
+        context,
+        _t(en: 'Lot deleted.', hi: 'लॉट हटा दिया गया।', mr: 'लॉट हटवला.'),
+        const Color(0xFF15803D),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      farmerToast(context, e.message, Colors.red.shade700);
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
+    await _loadLots();
+  }
+
   Future<void> _relistLot(Map<String, dynamic> lot) async {
     final id = strOf(lot, ['id', 'lotId']);
     if (id.isEmpty) return;
@@ -1652,7 +1714,7 @@ class _LotOffersSheetState extends State<_LotOffersSheet> {
   Future<void> _act(Map<String, dynamic> offer, String action, {num? counterPrice}) async {
     final id = strOf(offer, ['id', 'offerId']);
     try {
-      await ApiService.offerAction(id, action, counterPrice: counterPrice);
+      final res = await ApiService.offerAction(id, action, counterPrice: counterPrice);
       if (!mounted) return;
       Navigator.of(context).pop();
       farmerToast(
@@ -1677,10 +1739,44 @@ class _LotOffersSheetState extends State<_LotOffersSheet> {
         ),
         _accent,
       );
+      // A locked deal moves the conversation to the purchase room — the
+      // offer room itself is read-only from here (server: CHAT_CLOSED).
+      if (action == 'accept') {
+        await _openDealRoom(res, strOf(offer, ['fromName'], trLang(widget.lang, 'Buyer', 'खरीदार', 'खरेदीदार')));
+      }
       widget.onChanged();
     } on ApiException catch (e) {
       if (!mounted) return;
       farmerToast(context, e.message, Colors.red.shade700);
+    }
+  }
+
+  /// After both parties agree, the server creates the purchase (deal) with
+  /// its own chat room. Open it so the farmer never types into the dead
+  /// offer room ("this thread is closed — read-only").
+  Future<void> _openDealRoom(Map<String, dynamic> actionRes, String counterpartyName) async {
+    final purchase = actionRes['purchase'];
+    final purchaseId = purchase is Map ? strOf(Map<String, dynamic>.from(purchase), ['id']) : '';
+    if (purchaseId.isEmpty) return;
+    try {
+      final room = await ApiService.openPurchaseChat(purchaseId, persona: 'farmer');
+      if (!mounted) return;
+      final roomId = strOf(room, ['chatRoomId', 'roomId', 'id']);
+      if (roomId.isEmpty) return;
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ChatThreadPage(
+            roomId: roomId,
+            title: counterpartyName,
+            subtitle: trLang(widget.lang, 'Deal chat', 'सौदा चैट', 'करार चॅट'),
+            lang: widget.lang,
+            accent: _accent,
+          ),
+        ),
+      );
+    } on ApiException catch (e) {
+      if (mounted) farmerToast(context, e.message, Colors.red.shade700);
     }
   }
 

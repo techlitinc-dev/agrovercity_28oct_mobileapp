@@ -220,10 +220,73 @@ class _PostRequirementPageState extends State<PostRequirementPage> {
                 ),
               ),
             ],
+            // 2026-12-26 (user request): remove/delete a listed requirement —
+            // DELETE /v1/demands/{id} (own demands only server-side).
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: _busyId == id ? null : () => _deleteRequirement(r),
+                icon: Icon(Icons.delete_outline_rounded, size: 14, color: Colors.red.shade600),
+                label: Text(
+                  trLang(widget.lang, 'Delete', 'हटाएं', 'हटवा'),
+                  style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700, color: Colors.red.shade600),
+                ),
+                style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(0, 30)),
+              ),
+            ),
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _deleteRequirement(Map<String, dynamic> d) async {
+    final id = strOf(d, ['id', '_id']);
+    if (id.isEmpty) return;
+    final crop = strOf(d, ['crop'], trLang(widget.lang, 'this requirement', 'यह मांग', 'ही मागणी'));
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(trLang(widget.lang, 'Delete requirement?', 'मांग हटाएं?', 'मागणी हटवायची?'),
+            style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
+        content: Text(
+          trLang(
+            widget.lang,
+            '"$crop" will be permanently deleted. Applicants will no longer see it.',
+            '"$crop" हमेशा के लिए हटा दी जाएगी। आवेदक अब इसे नहीं देख सकेंगे।',
+            '"$crop" कायमची हटवली जाईल. अर्जदार आता हे पाहू शकणार नाहीत.',
+          ),
+          style: GoogleFonts.inter(fontSize: 12),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(trLang(widget.lang, 'Back', 'वापस', 'मागे'))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade700, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(trLang(widget.lang, 'Delete', 'हटाएं', 'हटवा')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _busyId = id);
+    try {
+      await ApiService.deleteDemand(id);
+      if (mounted) {
+        farmerToast(
+          context,
+          trLang(widget.lang, 'Requirement deleted.', 'मांग हटा दी गई।', 'मागणी हटवली.'),
+          const Color(0xFF15803D),
+        );
+      }
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) farmerToast(context, e.message, Colors.red.shade700);
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
   }
 
   Future<void> _close(String id) async {

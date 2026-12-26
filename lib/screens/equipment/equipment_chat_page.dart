@@ -145,7 +145,7 @@ class _EquipmentChatPageState extends State<EquipmentChatPage> {
     try {
       var id = roomId;
       if (id.isEmpty && bookingId.isNotEmpty) {
-        id = await ApiService.openEquipmentBookingChat(bookingId);
+        id = await ApiService.openEquipmentBookingChat(bookingId, persona: 'equipmentOwner');
       }
       if (!mounted) return;
       if (id.isEmpty) {

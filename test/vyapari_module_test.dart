@@ -469,14 +469,17 @@ void main() {
   });
 
   group('VyapariConnectionsPage', () {
-    testWidgets('2026-12-25: single All Connections view — Leads/Deals silos removed',
+    testWidgets('2026-12-26: Leads & Deals sections with remove, above the All Connections view',
         (tester) async {
       await pumpPage(tester, const VyapariConnectionsPage(), act: () async {
-        // The cross-persona view is the whole page now.
+        // The cross-persona view is still the base of the page.
         expect(find.textContaining('All connections'), findsOneWidget);
-        // The removed broker-desk silos and their affordances are gone.
-        expect(find.textContaining('Leads ('), findsNothing);
-        expect(find.textContaining('Deals ('), findsNothing);
+        // 2026-12-26 (user request): lightweight Leads & Deals sections are
+        // back — public-API rows with working Withdraw, NOT the removed
+        // broker-desk silos.
+        expect(find.textContaining('Leads ('), findsOneWidget);
+        expect(find.textContaining('Deals (offers placed)'), findsOneWidget);
+        // The removed broker-desk affordances stay gone.
         expect(find.text('Add Lead'), findsNothing);
       });
       await tester.pumpWidget(const SizedBox());

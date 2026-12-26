@@ -20,7 +20,7 @@
 **Test accounts** (demo quick-login personas, MPIN-gated, plus the seeded superadmin
 service account): farmer, seller (vyapari), equipmentOwner, transporter, instructor,
 womenHub, milkSeller (via milkVendor alias), agriMarketSeller — and superadmin.
-Native OTP/registration flows need real phone numbers → **Blocked** (no SMS access).
+Native OTP/registration flows: real SMS now ships via Firebase Phone Auth (2026-12-26, `otp-android.md`) — on-device smoke tests need a SIM/receiving device or a Firebase console test number; the server demo path (`devOtp`) remains testable behind `kUseFirebaseOtp = false`.
 
 ---
 
@@ -60,7 +60,7 @@ Legend: ✅ executed (widget + live) · 🔵 executed API-level · ⚠️ partia
 
 | Area | Widget | Live UI | Live API | Status notes |
 | :--- | :--- | :--- | :--- | :--- |
-| Auth: OTP/MPIN/quick-login, refresh, logout | ✅ (auth_refresh ×9, auth_strings) | ✅ (suites exercise sessions) | 🔵 token matrix (missing/garbage/expired/wrong-role) | OTP SMS itself ❌ no SMS |
+| Auth: OTP/MPIN/quick-login, refresh, logout | ✅ (auth_refresh ×9, auth_strings) | ✅ (suites exercise sessions) | 🔵 token matrix (missing/garbage/expired/wrong-role) | Firebase SMS ❌ needs console test number/SIM; demo path testable via `kUseFirebaseOtp = false` |
 | Registration wizard + personas | ✅ | ✅ (complete_flow; splash-flow suites) | 🔵 | — |
 | Persona switch / link / unlink | ✅ (persona_switch_routing, persona_unlink) | ✅ (test_menu) | 🔵 | — |
 | Farmer: all 11 surfaces | ✅ | ✅ (cockpit, pages, crop plan, doctor, lots, rent, vehicle, mandi, connections) | 🔵 incl. crop CRUD, 405→now-POST | — |

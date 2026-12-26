@@ -535,3 +535,75 @@ Flip to `false` and the previous demo flow is back without touching Firebase.
 | `POST /v1/auth/mpin/reset` `{idToken, newMpin}` | **Firebase** ID token (not the app accessToken) |
 | `POST /v1/auth/registration/profile`, `/complete` | app **onboarding** token (auto-issued to pending users) |
 | `POST /v1/auth/onboard`, `/login`, `/refresh` | unchanged |
+
+
+---
+
+## Implementation status (2026-12-26)
+
+| Step | State |
+|---|---|
+| Step 0 — backend Patch A (`firebase_verify` starts the registration journey) | ✅ Applied to `AGROVERCITY_05_10_2026/backend/app/routers/auth.py` (py_compile clean) — **deploy to `65.20.92.22:8000` before shipping** |
+| Step 0 — backend Patch B (`_find_or_migrate_firebase_user`, used in `firebase_verify` / `register` / `mpin_reset`) | ✅ Applied (same file) |
+| Step 1 — Firebase console (Android app + debug SHA-1 `E1:BD:A0:49:2F:CA:9F:20:B6:D1:57:36:56:61:3F:3C:FD:D3:A1:16`, Phone provider, test numbers, real `google-services.json`) | ⏳ **Manual — needs console access.** The committed `android/app/google-services.json` / `lib/firebase_options.dart` carry the known project values with a placeholder Android `mobilesdk_app_id` so builds pass; phone auth fails at runtime until the real app registration + SHA-1 land |
+| Step 2 — deps + Gradle wiring (`firebase_core` 5.3.0, `firebase_auth` 7.2.0, google-services plugin via `settings.gradle.kts`, `minSdk = 23`) | ✅ Done |
+| Step 2c — `main.dart` init + hand-written `lib/firebase_options.dart` | ✅ Done |
+| Step 3 — `lib/services/firebase_otp_service.dart` (send / confirm / `onAutoVerified` / `freshIdToken` / `signOut` / error mapping / `kUseFirebaseOtp` rollback flag) | ✅ Done |
+| Step 4a — `ApiService.firebaseVerify` | ✅ Done |
+| Step 4b — registration wizard rewired; shared `_proceedAfterOtp`; auto-verification skips the OTP screen | ✅ Done (demo path kept behind the flag) |
+| Step 4c — forgot-MPIN sheet rewired; now sends a genuine Firebase ID token to `/v1/auth/mpin/reset` (fixes the `401 INVALID_FIREBASE_TOKEN` bug) | ✅ Done |
+| Step 4d — login screen | ✅ No change (per plan) |
+| Step 4e — logout also signs out of Firebase | ✅ Done |
+| Step 5 — `flutter analyze` / `flutter test` / `flutter build apk --release` | ✅ analyze clean; tests pass (`registration_onboard_conflict_test.dart` forces `kUseFirebaseOtp = false` — Firebase plugins can't run under `flutter_test`); release APK builds with the debug SHA-1 registered |
+
+Deviations from the guide, both for testability: `kUseFirebaseOtp` is a mutable
+top-level `bool` (not `const`) so tests can force the demo path, and
+`FirebaseOtpService._auth` is a lazy getter so constructing the service never
+touches Firebase before `Firebase.initializeApp`.
+
+---
+
+## Play Integrity / "missing valid app identifier" error (2026-12-26)
+
+**Symptom:** new-user registration fails at Send OTP with *"This request is
+missing a valid app identifier, meaning that Play Integrity checks and
+reCAPTCHA checks were unsuccessful. Please try again, or check the logcat for
+more details."*
+
+**Root cause:** Firebase Phone Auth on Android must verify the app via Play
+Integrity (SHA-256/SHA-1 fingerprint registered in the Firebase console) or
+fall back to reCAPTCHA. Neither passed — the Android app
+`com.agrovercity.agrovercity_mobile` is not registered in project
+`agrovercity-bafec` with this build's fingerprint, and the committed
+`google-services.json`/`firebase_options.dart` carry a placeholder
+`mobilesdk_app_id`. This is the Android equivalent of the website's
+"authorized domains" gotcha — an unregistered fingerprint fails with exactly
+this generic error.
+
+**Console runbook (admin task — Firebase console access required):**
+1. <https://console.firebase.google.com> → project `agrovercity-bafec` →
+   Project settings → General → "Your apps" → Add app → Android.
+2. Package name: `com.agrovercity.agrovercity_mobile` (must equal
+   `applicationId` in `android/app/build.gradle.kts`).
+3. Debug SHA-1: `E1:BD:A0:49:2F:CA:9F:20:B6:D1:57:36:56:61:3F:3C:FD:D3:A1:16`
+   (debug SHA-256 `C3:1A:73:EF:88:FF:56:F8:96:5A:0F:FE:51:53:56:B3:3A:1E:BC:FC:0B:5E:17:1D:E4:72:C2:AB:3C:25:23:C3`).
+   Re-derive with:
+   ```bash
+   keytool -list -v -keystore ~/.android/debug.keystore \
+     -alias androiddebugkey -storepass android -keypass android
+   ```
+   The release build is debug-signed today, so this one fingerprint covers
+   both. **When a real upload keystore arrives, add its SHA-1 too** or phone
+   auth silently breaks in the Play build.
+4. Build → Authentication → Sign-in method → enable **Phone** (Blaze plan).
+5. Add a **test phone number** (e.g. `+919876543210` / `123456`) — test
+   numbers bypass Play Integrity entirely, so E2E works even before any
+   fingerprint issue is sorted.
+6. Download the real **`google-services.json`** → replace
+   `android/app/google-services.json`, and update `appId` in
+   `lib/firebase_options.dart` to the real Android app id.
+
+**App handling (shipped):** `firebaseOtpErrorMessage` detects this failure
+(message contains "missing a valid app identifier" / "Play Integrity") and
+shows an actionable trilingual message (register the app SHA-1 in the
+Firebase console) instead of the raw logcat text.

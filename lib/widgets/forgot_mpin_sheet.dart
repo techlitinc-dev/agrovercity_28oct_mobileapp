@@ -1,7 +1,9 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../services/api_service.dart';
+import '../services/firebase_otp_service.dart';
 import '../theme/app_colors.dart';
 
 class ForgotMpinSheet extends StatefulWidget {
@@ -21,9 +23,13 @@ class _ForgotMpinSheetState extends State<ForgotMpinSheet> {
   int _step = 1; // 1: Send OTP, 2: Verify OTP, 3: Set New MPIN
   bool _isLoading = false;
   String? _errorMessage;
+  // Demo-path session state (only used when kUseFirebaseOtp == false).
   String? _otpSessionId;
   String? _devOtp;
-  String? _verifiedToken;
+  // Firebase ID token from OTP confirmation — /v1/auth/mpin/reset verifies
+  // it with firebase_admin, so the app accessToken never works here.
+  String? _verifiedFirebaseIdToken;
+  final FirebaseOtpService _otpService = FirebaseOtpService();
 
   @override
   void initState() {
@@ -52,15 +58,28 @@ class _ForgotMpinSheetState extends State<ForgotMpinSheet> {
     });
 
     try {
-      final res = await ApiService.sendOtp(phone);
+      if (kUseFirebaseOtp) {
+        await _otpService.sendOtp('+91$phone');
+        setState(() {
+          _step = 2;
+          _isLoading = false;
+        });
+      } else {
+        final res = await ApiService.sendOtp(phone);
+        setState(() {
+          _otpSessionId = res['otpSessionId']?.toString();
+          _devOtp = res['devOtp']?.toString();
+          if (_devOtp != null) {
+            _otpController.text = _devOtp!;
+          }
+          _step = 2;
+          _isLoading = false;
+        });
+      }
+    } on FirebaseAuthException catch (e) {
       setState(() {
-        _otpSessionId = res['otpSessionId']?.toString();
-        _devOtp = res['devOtp']?.toString();
-        if (_devOtp != null) {
-          _otpController.text = _devOtp!;
-        }
-        _step = 2;
         _isLoading = false;
+        _errorMessage = firebaseOtpErrorMessage(e);
       });
     } catch (e) {
       setState(() {
@@ -74,7 +93,8 @@ class _ForgotMpinSheetState extends State<ForgotMpinSheet> {
     final phone = _phoneController.text.trim();
     final otp = _otpController.text.trim();
 
-    if (otp.length < 4 || _otpSessionId == null) {
+    if (otp.length < 4 ||
+        (kUseFirebaseOtp ? !_otpService.hasPendingSession : _otpSessionId == null)) {
       setState(() => _errorMessage = 'Please enter the OTP received');
       return;
     }
@@ -85,15 +105,31 @@ class _ForgotMpinSheetState extends State<ForgotMpinSheet> {
     });
 
     try {
-      final auth = await ApiService.verifyOtp(
-        rawPhone: phone,
-        otp: otp,
-        otpSessionId: _otpSessionId!,
-      );
+      if (kUseFirebaseOtp) {
+        // Firebase Phone Auth: the confirmed ID token is exactly what
+        // /v1/auth/mpin/reset expects (firebase_admin verification).
+        final idToken = await _otpService.confirmOtp(otp);
+        setState(() {
+          _verifiedFirebaseIdToken = idToken;
+          _step = 3;
+          _isLoading = false;
+        });
+      } else {
+        final auth = await ApiService.verifyOtp(
+          rawPhone: phone,
+          otp: otp,
+          otpSessionId: _otpSessionId!,
+        );
+        setState(() {
+          _verifiedFirebaseIdToken = auth.accessToken;
+          _step = 3;
+          _isLoading = false;
+        });
+      }
+    } on FirebaseAuthException catch (e) {
       setState(() {
-        _verifiedToken = auth.accessToken;
-        _step = 3;
         _isLoading = false;
+        _errorMessage = firebaseOtpErrorMessage(e);
       });
     } catch (e) {
       setState(() {
@@ -116,9 +152,9 @@ class _ForgotMpinSheetState extends State<ForgotMpinSheet> {
     });
 
     try {
-      if (_verifiedToken != null) {
+      if (_verifiedFirebaseIdToken != null) {
         await ApiService.resetMpin(
-          idToken: _verifiedToken!,
+          idToken: _verifiedFirebaseIdToken!,
           newMpin: newMpin,
         );
       }
@@ -227,7 +263,7 @@ class _ForgotMpinSheetState extends State<ForgotMpinSheet> {
               'Enter the 6-digit verification code sent to +91 ${_phoneController.text}.',
               style: GoogleFonts.inter(fontSize: 14, color: AppColors.textMuted),
             ),
-            if (_devOtp != null) ...[
+            if (!kUseFirebaseOtp && _devOtp != null) ...[
               const SizedBox(height: 6),
               Text(
                 'Test Mode OTP: $_devOtp',

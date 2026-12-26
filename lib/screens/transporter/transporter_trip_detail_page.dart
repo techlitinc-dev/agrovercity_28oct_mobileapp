@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
 import '../../widgets/rating_dialog.dart';
+import '../chat/chat_thread_page.dart';
 import '../farmer/farmer_page_common.dart';
 
 class TransporterTripDetailPage extends StatefulWidget {
@@ -231,6 +232,16 @@ class _TransporterTripDetailPageState extends State<TransporterTripDetailPage> {
     final actions = <Widget>[];
     final active = _status == 'accepted' || _status == 'assigned';
 
+    // Farmer ↔ transporter room exists once the farmer confirmed the bid —
+    // keep a chat entry on the trip at every live stage.
+    if (_status != 'cancelled') {
+      actions.add(_actionButton(
+        icon: Icons.chat_bubble_outline_rounded,
+        label: trLang(widget.lang, 'Chat with farmer', 'किसान से चैट', 'शेतकऱ्याशी चॅट'),
+        onTap: _chatWithFarmer,
+      ));
+    }
+
     if (active) {
       actions.add(_actionButton(
         icon: Icons.person_add_alt_rounded,
@@ -332,6 +343,36 @@ class _TransporterTripDetailPageState extends State<TransporterTripDetailPage> {
         ),
       ),
     );
+  }
+
+  Future<void> _chatWithFarmer() async {
+    final farmer = strOf(_booking, ['farmerName', 'farmer', 'shipperName'],
+        trLang(widget.lang, 'Farmer', 'किसान', 'शेतकरी'));
+    setState(() => _busy = true);
+    try {
+      final room = await ApiService.openBookingChatRoom(widget.bookingId, persona: 'transporter');
+      if (!mounted) return;
+      final roomId = strOf(room, ['chatRoomId', 'roomId', 'id']);
+      if (roomId.isEmpty) {
+        farmerToast(
+          context,
+          trLang(widget.lang, 'Chat is unavailable for this booking yet.', 'इस बुकिंग के लिए चैट अभी उपलब्ध नहीं है।',
+              'या बुकिंगसाठी चॅट अजून उपलब्ध नाही.'),
+          Colors.red.shade700,
+        );
+        return;
+      }
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ChatThreadPage(roomId: roomId, title: farmer, lang: widget.lang, accent: _accent),
+        ),
+      );
+    } on ApiException catch (e) {
+      if (mounted) farmerToast(context, e.message, Colors.red.shade700);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _rateFarmer() async {

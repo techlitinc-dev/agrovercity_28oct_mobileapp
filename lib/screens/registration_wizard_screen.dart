@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../models/kyc_model.dart';
 import '../models/persona_option.dart';
+import '../models/user_model.dart';
 import '../services/api_service.dart';
+import '../services/firebase_otp_service.dart';
 import '../services/storage_service.dart';
 import '../l10n/auth_strings.dart';
 import '../theme/app_colors.dart';
@@ -45,8 +48,11 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
   String _selectedState = 'Maharashtra';
   List<String> _states = ['Maharashtra', 'Madhya Pradesh', 'Gujarat', 'Punjab', 'Uttar Pradesh'];
   bool _otpSent = false;
+  // Demo-path session state (only used when kUseFirebaseOtp == false).
   String? _otpSessionId;
   String? _devOtp;
+  // Firebase Phone Auth transport (otp-android.md Step 3).
+  final FirebaseOtpService _otpService = FirebaseOtpService();
   int _resendCountdown = 30;
   Timer? _countdownTimer;
 
@@ -118,6 +124,27 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
     super.initState();
     _loadStates();
     _loadLandUnit();
+    // Android auto-retrieval: Firebase signs in without the user typing the
+    // code — exchange the ID token straight away and skip the OTP screen.
+    _otpService.onAutoVerified = _handleAutoVerified;
+  }
+
+  Future<void> _handleAutoVerified(String idToken) async {
+    if (!mounted || _currentStepType != WizardStepType.mobileOtp) return;
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+    try {
+      final auth = await ApiService.firebaseVerify(idToken);
+      await _proceedAfterOtp(auth);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _errorMessage = e.toString();
+      });
+    }
   }
 
   /// Reuse the unit chosen earlier (edit profile / previous attempt) so
@@ -230,17 +257,32 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
     });
 
     try {
-      final res = await ApiService.sendOtp(phone);
+      if (kUseFirebaseOtp) {
+        await _otpService.sendOtp('+91$phone');
+        setState(() {
+          _otpSent = true;
+          _errorMessage = null;
+          _isLoading = false;
+        });
+        _startCountdown(30); // Firebase gives no resendAfterSec
+      } else {
+        final res = await ApiService.sendOtp(phone);
+        setState(() {
+          _otpSent = true;
+          _otpSessionId = res['otpSessionId']?.toString();
+          _devOtp = res['devOtp']?.toString();
+          if (_devOtp != null) {
+            _otpController.text = _devOtp!;
+          }
+          _isLoading = false;
+        });
+        _startCountdown(res['resendAfterSec'] as int? ?? 30);
+      }
+    } on FirebaseAuthException catch (e) {
       setState(() {
-        _otpSent = true;
-        _otpSessionId = res['otpSessionId']?.toString();
-        _devOtp = res['devOtp']?.toString();
-        if (_devOtp != null) {
-          _otpController.text = _devOtp!;
-        }
         _isLoading = false;
+        _errorMessage = firebaseOtpErrorMessage(e);
       });
-      _startCountdown(res['resendAfterSec'] as int? ?? 30);
     } catch (e) {
       setState(() {
         _isLoading = false;
@@ -254,7 +296,12 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
     final phone = _phoneController.text.trim();
     final otp = _otpController.text.trim();
 
-    if (otp.length < 4 || _otpSessionId == null) {
+    if (kUseFirebaseOtp) {
+      if (otp.length < 4) {
+        setState(() => _errorMessage = s.errOtp);
+        return;
+      }
+    } else if (otp.length < 4 || _otpSessionId == null) {
       setState(() => _errorMessage = s.errOtp);
       return;
     }
@@ -265,52 +312,24 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
     });
 
     try {
-      final auth = await ApiService.verifyOtp(
-        rawPhone: phone,
-        otp: otp,
-        otpSessionId: _otpSessionId!,
-      );
-
-      // The number already COMPLETED registration earlier — the wizard
-      // cannot re-register it (swagger: /v1/auth/onboard serves genuinely
-      // NEW numbers only and 409s existing ones). Route to Login instead
-      // of walking the whole wizard into that conflict. Mid-registration
-      // numbers (pendingProfile/pendingKyc — isNewUser=false too) RESUME
-      // the wizard below: registration/profile is idempotent and (re)sets
-      // the MPIN, which such accounts may not have yet (MPIN_NOT_SET).
-      final registrationStatus = auth.user.registrationStatus ?? 'completed';
-      if (!auth.isNewUser && registrationStatus == 'completed') {
-        await StorageService.clearAll();
-        if (!mounted) return;
-        setState(() {
-          _isLoading = false;
-          _errorMessage = s.errAlreadyRegistered;
-        });
-        // Navigate first, then snackbar post-frame — a SnackBar shown just
-        // before pushReplacement dies with the replaced route's Scaffold.
-        final messenger = ScaffoldMessenger.of(context);
-        final msg = s.errAlreadyRegistered;
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const LoginScreen()),
+      final AuthResponse auth;
+      if (kUseFirebaseOtp) {
+        // Firebase Phone Auth: confirm the SMS code, then exchange the
+        // Firebase ID token for the app token pair.
+        final idToken = await _otpService.confirmOtp(otp);
+        auth = await ApiService.firebaseVerify(idToken);
+      } else {
+        auth = await ApiService.verifyOtp(
+          rawPhone: phone,
+          otp: otp,
+          otpSessionId: _otpSessionId!,
         );
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          messenger.showSnackBar(
-            SnackBar(
-              backgroundColor: AppColors.primaryGreen,
-              content: Text(
-                msg,
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-          );
-        });
-        return;
       }
-
+      await _proceedAfterOtp(auth);
+    } on FirebaseAuthException catch (e) {
       setState(() {
-        _currentStepType = WizardStepType.mpin;
         _isLoading = false;
-        _errorMessage = null;
+        _errorMessage = firebaseOtpErrorMessage(e);
       });
     } catch (e) {
       setState(() {
@@ -318,6 +337,51 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
         _errorMessage = e.toString();
       });
     }
+  }
+
+  /// Shared downstream of every OTP transport (typed code, auto-retrieval).
+  /// The number already COMPLETED registration earlier — the wizard
+  /// cannot re-register it (swagger: /v1/auth/onboard serves genuinely
+  /// NEW numbers only and 409s existing ones). Route to Login instead
+  /// of walking the whole wizard into that conflict. Mid-registration
+  /// numbers (pendingProfile/pendingKyc — isNewUser=false too) RESUME
+  /// the wizard below: registration/profile is idempotent and (re)sets
+  /// the MPIN, which such accounts may not have yet (MPIN_NOT_SET).
+  Future<void> _proceedAfterOtp(AuthResponse auth) async {
+    final registrationStatus = auth.user.registrationStatus ?? 'completed';
+    if (!auth.isNewUser && registrationStatus == 'completed') {
+      await StorageService.clearAll();
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _errorMessage = s.errAlreadyRegistered;
+      });
+      // Navigate first, then snackbar post-frame — a SnackBar shown just
+      // before pushReplacement dies with the replaced route's Scaffold.
+      final messenger = ScaffoldMessenger.of(context);
+      final msg = s.errAlreadyRegistered;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (_) => const LoginScreen()),
+      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        messenger.showSnackBar(
+          SnackBar(
+            backgroundColor: AppColors.primaryGreen,
+            content: Text(
+              msg,
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
+        );
+      });
+      return;
+    }
+
+    setState(() {
+      _currentStepType = WizardStepType.mpin;
+      _isLoading = false;
+      _errorMessage = null;
+    });
   }
 
   // Action: Step 2 Save MPIN & Route to KYC (if enabled) or directly to Farm Details
@@ -1104,7 +1168,7 @@ class _RegistrationWizardScreenState extends State<RegistrationWizardScreen> {
                         ),
                       ),
                     ),
-                    if (_devOtp != null) ...[
+                    if (!kUseFirebaseOtp && _devOtp != null) ...[
                       const SizedBox(width: 10),
                       InkWell(
                         onTap: () {

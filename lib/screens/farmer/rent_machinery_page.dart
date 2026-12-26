@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/api_service.dart';
 import '../../services/storage_service.dart';
+import '../../utils/land_units.dart';
 import '../chat/chat_thread_page.dart';
 import '../equipment/equipment_chat_lock_sheet.dart';
 import 'farmer_page_common.dart';
@@ -88,7 +89,19 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
   String _reqTab = 'all';
   String? _bookingBusyId;
 
-  static const _typeOptions = ['Tractor', 'Harvester', 'Rotavator', 'Sprayer', 'Seed Drill', 'Thresher'];
+  // 2026-12-26: derived from the LIVE feed (distinct server `type` values,
+  // sorted) instead of a hardcoded Title-case list — the server matches
+  // `type` exactly (case-insensitively since the 12-26 backend patch), and
+  // owner/seed types are lowercase ("tractor"), so a hardcoded "Tractor"
+  // option silently filtered everything out.
+  List<String> get _typeOptions {
+    final types = <String>{};
+    for (final m in _machines) {
+      final t = strOf(m, ['type']).trim();
+      if (t.isNotEmpty) types.add(t);
+    }
+    return types.toList()..sort();
+  }
 
   @override
   void initState() {
@@ -814,6 +827,19 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
                     ),
                   ],
                 ),
+                if (unit == 'guntha' || unit == 'bigha')
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      trLang(
+                        widget.lang,
+                        'Sent to the owner in acres (${qty > 0 ? ((unit == 'guntha' ? LandUnit.guntha : LandUnit.bigha).toAcres(qty)).toStringAsFixed(2) : '—'} acres).',
+                        'मालिक को एकड़ में भेजा जाएगा (${qty > 0 ? ((unit == 'guntha' ? LandUnit.guntha : LandUnit.bigha).toAcres(qty)).toStringAsFixed(2) : '—'} एकड़)।',
+                        'मालकाकडे एकरमध्ये पाठवले जाईल (${qty > 0 ? ((unit == 'guntha' ? LandUnit.guntha : LandUnit.bigha).toAcres(qty)).toStringAsFixed(2) : '—'} एकर).',
+                      ),
+                      style: GoogleFonts.inter(fontSize: 9.5, color: const Color(0xFF94A3B8)),
+                    ),
+                  ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: locationCtrl,
@@ -879,14 +905,26 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
                       : () async {
                           setSheet(() => sending = true);
                           try {
+                            // Server contract (BookSlotRequest): workUnit must
+                            // be acres|hours|days — guntha/bigha are local
+                            // land units, converted to their acre equivalent
+                            // (the old verbatim send 422'd with
+                            // VALIDATION_ERROR, so the request never reached
+                            // the owner).
+                            var sendUnit = unit;
+                            var sendQty = qty;
+                            if (unit == 'guntha' || unit == 'bigha') {
+                              sendUnit = 'acres';
+                              sendQty = (unit == 'guntha' ? LandUnit.guntha : LandUnit.bigha).toAcres(qty);
+                            }
                             await ApiService.bookEquipmentSlot(
                               selectedSlotId!,
                               farmerName: nameCtrl.text.trim().isEmpty ? (user?.name ?? '') : nameCtrl.text.trim(),
                               workLocation: locationCtrl.text.trim(),
                               workType: workTypeCtrl.text.trim(),
                               notes: notesCtrl.text.trim(),
-                              workQuantity: qty,
-                              workUnit: unit,
+                              workQuantity: sendQty,
+                              workUnit: sendUnit,
                             );
                           } on ApiException catch (e) {
                             setSheet(() => sending = false);
@@ -1654,6 +1692,20 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
                 ? const Color(0xFF15803D)
                 : const Color(0xFFB45309);
 
+    final infoRows = <(String, String)>[
+      (trLang(widget.lang, 'Date', 'तारीख', 'तारखा'), [strOf(b, ['date']), strOf(b, ['slotName'])].where((e) => e.isNotEmpty).join(' · ')),
+      if (strOf(b, ['workType']).isNotEmpty || numOf(b, ['workQuantity']) != null)
+        (trLang(widget.lang, 'Work', 'काम', 'काम'), [
+          strOf(b, ['workType']),
+          if (numOf(b, ['workQuantity']) != null)
+            '${numOf(b, ['workQuantity'])} ${strOf(b, ['workUnit'], '')}'.trim(),
+        ].where((e) => e.isNotEmpty).join(' · ')),
+      if (numOf(b, ['priceRupees']) != null)
+        (trLang(widget.lang, 'Listed rate', 'सूची दर', 'सूची दर'), '₹${numOf(b, ['priceRupees'])!.round()}'),
+      if (strOf(b, ['workLocation']).isNotEmpty)
+        (trLang(widget.lang, 'Location', 'स्थान', 'ठिकाण'), strOf(b, ['workLocation'])),
+    ].where((r) => r.$2.isNotEmpty).toList();
+
     return farmerCard(
       borderColor: isCountered ? const Color(0xFFC4B5FD) : const Color(0xFFDDD6FE),
       child: Column(
@@ -1661,6 +1713,16 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
         children: [
           Row(
             children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: _accent.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(Icons.agriculture_rounded, size: 18, color: _accent),
+              ),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   machineName,
@@ -1670,31 +1732,43 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
               farmerStatusChip(isCountered ? 'Counter' : status, chipColor),
             ],
           ),
-          const SizedBox(height: 6),
-          Text(
-            [
-              strOf(b, ['date']),
-              strOf(b, ['slotName']),
-              if (numOf(b, ['priceRupees']) != null) 'Listed ₹${numOf(b, ['priceRupees'])!.round()}',
-              strOf(b, ['machineType', 'type']),
-            ].where((e) => e.isNotEmpty).join(' • '),
-            style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
-          ),
-          if (strOf(b, ['workType']).isNotEmpty || numOf(b, ['workQuantity']) != null)
-            Text(
-              [
-                strOf(b, ['workType']),
-                if (numOf(b, ['workQuantity']) != null)
-                  '${numOf(b, ['workQuantity'])} ${strOf(b, ['workUnit'], '')}'.trim(),
-              ].where((e) => e.isNotEmpty).join(' • '),
-              style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B)),
+          if (infoRows.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Column(
+                children: [
+                  for (var i = 0; i < infoRows.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 4),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 86,
+                          child: Text(infoRows[i].$1,
+                              style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF94A3B8))),
+                        ),
+                        Expanded(
+                          child: Text(infoRows[i].$2,
+                              style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: const Color(0xFF334155))),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
             ),
-          if (strOf(b, ['workLocation']).isNotEmpty)
-            Text(strOf(b, ['workLocation']),
-                style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B))),
-          if (strOf(b, ['cancellationReason']).isNotEmpty)
+          ],
+          if (strOf(b, ['cancellationReason']).isNotEmpty) ...[
+            const SizedBox(height: 8),
             Text('Cancelled: ${strOf(b, ['cancellationReason'])}',
                 style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFFB91C1C))),
+          ],
           if (isCountered) ...[
             const SizedBox(height: 8),
             Container(
@@ -1722,11 +1796,11 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
             ),
           ],
           if (id.isNotEmpty) ...[
-            const SizedBox(height: 10),
+            const Divider(height: 20, color: Color(0xFFF1F5F9)),
             Wrap(
               spacing: 8,
               runSpacing: 8,
-              alignment: WrapAlignment.end,
+              alignment: WrapAlignment.start,
               children: [
                 if (!isClosed)
                   OutlinedButton.icon(
@@ -1798,12 +1872,12 @@ class _RentMachineryPageState extends State<RentMachineryPage> {
       var roomId = strOf(b, ['chatRoomId', 'roomId']);
       if (roomId.isEmpty) {
         try {
-          roomId = await ApiService.openEquipmentBookingChat(id);
+          roomId = await ApiService.openEquipmentBookingChat(id, persona: 'farmer');
         } on ApiException catch (e) {
           // Locked until confirmation + e-sign → use the pre-confirmation
           // negotiation window so both parties can talk the rate over.
           if (e.code == 'CHAT_LOCKED') {
-            roomId = await ApiService.openEquipmentNegotiationChat(id);
+            roomId = await ApiService.openEquipmentNegotiationChat(id, persona: 'farmer');
           } else {
             rethrow;
           }

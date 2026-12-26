@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:agrovercity_mobile/screens/login_screen.dart';
 import 'package:agrovercity_mobile/screens/registration_wizard_screen.dart';
+import 'package:agrovercity_mobile/services/firebase_otp_service.dart';
 import 'package:agrovercity_mobile/services/storage_service.dart';
 
 /// Regression: first-time registration failed with 409 ACCOUNT_EXISTS
@@ -17,8 +18,12 @@ import 'package:agrovercity_mobile/services/storage_service.dart';
 /// find-or-create on the number. The wizard must complete via the
 /// OTP-verified flow (/v1/auth/registration/profile → registration/complete)
 /// and only fall back to onboard when there is no onboarding token.
+///
+/// These tests exercise the wizard pipeline behind the OTP transport, so
+/// they force the demo path — Firebase plugins cannot run under flutter_test.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  kUseFirebaseOtp = false;
 
   const newUserVerify = {
     'accessToken': 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ0ZXN0LXVzZXIiLCJ0eXBlIjoiYWNjZXNzIiwiZXhwIjo0MDAwMDAwMDAwLCJpYXQiOjE3MDAwMDAwMDB9.testsig',

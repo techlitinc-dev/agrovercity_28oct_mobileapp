@@ -343,13 +343,13 @@ Every farmer-menu tile now pushes a **dedicated page** (`lib/screens/farmer/`, s
 | `MyCropsPage` | **My Crops · NPK Calculator** tabs — crop cycles, + Add Crop, Fertiliser Recommendation (NPK) form → Urea/DAP/MOP per-acre result | `GET /v1/farmer/crops`, `PATCH /v1/farmer/crops/{id}`, `POST /v1/advisory/npk` |
 | `AiCropPlanPage` | **Plan My Season · My AI Plans** tabs — plan form → option cards + comparison bars, confirm → crop cycle + tasks, planner-cycle list with expandable details | `POST /v1/advisory/crop-plan`, `POST /v1/advisory/crop-plan/confirm`, `GET /v1/farmer/crops` |
 | `AiCropDoctorPage` | 3-step diagnosis desk — scan mode (5) → photo (≤ 5 MB) → crop (autocomplete + quick chips) → Diagnose; Treatment Plan tabs (All/Biological/Chemical/Organic), .txt download + WhatsApp share; Recent Field Scans history | `POST /v1/advisory/disease-scan`, `GET/DELETE /v1/advisory/disease-scans*`, `GET /v1/reference/crops-suggest` |
-| `RentMachineryPage` | **Find Equipment · My Requests (N)** — toolbar (search, All types, Any operator option, District / area, date, sort), machine cards (Verified Owner, ₹N/acre\|/hr, Operator, Next Available, View Details + Request Equipment), status chips (All · Pending · Accepted / Upcoming · Completed · Declined / Cancelled) | `GET /v1/equipment*`, `POST .../slots/{id}/book`, `GET /v1/equipment/my-bookings`, `POST/GET/DELETE /v1/equipment/demand-posts*` |
-| `MyProducePage` | Lots list + **Post New Produce Lot** (crop search, variety, qty, grade A/B/C/Ungraded, expected ₹/q, village, harvest date, pickup gate, photo upload) + per-lot **Book Transport** (pick mode from Book Vehicle) + **Buyer Leads (N)** (chips All/submitted/contacted/dealDone, Call/WhatsApp/Chat, Mark Contacted, Mark Sold → dealDone + final rate) | `POST/GET /v1/market/lots*`, `GET /v1/reference/crops-suggest`, `POST /v1/uploads`, `GET /v1/leads/mine?filter=received&source=lot`, `PATCH /v1/leads/{id}`, `POST /v1/market/lots/{id}/mark-sold` |
+| `RentMachineryPage` | **Find Equipment · My Requests (N)** — toolbar (search, All types — options derived from the live feed since 2026-12-26, Any operator option, District / area, date, sort), machine cards (Verified Owner, ₹N/acre\|/hr, Operator, Next Available, View Details + Request Equipment), status chips (All · Pending · Accepted / Upcoming · Completed · Declined / Cancelled) | `GET /v1/equipment*` (type filter case-insensitive, slot expansion for window templates — 2026-12-26 backend patch, deploy pending), `POST .../slots/{id}/book`, `GET /v1/equipment/my-bookings`, `POST/GET/DELETE /v1/equipment/demand-posts*` |
+| `MyProducePage` | Lots list + **Post New Produce Lot** (crop search, variety, qty, grade A/B/C/Ungraded, expected ₹/q, village, harvest date, pickup gate, photo upload) + per-lot **Book Transport** (pick mode from Book Vehicle) + **Offers (N)** (owner offer board → Accept/Counter/Chat, 2026-12-26: accept routes into the locked deal's room) + **Delete lot** (confirm → `DELETE /v1/market/lots/{id}`) + **Buyer Leads (N)** (chips All/submitted/contacted/dealDone/withdrawn/dismissed, Call/WhatsApp/Chat, Mark Contacted, Mark Sold → dealDone + final rate) | `POST/GET/DELETE /v1/market/lots*`, `GET /v1/reference/crops-suggest`, `POST /v1/uploads`, `GET /v1/leads/mine?filter=received&source=lot`, `PATCH /v1/leads/{id}`, `POST /v1/market/lots/{id}/mark-sold`, `GET /v1/market/lots/{id}/offers`, `POST /v1/chat/direct {purchaseId}` |
 | `VyapariRequirementsPage` | **Matches your crops · All requirements · My Applications (N)** — filter toolbar (Crop, District, One-time + recurring, Min/Max q, supply date), Apply sheet (MPIN), application chips (All · Submitted · Contacted · Deal completed · Closed), Withdraw | `GET /v1/demands/browse|matches`, `POST /v1/leads`, `GET /v1/leads/mine?filter=received&source=demand`, `PATCH /v1/leads/{id}` |
 | `RentLandPage` | **Find Farm Land · My Land Requests (N)** — filter toolbar (District / taluka, Min acres, Max rent ₹, available-from date, Irrigated or rainfed, 5 sorts) → server query; listing cards (Verified Landlord, "N acres · village", ₹/acre/year, Water, Available From, "Lease duration flexible"), View Details sheet (7-point checklist + direct-connect terms), Send Interest modal (terms checkbox, KYC-gated); request chips (All · Pending · Contacted · Deal Completed · Declined / Withdrawn), Create Request modal, Close requirement, Withdraw / Update Outcome / Rate landlord / Report | `GET /v1/land/listings` (district/acres/maxRent/irrigated/availableFrom/sort), `POST /v1/land/lease-requests`, `GET /v1/land/lease-requests/mine`, `POST .../{id}/outcome`, `POST/GET/DELETE /v1/land/requirements*`, `POST /v1/land/reports`, `POST /v1/ratings` |
 | `MyConnectionsPage` | **Merged lead list** (received + sent, web `otherParty` logic), status chips (Submitted/In contact/Deal completed/Did not happen/Withdrawn/Rejected), Call/WhatsApp/Chat, **Update Outcome** (+ final rate), **Farm Land / जमीन भाडे** section (hidden when empty), KYC banner | `GET /v1/leads/mine?filter=received|sent`, `PATCH /v1/leads/{id}` `{status, finalRate?}`, `GET /v1/land/lease-requests/mine`, `GET /v1/land/requirements/mine` |
 | `MandiPricesPage` | **Prices (N) · My Alerts (N)** — meta strip (Reported/District/Source/Records/Refresh), district+Apply, search, All mandis/varieties/grades, sort, watch stars, My Price Alerts (New Alert → HIT badge, delete) | `GET /v1/mandi/live*`, `GET/POST/DELETE /v1/mandi/watchlist*`, `GET/POST/DELETE /v1/price-alerts*` |
-| `BookVehiclePage` + `TransportBookingDetailPage` | **3 option cards** (Post a Transport Requirement / Book for a Produce Lot / Request a Specific Transporter) + **My Transport Trips (N)** (counted chips, share link, cancel) + **My Posted Requirements (N)** (applications → accept-bid MPIN → contact reveal, cancel) + **My Load Templates (N)** (repeat/delete) + directory sheet | `POST /v1/transport/loads`, `GET /v1/transport/loads/mine`, `POST .../loads/{id}/accept-bid|cancel`, `GET/POST/DELETE /v1/transport/load-templates*`, `GET /v1/transport/directory`, `GET /v1/transport/vehicles`, `POST/GET /v1/transport/bookings*`, `POST .../share`, `GET /v1/addresses` |
+| `BookVehiclePage` + `TransportBookingDetailPage` | **3 option cards** (Post a Transport Requirement / Book for a Produce Lot / Request a Specific Transporter) + **My Transport Trips (N)** (counted chips, share link, chat, cancel-with-reason) + **My Posted Requirements (N)** (applications → accept-bid MPIN → nested contact reveal + Open chat, cancel) + **My Load Templates (N)** (repeat/delete) + directory sheet; trip detail: tracking stepper, POD OTP, confirm delivery, **Chat with transporter** | `POST /v1/transport/loads`, `GET /v1/transport/loads/mine`, `POST .../loads/{id}/accept-bid|cancel {reason}`, `GET/POST/DELETE /v1/transport/load-templates*`, `GET /v1/transport/directory`, `GET /v1/transport/vehicles`, `POST/GET /v1/transport/bookings*`, `POST .../share`, `POST /v1/chat/direct {bookingId}`, `GET /v1/addresses` |
 
 Dev routes for every page are registered in `lib/main.dart` (`/#/rent-machinery`, `/#/vyapari-requirements`, `/#/farm-diary`, …) — the Playwright suite `test_farmer_pages.py` clicks through all of them.
 
@@ -460,8 +460,37 @@ Replicating `images_reference/registration/1.jpg` through `5.jpg` with live stat
 
 ---
 
-## 🔐 Module 00 Completion — Profile Photo, Persona Lifecycle & pendingKyc Sync (2026-12-01)
+## 🧯 2026-12-26 Fix Batches — Consolidated Summary (transport · equipment · market/chat · auth)
 
+Three user-reported batches fixed the same day; each item was reproduced live against `65.20.92.22:8000` before fixing. Full details in `docs/02`, `docs/06`, `docs/07`, `docs/08`, `gapmodule0.md` #65–#69.
+
+**Batch 1 — Transport & equipment (farmer/transporter/equipment-owner):**
+- Transport cancel always 422'd ("please try again") — the app sent `{}`; the server requires `reason` (≥3 chars). Cancel now asks the reason first; timeout 3 s → 12 s.
+- Accept-bid timed out on slow links (6 s → 25 s); the contact-reveal dialog read a flat JSON shape — the server nests `contactReveal.transporter` (blank contacts fixed); an **Open chat** action + booking-card Chat buttons + a **Chat with transporter** action on the farmer trip detail (the server already ensures the room at acceptance); **Chat with farmer** on the transporter trip detail.
+- Equipment request sheet: Guntha/Bigha units 422'd (server accepts `acres|hours|days`) → converted via `land_units.dart` with a live acres hint.
+- Set Availability: server caps `slotTemplate` at 62 entries and validates discount labels → oldest-window truncation + only valid discounts forwarded.
+- Ratings: backend `_resolve_provider` rejected the equipment OWNER's rating (404) — backend patched (farmer rates the listing, owner rates the farmer); `py_compile` clean, **deploy pending**.
+- Backend Step 0 for Firebase OTP also patched (`firebase_verify` registration journey + `_find_or_migrate_firebase_user`), **deploy pending**.
+
+**Batch 2 — Market & chat (farmer/vyapari):**
+- "Thread is closed — read only" after agreeing a deal: the server locks the deal into a `purchase` with its own room and closes the offer room; the app discarded the `purchase` — both accept paths now route into `POST /v1/chat/direct {purchaseId}` (deal chat).
+- Apply to Supply: applied demands now show an **Applied** state (View → My Applications, ✕ remove from list).
+- Delete: own lots (`DELETE /v1/market/lots/{id}`) and own requirements (`DELETE /v1/demands/{id}`) with confirm dialogs.
+- Vyapari My Connections: **Leads (N)** (Withdraw via `PATCH outcome`) + **Deals (N)** (Withdraw) sections restored above the connections list; My Offers gained **Accept ₹X** for farmer counters.
+- Offers pipeline **live-verified end-to-end** (two full dev accounts): place → `offers/mine?filter=sent` + lot board both return the offer — "no bids listed" traced to older builds; fractional rates rejected client-side (`pricePerUnit` is an int server-side).
+- **Per-persona chat windows**: every `/v1/chat/direct` helper takes the calling MODULE's persona (mapped via `serverProfileType`), each call site passes its own — one account with two personas gets strictly separate windows per persona pair.
+
+**Batch 3 — Auth & OTP:**
+- **Play Integrity "missing valid app identifier"** on new registrations: SHA-1 fingerprint not registered in the Firebase console (placeholder `google-services.json` until the console step is done). `firebaseOtpErrorMessage` now maps it to actionable guidance; exact console runbook with the debug SHA-1 in `otp-android.md`.
+- **"Invalid or expired token" on every action** for KYC-skipped (`pendingKyc`) accounts: they hold a restricted `type: onboarding` token the server rejects everywhere (live-reproduced). `ensureAuth({allowOnboarding})` now inspects the JWT and throws a coded, actionable `ONBOARDING_TOKEN` error for module calls; the 12 registration/KYC methods opt in; **Home routes any onboarding-token session straight to `KycPendingScreen`** (not only fresh logins), which upgrades the token after KYC.
+
+**Verification:** `flutter test` 497 passed / 0 failed; `flutter analyze` no errors. New regression suites: `transport_flow_contracts_test`, `market_chat_contracts_test`, `onboarding_token_guard_test`.
+
+**Deploy checklist for `65.20.92.22:8000`** (backend repo `AGROVERCITY_05_10_2026`): `auth.py` (Firebase OTP Step 0 A+B), `ratings.py` (owner↔farmer equipment ratings), `equipment.py` (window slotTemplate expansion + case-insensitive type filter). **Firebase console (admin):** register the Android app + debug SHA-1, enable Phone, add test numbers, download the real `google-services.json`.
+
+---
+
+## 🔐 Module 00 Completion — Profile Photo, Persona Lifecycle & pendingKyc Sync (2026-12-01)
 Final module-00 commit (`ca0d240` — *"login registration module 00 completed"*). Details in [`docs/00_auth_registration_persona_management.md`](00_auth_registration_persona_management.md) → *Implementation Notes (2026-12-01)*.
 
 ### 1. Registration Wizard — true web parity
@@ -503,7 +532,7 @@ Six new suites, all passing: `auth_strings_test`, `land_units_test`, `persona_un
 | :--- | :--- | :--- |
 | **Farmer Dashboard Metrics** | **Dynamic** | Live name, phone, role (`FARMER`), location, land holding acres, and AgriCoins balance retrieved from backend. |
 | **All 36 Indian States & UTs** | **Dynamic** | Fetched live via `GET /v1/states` on wizard initialization. |
-| **OTP Delivery & Verification** | **Dynamic** | Generated server-side via `POST /v1/auth/otp/send` (`otpSessionId`, `devOtp`, `resendAfterSec`) and validated via `POST /v1/auth/otp/verify`. |
+| **OTP Delivery & Verification** | **Dynamic** | Real SMS via Firebase Phone Auth (`FirebaseOtpService` → Firebase ID token → `POST /v1/auth/firebase-verify`, 2026-12-26). Rollback flag `kUseFirebaseOtp = false` restores the old server-generated path (`POST /v1/auth/otp/send` → `devOtp`/`otpSessionId`/`resendAfterSec` → `POST /v1/auth/otp/verify`). |
 | **User Profile & JWT Tokens** | **Dynamic** | Server-issued tokens (`accessToken`, `refreshToken`) persisted via `SharedPreferences`. Registration completes via `POST /v1/auth/registration/profile` → `POST /v1/auth/registration/complete` (Path A `/v1/auth/onboard` is new-numbers-only fallback); profile updated via `PUT /v1/users/me`. |
 | **Mandi Price Tickers** | **Dynamic Catalog** | Live commodity prices across major APMC markets (Nashik, Lasalgaon, Pimpalgaon, Pune). |
 | **Soil & Irrigation Categories** | **Static Catalog** | Pre-configured standard agronomic categories (`Black Cotton`, `Red Loamy`, `Sandy Loam`, `Alluvial` / `Drip`, `Sprinkler`, `Canal`, `Borewell`, `Rainfed`). |
@@ -519,9 +548,10 @@ Six new suites, all passing: `auth_strings_test`, `land_units_test`, `persona_un
 | :--- | :--- | :--- | :--- |
 | `/v1/auth/login` | `POST` | `{"phone": "...", "mpin": "..."}` | ✅ Verified Live |
 | `/v1/auth/check` | `POST` | `{"phone": "..."}` | ✅ Verified Live |
-| `/v1/auth/otp/send` | `POST` | `{"phone": "..."}` | ✅ Verified Live |
-| `/v1/auth/otp/verify` | `POST` | `{"phone": "...", "otp": "...", "otpSessionId": "..."}` | ✅ Verified Live |
-| `/v1/auth/mpin/reset` | `POST` | `{"phone": "...", "newMpin": "...", "resetToken": "..."}` | ✅ Verified Live |
+| `/v1/auth/firebase-verify` | `POST` | `{"idToken": "<Firebase ID token>"}` → onboarding/full token pair (production OTP transport, 2026-12-26) | ✅ Wired |
+| `/v1/auth/otp/send` | `POST` | `{"phone": "..."}` — demo path, rollback only (`kUseFirebaseOtp = false`) | ✅ Verified Live |
+| `/v1/auth/otp/verify` | `POST` | `{"phone": "...", "otp": "...", "otpSessionId": "..."}` — demo path, rollback only | ✅ Verified Live |
+| `/v1/auth/mpin/reset` | `POST` | `{"idToken": "<Firebase ID token>", "newMpin": "..."}` — now sent a genuine Firebase ID token (forgot-MPIN fix 2026-12-26) | ✅ Verified Live |
 | `/v1/states` | `GET` | *(None)* | ✅ Verified Live |
 | `/v1/auth/onboard` | `POST` | `{"phone": "...", "name": "...", "mpin": "...", "state": "...", ...}` — **genuinely NEW numbers only**; existing/mid-registration → `409 ACCOUNT_EXISTS` (wizard fallback only, 2026-12-07) | ✅ Verified Live |
 | `/v1/auth/registration/profile` | `POST` | `Bearer Token` (onboarding) + `{"name", "persona", "personas[]", "state", "district", "village", "language", "mpin", ...}` — idempotent; → `registrationStatus: pendingKyc` | ✅ Verified Live |
@@ -634,7 +664,9 @@ The **Mandi Prices / बाजारभाव** functionality (canonical label p
 - [`lib/widgets/user_avatar.dart`](lib/widgets/user_avatar.dart): Live `photoUrl` avatar with asset fallback.
 - [`lib/l10n/auth_strings.dart`](lib/l10n/auth_strings.dart): en/hi/mr strings for the login form and registration wizard.
 - [`lib/widgets/app_header.dart`](lib/widgets/app_header.dart): Brand header with logo, title, and language dropdown.
-- [`lib/widgets/forgot_mpin_sheet.dart`](lib/widgets/forgot_mpin_sheet.dart): Bottom sheet for OTP-based MPIN recovery.
+- [`lib/widgets/forgot_mpin_sheet.dart`](lib/widgets/forgot_mpin_sheet.dart): Bottom sheet for OTP-based MPIN recovery (Firebase Phone Auth; sends the verified Firebase ID token to `/v1/auth/mpin/reset`).
+- [`lib/services/firebase_otp_service.dart`](lib/services/firebase_otp_service.dart): Firebase Phone Auth transport — SMS send/confirm, Android auto-verification, resend token, rollback flag `kUseFirebaseOtp`.
+- [`lib/firebase_options.dart`](lib/firebase_options.dart): Firebase initialization options (project `agrovercity-bafec`).
 - [`lib/services/api_service.dart`](lib/services/api_service.dart): Live HTTP communication with backend `65.20.92.22:8000` including profile activation and catalog endpoints.
 - [`lib/services/storage_service.dart`](lib/services/storage_service.dart): Persistent storage for JWT tokens, user profiles, and language preference via `SharedPreferences`.
 - [`lib/theme/app_colors.dart`](lib/theme/app_colors.dart): Agriculture color scheme, emerald gradients, and pastel service cards.

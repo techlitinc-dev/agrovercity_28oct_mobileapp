@@ -626,6 +626,18 @@ class _AvailabilityBatchDialogState extends State<_AvailabilityBatchDialog> {
           });
           day = day.add(const Duration(days: 1));
         }
+        // Server contract (_validate_slot_template): 1–62 entries. A long
+        // picked range on top of an existing template overflowed the cap and
+        // every save 422'd with INVALID_SLOT_TEMPLATE (the user's "request
+        // validation failed") — drop the oldest windows beyond 62.
+        if (template.length > 62) {
+          final windows = template.where((e) => strOf(e, ['date']).isNotEmpty).toList()
+            ..sort((a, b) => strOf(a, ['date']).compareTo(strOf(b, ['date'])));
+          final keepDates = windows.map((e) => strOf(e, ['date'])).toSet().toList()
+            ..sort();
+          final dropped = keepDates.take(template.length - 62).toSet();
+          template.removeWhere((e) => dropped.contains(strOf(e, ['date'])));
+        }
         await ApiService.saveEquipment(_machinePayload(m, slotTemplate: template, active: true), equipmentId: id);
       } else if (_mode == 'unavailable') {
         final existing = m['pricing'] is Map ? Map<String, dynamic>.from(m['pricing'] as Map) : <String, dynamic>{};
@@ -651,13 +663,27 @@ class _AvailabilityBatchDialogState extends State<_AvailabilityBatchDialog> {
           blockDay = blockDay.add(const Duration(days: 1));
         }
         final blocked = blockedSet.toList()..sort();
+        // Only forward discounts that satisfy the server's pricing-rules
+        // validation (label required, percent 1–100, validUntil YYYY-MM-DD) —
+        // legacy/seed entries missing a label made every unavailable-save
+        // 422 with "each discount needs a label".
+        final rawDiscounts = existing['discounts'] is List ? (existing['discounts'] as List) : const [];
+        final validDiscounts = <Map<String, dynamic>>[
+          for (final d in rawDiscounts)
+            if (d is Map &&
+                strOf(Map<String, dynamic>.from(d), ['label']).trim().isNotEmpty &&
+                numOf(Map<String, dynamic>.from(d), ['percent']) != null &&
+                numOf(Map<String, dynamic>.from(d), ['percent'])! > 0 &&
+                numOf(Map<String, dynamic>.from(d), ['percent'])! <= 100)
+              Map<String, dynamic>.from(d),
+        ];
         final rules = <String, dynamic>{
           if (numOf(existing, ['minBillingRupees']) != null) 'minBillingRupees': numOf(existing, ['minBillingRupees']),
           if (numOf(existing, ['travelChargePerKmRupees']) != null)
             'travelChargePerKmRupees': numOf(existing, ['travelChargePerKmRupees']),
           if (numOf(existing, ['idleChargePerHourRupees']) != null)
             'idleChargePerHourRupees': numOf(existing, ['idleChargePerHourRupees']),
-          if (existing['discounts'] is List) 'discounts': existing['discounts'],
+          if (validDiscounts.isNotEmpty) 'discounts': validDiscounts,
           'blockedDates': blocked,
         };
         await ApiService.saveEquipmentPricingRules(id, rules);

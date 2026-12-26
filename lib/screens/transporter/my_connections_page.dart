@@ -357,7 +357,7 @@ class _TransporterConnectionsPageState extends State<TransporterConnectionsPage>
   Future<void> _openBookingChat(String key, String bookingId, String name) async {
     setState(() => _busyKey = key);
     try {
-      final room = await ApiService.openBookingChatRoom(bookingId);
+      final room = await ApiService.openBookingChatRoom(bookingId, persona: 'transporter');
       if (!mounted) return;
       final roomId = strOf(room, ['chatRoomId', 'roomId', 'id']);
       if (roomId.isEmpty) {

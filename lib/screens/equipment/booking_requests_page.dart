@@ -775,7 +775,7 @@ class _EquipmentBookingRequestsPageState extends State<EquipmentBookingRequestsP
   Future<void> _openChat(String bookingId, String farmer, String machine, {String knownRoomId = ''}) async {
     setState(() => _busyId = bookingId);
     try {
-      final roomId = knownRoomId.isNotEmpty ? knownRoomId : await ApiService.openEquipmentBookingChat(bookingId);
+      final roomId = knownRoomId.isNotEmpty ? knownRoomId : await ApiService.openEquipmentBookingChat(bookingId, persona: 'equipmentOwner');
       if (!mounted) return;
       if (roomId.isEmpty) {
         farmerToast(

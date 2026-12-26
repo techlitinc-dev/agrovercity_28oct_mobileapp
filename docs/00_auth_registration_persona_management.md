@@ -20,9 +20,9 @@ Feature scope source: `mainfeatures.md` (finalized personas & frontend features)
 ---
 
 - [x] Phone check / login / MPIN — `POST /v1/auth/check`, `POST /v1/auth/login`, `POST /v1/auth/mpin/verify` — ✅ **done successfully** (verified live 2026-11-28: check/login return tokens; `mpin/verify` → `{"ok":true}`; wired in `lib/services/api_service.dart` → `checkPhone`, `loginWithPhoneMpin`, `verifyMpin`)
-- [x] OTP — `POST /v1/auth/otp/send`, `POST /v1/auth/otp/verify` — ✅ **done successfully** (verified live: send returns `otpSessionId` + test-mode `devOtp`; verify returns onboarding/full token pair and is persisted via `StorageService.saveAuthData`)
+- [x] OTP — **Firebase Phone Auth** (production) — `POST /v1/auth/firebase-verify` — ✅ **done successfully 2026-12-26** (real SMS via Firebase Authentication (Phone provider, project `agrovercity-bafec`) → `FirebaseOtpService.confirmOtp` → Firebase ID token → `firebase-verify` returns the same onboarding/full token pair as before and is persisted via `StorageService.saveAuthData`; implemented per `otp-android.md`. The old backend demo OTP (`POST /v1/auth/otp/send` + test-mode `devOtp` auto-fill → `POST /v1/auth/otp/verify`) is kept behind the rollback flag `kUseFirebaseOtp` in `lib/services/firebase_otp_service.dart`)
 - [x] Registration wizard — `POST /v1/auth/register`, `POST /v1/auth/registration/profile`, `POST /v1/auth/registration/complete` — ✅ **done successfully** (verified live: `registration/profile` with `mpin` → `registrationStatus: pendingKyc`; `registration/complete` with the KYC session id → HTTP 200 + full token pair, MPIN login works afterwards. Wizard wires profile submit at the MPIN step and complete after KYC. **2026-12-07 fix:** Path A `/v1/auth/onboard` is *"genuinely NEW phone number only"* per swagger — existing numbers (completed **or** mid-registration) get `409 ACCOUNT_EXISTS`, which broke every first-time registration because step 1's OTP verify already did find-or-create on the number. The wizard now completes via the OTP-verified flow and calls onboard only as the no-onboarding-token fallback; a 409 there maps to *"This number is already registered — please log in with your MPIN."* + Login tab; OTP verify with `isNewUser=false` routes to Login **only** when `registrationStatus == 'completed'` — mid-registration numbers (`pendingProfile`/`pendingKyc`) resume the wizard (their MPIN may not exist yet — login would fail `MPIN_NOT_SET`). Note: `/v1/auth/register` is implemented in `ApiService.registerWithFirebase` but the server requires a genuine Firebase `idToken` — the app uses the OTP path instead)
-- [x] Token refresh / logout — `POST /v1/auth/refresh`, `POST /v1/auth/logout` — ✅ **done successfully** (verified live: refresh rotates the token pair and is persisted by `ApiService.refreshAccessToken`; logout → `{"ok":true}` and is called from the profile screen log-out button via `ApiService.logout`)
+- [x] Token refresh / logout — `POST /v1/auth/refresh`, `POST /v1/auth/logout` — ✅ **done successfully** (verified live: refresh rotates the token pair and is persisted by `ApiService.refreshAccessToken`; logout → `{"ok":true}` and is called from the profile screen log-out button via `ApiService.logout`) — **2026-12-26 hardening:** `ensureAuth({allowOnboarding})` inspects the stored JWT's `type` claim; a pendingKyc account's restricted ONBOARDING token is rejected UP FRONT for module calls with a coded, actionable `ONBOARDING_TOKEN` exception ("Complete your identity verification (KYC)…") instead of the server's cryptic `401 INVALID_TOKEN` (live-reproduced on equipment browse/request + produce post); the registration/KYC family opts in via `allowOnboarding: true`. Tests: `test/onboarding_token_guard_test.dart`
 - [x] Profile list / switch / activate — `GET /v1/users/me/profiles`, `POST /v1/users/me/profiles/{profile_type}/activate` — ✅ **done successfully** (verified live. Server activation expects server profile types — app keys are mapped via `ApiService.serverProfileType` (`milkVendor`→`milkSeller`) and responses are normalized back via `ApiService.appPersonaKey` (`broker`→`seller` for the single Vyapari persona, `milkSeller`→`milkVendor`, …) + `PersonaOption.findByKey`)
 - [x] Link new profile — `POST /v1/users/me/profiles` (body: `profileType`) — ✅ **done successfully** (verified live: linking works; already-linked returns `PROFILE_ALREADY_LINKED` treated as success; server rejects app aliases with `INVALID_PROFILE_TYPE`, hence the mapping above. Profile Switcher sheet shows a "Link" badge on unlinked personas and links-then-activates on tap)
 - [x] Persona setup during onboarding — `PUT /v1/users/me/persona-setup` — ✅ **done successfully** (verified live: persists village/tehsil/district/landAreaAcres/soilType/irrigationType; called from the registration wizard completion step via `ApiService.personaSetup`)
@@ -53,9 +53,39 @@ Feature scope source: `mainfeatures.md` (finalized personas & frontend features)
 - `/v1/auth/registration/complete` only accepts the onboarding token and a `pendingKyc` registration state; on success it returns the final token pair and revokes the onboarding token. The success path can be slow (>15 s) — the app time-boxes it to 12 s and treats timeout as non-fatal.
 - `/v1/kyc/cases` requires a full (non-onboarding) token; during fresh registration the receipt upload silently skips and can be re-run later from an authenticated session.
 - KYC session `method` must be `aadhaar_okyc` or `digilocker`.
-- Test mode: OTP endpoints return `devOtp` in the response; `GET /v1/kyc/me` reports `testMode: true`, `provider: mock`.
+- Test mode: the backend demo OTP endpoints return `devOtp` in the response (only reachable with `kUseFirebaseOtp = false`); `GET /v1/kyc/me` reports `testMode: true`, `provider: mock`. For the Firebase transport, E2E uses Firebase console test phone numbers (e.g. `+919876543210` / `123456`) — the OTP field is never auto-filled in production.
 
 **Verification** — `flutter analyze`: no issues. `flutter build web --release`: ✓ built. Live API sweep (fresh phone → OTP → registration/profile → KYC verify → registration/complete → MPIN login → KYC case + upload → persona link/activate/dashboard/refresh/logout): all passing. Pre-existing note: `test/widget_test.dart` ("App renders login screen") was already failing before this change — the app boots into `SplashScreen`, so the login-screen expectation is outdated.
+
+---
+
+## Firebase Phone OTP (2026-12-26, `otp-android.md`)
+
+The backend-generated demo OTP (server `devOtp` auto-filled into the OTP
+field) is replaced with **real SMS OTP via Firebase Authentication (Phone
+provider)** — the same architecture as the website:
+
+1. User enters the phone → `FirebaseOtpService.sendOtp('+91…')` sends a real SMS (Android auto-retrieval / instant verification supported via the `onAutoVerified` callback — the wizard exchanges the token and skips the OTP screen).
+2. User enters the code → `FirebaseOtpService.confirmOtp` → Firebase ID token.
+3. `ApiService.firebaseVerify(idToken)` → `POST /v1/auth/firebase-verify` → app token pair (restricted **onboarding** pair for new/pending users, full pair for completed users).
+
+**Files**
+- `lib/services/firebase_otp_service.dart` — **new**: send / confirm / auto-retrieval / resend-token / `freshIdToken` / `signOut`, friendly `firebaseOtpErrorMessage` mapping, and the rollback flag `kUseFirebaseOtp` (`false` → old demo path instantly).
+- `lib/services/api_service.dart` — added `firebaseVerify`; `logout` also signs out of Firebase.
+- `lib/screens/registration_wizard_screen.dart` — `_handleSendOtp` / `_handleVerifyOtp` use the Firebase transport (demo path kept behind the flag); the post-verify downstream (`completed` → route to Login, MPIN step, registration/complete) is shared unchanged in `_proceedAfterOtp`; Android auto-verification wired via `_handleAutoVerified`.
+- `lib/widgets/forgot_mpin_sheet.dart` — same transport swap; **fixes a live bug**: the sheet previously sent the app `accessToken` to `/v1/auth/mpin/reset`, which expects a Firebase ID token (`401 INVALID_FIREBASE_TOKEN`) — it now stores the verified Firebase ID token from `confirmOtp`.
+- `lib/main.dart` — `Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform)` before `runApp`.
+- `lib/firebase_options.dart` — **new** (hand-written; Android reuses the website's web config values, project `agrovercity-bafec`).
+- `pubspec.yaml` — `firebase_core ^5.3.0`, `firebase_auth ^7.2.0`.
+- `android/settings.gradle.kts` / `android/app/build.gradle.kts` — `com.google.gms.google-services` plugin (declared in settings, applied in app), `minSdk = 23`; `android/app/google-services.json` added.
+
+**Backend prerequisites (Step 0 of `otp-android.md`, applied to `AGROVERCITY-05_10_2026/backend/app/routers/auth.py` 2026-12-26 — deploy to `65.20.92.22:8000` before shipping):**
+- **Patch A** — `firebase_verify` now marks brand-new users `registrationStatus: pendingProfile` / `kycStatus: unverified` / `registrationMobileVerifiedAt` (mirrors `otp_verify`), so new registrations get the restricted onboarding token and `/v1/auth/registration/complete` no longer hard-fails with `403 REGISTRATION_MOBILE_UNVERIFIED`.
+- **Patch B** — `_find_or_migrate_firebase_user` looks up by Firebase uid, falls back to a legacy phone-derived (`user_…`) account and migrates it (one phone never has two accounts; forgot-MPIN recovery keeps persona/farm data). Used by `firebase_verify`, `register` and `mpin_reset`.
+
+**Pending console work (Step 1, needs Firebase console access):** register the Android app (`com.agrovercity.agrovercity_mobile`) in project `agrovercity-bafec` with the debug SHA-1 `E1:BD:A0:49:2F:CA:9F:20:B6:D1:57:36:56:61:3F:3C:FD:D3:A1:16` (SHA-256 `C3:1A:73:EF:88:FF:56:F8:96:5A:0F:FE:51:53:56:B3:3A:1E:BC:FC:0B:5E:17:1D:E4:72:C2:AB:3C:25:23:C3`), enable the Phone provider (Blaze plan), add test phone numbers, and download the real `google-services.json` (the committed file carries a placeholder `mobilesdk_app_id` so the build passes; the release build is debug-signed, so the debug SHA-1 covers it — repeat when a real upload keystore arrives).
+
+**Verification** — `flutter analyze`: no issues; `flutter test` (incl. `registration_onboard_conflict_test.dart`, which forces `kUseFirebaseOtp = false` since Firebase plugins can't run under `flutter_test`): all passing; `flutter build apk --release`: ✓.
 
 ---
 

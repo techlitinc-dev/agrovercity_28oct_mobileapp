@@ -477,10 +477,19 @@ class _LotDetailPageState extends State<LotDetailPage> {
                         error = null;
                       });
                       try {
+                        // Server contract: pricePerUnit is an INTEGER field —
+                        // send a whole number (1450.5 would 422).
+                        final priceInt = price.round();
+                        if ((price - priceInt).abs() > 0.001) {
+                          setDlg(() => error = trLang(
+                              widget.lang, 'Enter a whole-rupee rate (e.g. 1450).',
+                              'पूरे रुपये का भाव दर्ज करें (जैसे 1450)।', 'पूर्ण रुपयांचा भाव टाका (उदा. 1450).'));
+                          return;
+                        }
                         final payload = <String, dynamic>{
                           'targetType': 'lot',
                           'targetId': widget.lotId,
-                          'pricePerUnit': price,
+                          'pricePerUnit': priceInt,
                           'quantity': qty,
                         };
                         if (msgCtrl.text.trim().isNotEmpty) payload['message'] = msgCtrl.text.trim();
